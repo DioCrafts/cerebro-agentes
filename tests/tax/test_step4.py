@@ -277,7 +277,9 @@ def test_document_endpoint_proposes_without_writing_to_the_case() -> None:
         assert client.get(f"/cases/{case_id}").json()["facts"] == []
         events = client.get(f"/cases/{case_id}/audit").json()["events"]
         audited = next(e for e in events if e.get("event_type") == "document_analyzed")
-        assert audited["proposed_facts"] == ["retenciones"] and "6502" not in str(audited)
+        # ``event_time`` is left out: its microseconds can spell the figure by chance.
+        sin_hora = {k: v for k, v in audited.items() if k != "event_time"}
+        assert audited["proposed_facts"] == ["retenciones"] and "6502" not in str(sin_hora)
 
         assert client.post(f"/cases/{case_id}/documents", json={**payload, "content_base64": "%%%"}).status_code == 422
         assert client.post("/cases/case_nope/documents", json=payload).status_code == 404

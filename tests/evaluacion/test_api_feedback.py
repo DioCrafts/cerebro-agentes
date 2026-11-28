@@ -133,7 +133,8 @@ def test_a_vote_alone_stores_no_conversation(env: Env) -> None:
     assert detalle["contenido"] is None and detalle["registro"]["estado"] == "solo_valoracion"
     eventos = [e for e in env.cases.list_audit_events(case_id) if e["event_type"] == "evaluacion_valoracion"]
     assert len(eventos) == 1 and "caso" not in eventos[0]
-    assert "9.999" not in str(eventos[0])
+    # ``event_time`` is left out: a time such as 10:15:59.999123 spells the figure by chance.
+    assert "9.999" not in str({k: v for k, v in eventos[0].items() if k != "event_time"})
 
 
 def test_storing_a_case_needs_consent_each_time(env: Env) -> None:
