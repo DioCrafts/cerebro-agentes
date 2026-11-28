@@ -47,6 +47,7 @@ from asistente.nucleo.agent.providers.base import (
     normalize_history,
     rasterizar_pdf,
     report_usage,
+    schema_in_prompt,
     token_count,
 )
 
@@ -353,7 +354,7 @@ class OpenAIProvider:
         except openai.BadRequestError:
             # Local servers frequently lack json_schema support. Degrade to a
             # prompt-carried schema; the caller validates the object anyway.
-            fallback_messages = [{"role": "system", "content": _schema_in_prompt(system, schema)}, messages[1]]
+            fallback_messages = [{"role": "system", "content": schema_in_prompt(system, schema)}, messages[1]]
             response = self._create(messages=fallback_messages)
         except openai.APIError as exc:
             raise _wrap_errors(exc, self.name) from exc
@@ -396,19 +397,12 @@ class OpenAIProvider:
             # degrade to a prompt-carried schema; the caller validates the object anyway.
             if not isinstance(exc.__cause__, openai.BadRequestError):
                 raise
-            response = self._respond(instructions=_schema_in_prompt(system, schema), input=[user_item])
+            response = self._respond(instructions=schema_in_prompt(system, schema), input=[user_item])
         return _parse_json_object(output_text(response), self.name)
 
 
 def _data_url(media_type: str, data: bytes) -> str:
     return f"data:{media_type};base64,{base64.standard_b64encode(data).decode('ascii')}"
-
-
-def _schema_in_prompt(system: str, schema: dict[str, Any]) -> str:
-    return (
-        f"{system}\n\nResponde ÚNICAMENTE con un objeto JSON válido que cumpla este JSON Schema, "
-        f"sin texto adicional:\n{json.dumps(schema, ensure_ascii=False)}"
-    )
 
 
 def output_text(response: Any) -> str:

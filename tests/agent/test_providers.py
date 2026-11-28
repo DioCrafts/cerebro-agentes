@@ -356,7 +356,7 @@ def test_anthropic_streaming_forwards_text_and_marks_tools_eager() -> None:
     assert chunks == ["El tipo general ", "es el 21 % [F1]."]
     assert turn.text == "El tipo general es el 21 % [F1]." and turn.stop_reason == "end"
     (call,) = beta.calls
-    assert call["max_tokens"] == 64000  # streamed requests are not bound by the HTTP timeout
+    assert call["max_tokens"] == 64000  # every call is streamed: the HTTP timeout does not bound the answer
     assert call["fallbacks"] == "default" and call["thinking"] == {"type": "adaptive"}
     assert call["tools"][0]["eager_input_streaming"] is True
 
@@ -367,7 +367,8 @@ def test_anthropic_non_streamed_tools_do_not_carry_the_eager_flag() -> None:
         system="S", tools=TOOLS, history=[], user_message="x"
     ).step()
     assert "eager_input_streaming" not in client.beta.messages.calls[0]["tools"][0]
-    assert client.beta.messages.calls[0]["max_tokens"] == 16000
+    # Streamed too since ``_create`` streams: the same ceiling, so thinking does not eat a short one.
+    assert client.beta.messages.calls[0]["max_tokens"] == 64000
 
 
 def test_anthropic_unparseable_streamed_tool_input_is_a_retryable_provider_error() -> None:
@@ -455,8 +456,14 @@ def test_calls_without_live_text_are_streamed_so_a_long_answer_is_not_cut_by_the
 
     api = FakeAnthropicAPI(lambda params: '{"ok": true, "n": 3}')
     provider = AnthropicProvider(model="claude-sonnet-5-5", client=api.client())
-    datos = provider.complete_json(system="S", user="U", schema={"type": "object"}, schema_name="x")
+    esquema = {
+        "type": "object",
+        "properties": {"ok": {"type": "boolean"}, "n": {"type": "integer"}},
+        "required": ["ok", "n"],
+        "additionalProperties": False,
+    }
+    datos = provider.complete_json(system="S", user="U", schema=esquema, schema_name="x")
     assert datos == {"ok": True, "n": 3}
     (cuerpo,) = api.cuerpos()
-    assert cuerpo["stream"] is True and cuerpo["max_tokens"] == 16000
+    assert cuerpo["stream"] is True and cuerpo["max_tokens"] == 64000
     assert cuerpo["output_config"]["format"]["type"] == "json_schema"
