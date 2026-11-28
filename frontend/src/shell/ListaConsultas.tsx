@@ -45,7 +45,9 @@ export function ListaConsultas({ conversations, activeId, onSelect, onDelete, on
                 </NavList.LeadingVisual>
                 {/* The date inside the label, not as a Description: the item's accessible name must contain all
                     its visible text (WCAG 2.5.3; Primer names it with the label only). */}
-                {c.title}
+                {/* One line with an ellipsis: Primer's label does not wrap inside a button, and a long title
+                    widened the pane until it scrolled sideways. */}
+                <span className="block truncate">{c.title}</span>
                 <span className="block text-xs text-fg-muted">
                   <VisuallyHidden>, </VisuallyHidden>
                   {relativeTime(c.updatedAt)}
