@@ -38,8 +38,6 @@ WORKDIR /srv/hacienda-asesor
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY asistente ./asistente
-# The compatibility package (old module paths, one release): cron lines and scripts still naming hacienda_gpt.
-COPY hacienda_gpt ./hacienda_gpt
 COPY rules ./rules
 COPY README.md ./
 RUN uv sync --frozen --no-dev
