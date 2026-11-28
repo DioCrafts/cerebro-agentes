@@ -13,6 +13,7 @@ import type { AuthConfig, SessionResponse, SessionUser } from "./api";
 import { ApiError, getAuthConfig, getMe, logout, onSessionExpired, revocarTokenAntiguo } from "./api";
 import { AvisoActualizacion } from "./components/AvisoActualizacion";
 import { Monogram } from "./components/Brand";
+import { useConfirmar } from "./components/useConfirmar";
 import { abrirPanel, cerrarPanel, usePanelUrl } from "./lib/panelUrl";
 import { olvidarDispositivo } from "./lib/push";
 import { cacheAuthMode, cachedAuthMode, historyOwner, setHistoryOwner, tomarTokenAntiguo } from "./lib/session";
@@ -83,6 +84,7 @@ export default function App() {
 function Puerta() {
   // Applies the stored theme to the document, also on the screens shown before the shell.
   useTheme();
+  const confirmar = useConfirmar();
   const [lastKnownMode] = useState(cachedAuthMode);
   const [config, setConfig] = useState<AuthConfig | null>(null);
   const [configFailed, setConfigFailed] = useState(false);
@@ -220,9 +222,11 @@ function Puerta() {
     setNotice(message);
   }
 
-  function handleLogout() {
-    const confirmed = window.confirm(
-      "Al cerrar sesión se borra de este navegador el historial de conversaciones. Tus datos siguen guardados en tu cuenta. ¿Cerrar sesión?",
+  async function handleLogout() {
+    const confirmed = await confirmar(
+      "¿Cerrar sesión?",
+      "Se borra de este navegador el historial de conversaciones. Tus datos siguen guardados en tu cuenta.",
+      "Cerrar sesión",
     );
     if (!confirmed) return;
     // Best effort: the session is dropped here even if the server cannot be told. This device first stops
@@ -252,7 +256,7 @@ function Puerta() {
     );
   return (
     <>
-      <Asesor key={user.id} account={{ email: user.email, onOpenPrivacy: () => abrirPanel("privacidad"), onLogout: handleLogout }} />
+      <Asesor key={user.id} account={{ email: user.email, onOpenPrivacy: () => abrirPanel("privacidad"), onLogout: () => void handleLogout() }} />
       {/* Mounted only while open, so the typed password never outlives the panel. */}
       {privacyOpen && (
         <Suspense fallback={null}>

@@ -34,6 +34,7 @@ import {
   type TareaDetalle,
 } from "../apiTareas";
 import { formatDate } from "../lib/presentation";
+import { useConfirmarAccion } from "./useConfirmar";
 import { AvisoError, Blankslate, Button, Caja, CargandoLista, CounterLabel, Flash, FormControl, Heading, Link, ProgressBar, Select, StateLabel, TextInput, Timeline } from "../ui";
 import {
   ArrowLeftIcon,
@@ -121,6 +122,7 @@ function PasoFila({
   onAccion: (confirmar: boolean) => void;
 }) {
   const [fecha, setFecha] = useState("");
+  const confirmarAccion = useConfirmarAccion();
   const espera = paso.espera_actual;
   const esperaUsuario = enMarcha && paso.estado === "esperando" && espera !== null;
   const esAccion = espera?.motivo === "accion" && espera.accion_id;
@@ -169,7 +171,17 @@ function PasoFila({
           <div className="mt-1 flex flex-wrap items-end gap-2">
             {esAccion ? (
               <>
-                <Button size="small" variant="primary" leadingVisual={CheckIcon} disabled={ocupado} onClick={() => onAccion(true)}>
+                <Button
+                  size="small"
+                  variant="primary"
+                  leadingVisual={CheckIcon}
+                  disabled={ocupado}
+                  onClick={() =>
+                    void confirmarAccion(espera.detalle || paso.titulo).then((si) => {
+                      if (si) onAccion(true);
+                    })
+                  }
+                >
                   Confirmar la acción
                 </Button>
                 <Button size="small" leadingVisual={XIcon} disabled={ocupado} onClick={() => onAccion(false)}>

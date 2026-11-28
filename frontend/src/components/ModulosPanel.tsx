@@ -38,7 +38,7 @@ import { CheckIcon, GearIcon, HistoryIcon, HomeIcon, PlugIcon, ShieldIcon, Trash
 import { CapacidadesSeccion } from "./CapacidadesSeccion";
 import { CorreoSeccion } from "./CorreoSeccion";
 import { DialogoEleccion, FilaPeligro, ZonaPeligro } from "./ZonaPeligro";
-import { useConfirmar } from "./useConfirmar";
+import { useConfirmar, useConfirmarAccion } from "./useConfirmar";
 
 function message(err: unknown): string {
   if (err instanceof ApiError) return err.message;
@@ -444,7 +444,7 @@ function Propuestas({
 
 function AccionItem({ accion, modulo, onDecide, disabled }: { accion: AccionPendiente; modulo: string; onDecide: ModulosPanelProps["onDecide"]; disabled: boolean }) {
   const [busy, setBusy] = useState(false);
-  const confirmar = useConfirmar();
+  const confirmarAccion = useConfirmarAccion();
   async function decide(si: boolean) {
     setBusy(true);
     await onDecide(accion.id, si);
@@ -463,7 +463,7 @@ function AccionItem({ accion, modulo, onDecide, disabled }: { accion: AccionPend
           disabled={disabled || busy}
           loading={busy}
           onClick={() =>
-            void confirmar("¿Ejecutar esta acción ahora?", accion.resumen, "Sí, ejecutarla ahora", "primary").then((si) => {
+            void confirmarAccion(accion.resumen).then((si) => {
               if (si) void decide(true);
             })
           }

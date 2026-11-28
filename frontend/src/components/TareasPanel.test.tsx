@@ -1,10 +1,14 @@
-import { render, screen, within } from "@testing-library/react";
+import "../test/jsdom";
+
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "../apiTareas";
 import type { Paso, ResumenTarea, TareaDetalle } from "../apiTareas";
 import { TareasPanel } from "./TareasPanel";
+
+const RESUMEN_ACCION = "Contratar la tarifa nocturna con Energía del Sur";
 
 const resumen = (extra: Partial<ResumenTarea> = {}): ResumenTarea => ({
   id: "t1",
@@ -128,7 +132,7 @@ describe("TareasPanel", () => {
       titulo: "Cambiar de tarifa",
       tipo: "accion",
       estado: "esperando",
-      espera_actual: { motivo: "accion", desde: "", hasta: null, accion_id: "a9", aviso_clave: null, detalle: "", reintentar: false },
+      espera_actual: { motivo: "accion", desde: "", hasta: null, accion_id: "a9", aviso_clave: null, detalle: RESUMEN_ACCION, reintentar: false },
     });
     vi.spyOn(api, "getTarea").mockResolvedValue(detalle("esperando_usuario", [accion]));
     const operar = vi.spyOn(api, "operarTarea").mockResolvedValue(detalle("completada", [paso({ id: "p3" })]));
@@ -136,8 +140,40 @@ describe("TareasPanel", () => {
     render(<TareasPanel open caseId="c1" onAccion={onAccion} />);
     await user.click(await screen.findByRole("button", { name: "Renovar el pasaporte" }));
     await user.click(await screen.findByRole("button", { name: "Confirmar la acción" }));
-    expect(onAccion).toHaveBeenCalledWith("a9", true);
-    expect(operar).toHaveBeenCalledWith("t1", "avanzar");
+    // One click no longer runs it: the dialog shows what will be done and waits.
+    const dialogo = await screen.findByRole("alertdialog", { name: "¿Ejecutar esta acción ahora?" });
+    expect(dialogo).toHaveTextContent(RESUMEN_ACCION);
+    expect(onAccion).not.toHaveBeenCalled();
+    await user.click(within(dialogo).getByRole("button", { name: "Sí, ejecutarla ahora" }));
+    await waitFor(() => expect(onAccion).toHaveBeenCalledWith("a9", true));
+    await waitFor(() => expect(operar).toHaveBeenCalledWith("t1", "avanzar"));
+  });
+
+  it("the action's confirmation opens with the focus on cancel and cancelling runs nothing", async () => {
+    const user = userEvent.setup();
+    const accion = paso({
+      id: "p3",
+      titulo: "Cambiar de tarifa",
+      tipo: "accion",
+      estado: "esperando",
+      // Without a detail the dialog falls back to the step's title: it never opens empty.
+      espera_actual: { motivo: "accion", desde: "", hasta: null, accion_id: "a9", aviso_clave: null, detalle: "", reintentar: false },
+    });
+    vi.spyOn(api, "getTarea").mockResolvedValue(detalle("esperando_usuario", [accion]));
+    const operar = vi.spyOn(api, "operarTarea");
+    const onAccion = vi.fn().mockResolvedValue(undefined);
+    render(<TareasPanel open caseId="c1" onAccion={onAccion} />);
+    await user.click(await screen.findByRole("button", { name: "Renovar el pasaporte" }));
+    (await screen.findByRole("button", { name: "Confirmar la acción" })).focus();
+    await user.keyboard("{Enter}");
+    const dialogo = await screen.findByRole("alertdialog", { name: "¿Ejecutar esta acción ahora?" });
+    expect(dialogo).toHaveTextContent("Cambiar de tarifa");
+    expect(within(dialogo).getByRole("button", { name: "Cancelar" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(onAccion).not.toHaveBeenCalled();
+    expect(operar).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Confirmar la acción" })).toBeEnabled();
   });
 
   it("cancels with the reason the user gave", async () => {
