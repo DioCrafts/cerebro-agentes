@@ -163,6 +163,10 @@ function comoInformeCerebro(sesion: SesionConsejo, dictamen: Dictamen): InformeC
     conversacion_id: null,
     revisiones_sintesis: 0,
     duracion_ms: 0,
+    artefactos: [],
+    avisos_puertas_dominio: [],
+    expediente_consejo_id: null,
+    sugiere_consejo: false,
   };
 }
 
