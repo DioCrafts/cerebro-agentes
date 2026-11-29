@@ -32,6 +32,7 @@ import {
   rutaEventosTarea,
 } from "../apiNavegador";
 import { useFlujoSse } from "../shell/useFlujoSse";
+import { useConfirmar, useDeshacer } from "./useConfirmar";
 import { AvisoError, Blankslate, Button, Caja, CargandoLista, Checkbox, CounterLabel, Flash, FormControl, Label, Link, Radio, RadioGroup, Select, Spinner, StateLabel, Textarea, TextInput, Timeline, VisuallyHidden } from "../ui";
 import {
   AlertIcon,
@@ -356,12 +357,23 @@ function Acuse({ estado, onEmpezar, children, mision = false, sinLogin = false }
 }
 
 function Inicio({ estado, titulo, detalle, mision = false, onEmpezar, onDescartar }: InicioProps & { titulo: string; detalle: string; mision?: boolean; onDescartar: () => Promise<void> }) {
+  // Discarding what the chat prepared stays inside the app: done at once, with «Deshacer» for 10 s.
+  const [descartada, setDescartada] = useState(false);
+  const hacer = useDeshacer();
+  if (descartada) return null;
   return (
     <Caja as="section" aria-label={`Preparada en el chat: ${titulo}`} variante="acento">
       <Caja.Cabecera
         titulo={`Preparada en el chat: ${titulo}`}
         acciones={
-          <Button size="small" variant="invisible" onClick={() => void onDescartar()}>
+          <Button
+            size="small"
+            variant="invisible"
+            onClick={() => {
+              setDescartada(true);
+              hacer({ mensaje: `Descartada: ${titulo}`, aplicar: onDescartar, alDeshacer: () => setDescartada(false) });
+            }}
+          >
             Descartar
           </Button>
         }
@@ -523,7 +535,33 @@ function IconoPaso({ estado, activa }: { estado: string; activa: boolean }) {
 export function TareaEnVivo({ tarea, onActualizada, onCerrar }: { tarea: TareaInfo; onActualizada: (t: TareaInfo) => void; onCerrar: () => void }) {
   const [captura, setCaptura] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [cerrada, setCerrada] = useState(false);
+  const confirmar = useConfirmar();
+  const hacer = useDeshacer();
   const activa = ESTADOS_ACTIVOS.has(tarea.estado);
+
+  // Stopping cannot be undone (the task does not resume): a dialog that starts on «Cancelar».
+  async function detener() {
+    const si = await confirmar(
+      "¿Detener la tarea?",
+      "El navegador se para en el paso en que esté y la tarea no se puede reanudar: para seguir tendrías que empezarla de nuevo. No se ha enviado nada.",
+      "Detener",
+    );
+    if (si) await detenerTarea(tarea.id).then(onActualizada, (err: unknown) => setError(mensaje(err)));
+  }
+  // Closing discards the screenshot and the summary inside the app: done with «Deshacer».
+  function cerrar() {
+    setCerrada(true);
+    hacer({
+      mensaje: `Tarea cerrada: ${tarea.titulo}`,
+      aplicar: () =>
+        cerrarTarea(tarea.id).then(onCerrar, (err: unknown) => {
+          setCerrada(false);
+          setError(mensaje(err));
+        }),
+      alDeshacer: () => setCerrada(false),
+    });
+  }
   // While it runs, the server pushes each change of the task (no polling); the stream closes once it
   // stops, and on unmount.
   const flujo = useFlujoSse(activa ? rutaEventosTarea(tarea.id) : null, "tarea", isTarea);
@@ -545,6 +583,7 @@ export function TareaEnVivo({ tarea, onActualizada, onCerrar }: { tarea: TareaIn
   const imagen = tarea.tiene_captura ? captura : null;
 
   const ultimos = tarea.eventos.slice(-6).reverse();
+  if (cerrada) return null;
   return (
     <Caja as="section" aria-label="Tarea en curso">
       <Caja.Cabecera
@@ -555,12 +594,12 @@ export function TareaEnVivo({ tarea, onActualizada, onCerrar }: { tarea: TareaIn
               size="small"
               variant="danger"
               leadingVisual={StopIcon}
-              onClick={() => detenerTarea(tarea.id).then(onActualizada, (err: unknown) => setError(mensaje(err)))}
+              onClick={() => void detener()}
             >
               Detener
             </Button>
           ) : (
-            <Button size="small" onClick={() => cerrarTarea(tarea.id).then(onCerrar, (err: unknown) => setError(mensaje(err)))}>
+            <Button size="small" onClick={cerrar}>
               Cerrar y descartar
             </Button>
           )

@@ -12,6 +12,7 @@ import type { CalcLine, Fact } from "../api";
 import { ApiError } from "../api";
 import type { ActividadPerfil, ResultadoActividad, ResultadoModelo130, ResultadoModelo303, Trimestre } from "../apiAutonomos";
 import { calcularActividad, calcularActividadDelExpediente, calcularModelo130, calcularModelo303, getEjerciciosAutonomos } from "../apiAutonomos";
+import { parseAmount } from "../lib/formulario";
 import { formatMoney } from "../lib/presentation";
 import { AvisoError, Button, CargandoBloque, Flash, Select, SegmentedControl } from "../ui";
 import { ArrowRightIcon, HistoryIcon } from "../ui/iconos";
@@ -95,18 +96,11 @@ const NET_FACT = "rendimiento_actividad_neto";
 type Values = Record<string, string>;
 type Flags = Record<string, boolean>;
 
-function parseNumber(raw: string | undefined): number | null {
-  const cleaned = (raw ?? "").trim().replace(/[€\s]/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".");
-  if (!cleaned || cleaned === "-") return null;
-  const n = Number(cleaned);
-  return Number.isFinite(n) ? n : null;
-}
-
 /** Only the figures the user typed: an empty box is "not given", not zero. */
 function numbers(values: Values, names: string[]): Record<string, number> {
   const out: Record<string, number> = {};
   for (const name of names) {
-    const n = parseNumber(values[name]);
+    const n = parseAmount(values[name]);
     if (n !== null) out[name] = n;
   }
   return out;
@@ -339,7 +333,7 @@ export function AutonomosPanel({ open, onUse, taxPeriod = null, caseId = null, f
   // income (salary, interest…) decides the reductions exactly as the simulator will.
   const cambiosExpediente: Record<string, unknown> = {};
   for (const [field, fact] of Object.entries(FACT_OF)) {
-    const n = parseNumber(actividadValues[field]);
+    const n = parseAmount(actividadValues[field]);
     if (n !== null) cambiosExpediente[fact] = n;
     else if (field in saved.values) cambiosExpediente[fact] = 0; // cleared in the form
   }
@@ -350,7 +344,7 @@ export function AutonomosPanel({ open, onUse, taxPeriod = null, caseId = null, f
   // What "Guardar en mi expediente" would write: [fact, value | null to delete].
   const pendientes: Array<[string, string | number | boolean | null]> = [];
   for (const [field, fact] of Object.entries(FACT_OF)) {
-    const n = parseNumber(actividadValues[field]);
+    const n = parseAmount(actividadValues[field]);
     const before = field in saved.values ? Number(saved.values[field]) : null;
     if (n !== before) pendientes.push([fact, n]);
   }
@@ -410,7 +404,7 @@ export function AutonomosPanel({ open, onUse, taxPeriod = null, caseId = null, f
       for (const [fact, value] of pendientes) {
         if (!(await onSaveFact(fact, value))) return false;
       }
-      if (saved.hasNet && parseNumber(actividadValues.ingresos_integros) !== null && !(await onSaveFact(NET_FACT, null))) return false;
+      if (saved.hasNet && parseAmount(actividadValues.ingresos_integros) !== null && !(await onSaveFact(NET_FACT, null))) return false;
       setActividad({});
       setActividadFlags({});
       setCeutaEdit(null);
@@ -431,7 +425,7 @@ export function AutonomosPanel({ open, onUse, taxPeriod = null, caseId = null, f
   function actividadTab(): { resultado: ReactNode; formulario: ReactNode } {
     const r = resultadoActividad;
     const neto = r ? Number(r.rendimiento_actividad_neto) : 0;
-    const hasIncome = parseNumber(actividadValues.ingresos_integros) !== null;
+    const hasIncome = parseAmount(actividadValues.ingresos_integros) !== null;
     const canSave = conExpediente && onSaveFact !== undefined;
     const reducciones = r ? Number(r.reduccion_art_32_1) + Number(r.reduccion_art_32_2) + Number(r.reduccion_art_32_3) : 0;
     const resultado = r ? (

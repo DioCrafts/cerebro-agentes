@@ -101,11 +101,8 @@ export function borrarSesion(caseId: string, sesionId: string): Promise<null> {
 /** The engine's partial-ruling warning starts with this. */
 export const PREFIJO_PARCIAL = "Dictamen parcial:";
 
-/** «0,40 USD». */
-export function usd(valor: string | number): string {
-  const n = typeof valor === "number" ? valor : Number(valor);
-  return Number.isFinite(n) ? `${n.toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD` : String(valor);
-}
+/** «0,40 USD»: the server reports costs in dollars and gives no exchange rate (lib/formato.ts). */
+export { importeUsd as usd } from "./lib/formato";
 
 /** The council's confidence in plain words. */
 export function confianzaEnPalabras(confianza: number): string {
