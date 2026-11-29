@@ -21,10 +21,12 @@ import {
   sincronizarCorreo,
 } from "../apiCorreo";
 import { recordarCasoConectando } from "../lib/correo";
+import { fecha, importe } from "../lib/formato";
 import { esConsentimientoGoogle } from "../lib/urls";
 import { ActionList, ActionMenu, Button, Caja, CargandoTexto, CounterLabel, Flash, IconButton, Label, SegmentedControl } from "../ui";
 import { AlertIcon, BellSlashIcon, CheckIcon, LinkIcon, MailIcon, SyncIcon, XIcon } from "../ui/iconos";
 import { DialogoEleccion, FilaPeligro, ZonaPeligro } from "./ZonaPeligro";
+import { useDeshacer } from "./useConfirmar";
 
 const DESTINOS: Record<string, string> = {
   caducidades: "Caducidades y garantías",
@@ -44,19 +46,8 @@ function message(err: unknown): string {
   return err instanceof ApiError ? err.message : "No hay conexión con el servicio.";
 }
 
-function fecha(iso?: string | null): string {
-  if (!iso) return "";
-  const [y, m, d] = iso.slice(0, 10).split("-");
-  return `${d}/${m}/${y}`;
-}
-
-function eur(valor: string): string {
-  const n = Number(valor);
-  return Number.isFinite(n) ? n.toLocaleString("es-ES", { style: "currency", currency: "EUR" }) : valor;
-}
-
 function valorCampo(campo: string, valor: string): string {
-  if (campo === "importe") return eur(valor);
+  if (campo === "importe") return importe(valor);
   if (campo.startsWith("fecha") || campo.startsWith("periodo") || campo === "plazo") return fecha(valor);
   if (campo === "potencia_kw") return `${valor.replace(".", ",")} kW`;
   return valor;
@@ -110,6 +101,9 @@ export function CorreoSeccion({ caseId, onCaseUpdated, disabled, activa = true }
   const [aviso, setAviso] = useState<string | null>(retorno);
   const [error, setError] = useState<string | null>(null);
   const [desconectando, setDesconectando] = useState(false);
+  // Proposals decided here and waiting for their 10 s of «Deshacer»: off the list until then.
+  const [decididas, setDecididas] = useState<ReadonlySet<string>>(() => new Set());
+  const hacer = useDeshacer();
 
   const aplicar = useCallback((d: Datos) => {
     setEstado(d.estado);
@@ -169,7 +163,7 @@ export function CorreoSeccion({ caseId, onCaseUpdated, disabled, activa = true }
     );
   }
 
-  const pendientes = propuestas.filter((p) => p.estado === "pendiente");
+  const pendientes = propuestas.filter((p) => p.estado === "pendiente" && !decididas.has(p.id));
   const off = busy || disabled;
 
   return (
@@ -263,16 +257,24 @@ export function CorreoSeccion({ caseId, onCaseUpdated, disabled, activa = true }
                 key={p.id}
                 p={p}
                 disabled={off}
-                onDecide={(ok) =>
-                  accion(
-                    async () => {
-                      await decidirPropuesta(p.id, ok);
-                      // The destination module's data changed: refresh the case the panel shows.
-                      if (ok && onCaseUpdated) onCaseUpdated(await getCase({ caseId }));
-                    },
-                    ok ? "Guardado." : "Descartado.",
-                  )
-                }
+                onDecide={(ok) => {
+                  setDecididas((prev) => new Set(prev).add(p.id));
+                  hacer({
+                    mensaje: ok ? `Guardado en ${DESTINOS[p.destino] ?? p.destino}: ${p.titulo}` : `Descartado: ${p.titulo}`,
+                    aplicar: () =>
+                      accion(async () => {
+                        await decidirPropuesta(p.id, ok);
+                        // The destination module's data changed: refresh the case the panel shows.
+                        if (ok && onCaseUpdated) onCaseUpdated(await getCase({ caseId }));
+                      }),
+                    alDeshacer: () =>
+                      setDecididas((prev) => {
+                        const resto = new Set(prev);
+                        resto.delete(p.id);
+                        return resto;
+                      }),
+                  });
+                }}
               />
             ))}
           </Caja.Lista>
@@ -354,7 +356,7 @@ export function CorreoSeccion({ caseId, onCaseUpdated, disabled, activa = true }
   );
 }
 
-function PropuestaItem({ p, disabled, onDecide }: { p: PropuestaCorreo; disabled: boolean; onDecide: (ok: boolean) => Promise<void> }) {
+function PropuestaItem({ p, disabled, onDecide }: { p: PropuestaCorreo; disabled: boolean; onDecide: (ok: boolean) => void }) {
   return (
     <Caja.Fila className="flex flex-col gap-1">
       <p className="m-0 font-semibold">
@@ -376,10 +378,10 @@ function PropuestaItem({ p, disabled, onDecide }: { p: PropuestaCorreo; disabled
       )}
       {p.resultado && <p className="m-0 text-fg-danger">{p.resultado}</p>}
       <div className="mt-1 flex flex-wrap gap-2">
-        <Button size="small" variant="primary" leadingVisual={CheckIcon} disabled={disabled} onClick={() => void onDecide(true)} aria-label={`Confirmar: ${p.titulo}`}>
+        <Button size="small" variant="primary" leadingVisual={CheckIcon} disabled={disabled} onClick={() => onDecide(true)} aria-label={`Confirmar: ${p.titulo}`}>
           Confirmar
         </Button>
-        <Button size="small" leadingVisual={XIcon} disabled={disabled} onClick={() => void onDecide(false)} aria-label={`Rechazar: ${p.titulo}`}>
+        <Button size="small" leadingVisual={XIcon} disabled={disabled} onClick={() => onDecide(false)} aria-label={`Rechazar: ${p.titulo}`}>
           Rechazar
         </Button>
       </div>

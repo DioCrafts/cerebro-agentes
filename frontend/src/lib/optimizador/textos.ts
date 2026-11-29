@@ -3,18 +3,11 @@
 // component file only exports components.
 
 import type { CausaNoDisponible, Declaracion, Naturaleza, PalancaElegida, PlanOptimo, ResultadoHogar, TipoActivo } from "../../apiOptimizador";
+import { importe } from "../formato";
 import { factLabel } from "../presentation";
 
 export { amountText, parseAmount } from "../formulario";
 
-/** "1082.46" → "1.082,46 €": always with the thousands point, like the plan's own sentences. */
-export function eur(value: string | number): string {
-  const n = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(n)) return String(value);
-  const [whole = "0", cents = "00"] = Math.abs(n).toFixed(2).split(".");
-  const sign = n < 0 && Math.abs(n) >= 0.005 ? "-" : "";
-  return `${sign}${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ".")},${cents}\u00a0€`;
-}
 
 /** "A", "A y B", "A, B y C". */
 export function joinList(items: string[]): string {
@@ -103,8 +96,8 @@ export function missingLabel(name: string): string {
 /** "1.791,79 € a pagar" / "120,00 € a devolver" from a result (positive: to pay). */
 export function resultadoTexto(amount: string | number): string {
   const n = Number(amount);
-  if (!Number.isFinite(n) || n === 0) return `${eur(0)} (ni a pagar ni a devolver)`;
-  return `${eur(Math.abs(n))} ${n > 0 ? "a pagar" : "a devolver"}`;
+  if (!Number.isFinite(n) || n === 0) return `${importe(0)} (ni a pagar ni a devolver)`;
+  return `${importe(Math.abs(n))} ${n > 0 ? "a pagar" : "a devolver"}`;
 }
 
 export function tributacionTexto(hogar: Pick<ResultadoHogar, "tributacion" | "declaraciones">): string {
@@ -256,8 +249,7 @@ export function enMinuscula(texto: string): string {
 }
 
 export function euroPorEuro(value: string): string {
-  const n = Number(value);
-  return Number.isFinite(n) ? `${n.toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €` : value;
+  return importe(value);
 }
 
 /** The title of one tax return of a household, as the plan shows it. */

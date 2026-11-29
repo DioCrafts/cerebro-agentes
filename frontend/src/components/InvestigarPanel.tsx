@@ -26,6 +26,7 @@ import {
   type Profundidad,
   type TipoFuente,
 } from "../apiInvestigacion";
+import { importeUsd } from "../lib/formato";
 import { formatDate } from "../lib/presentation";
 import { enlaceWeb } from "../lib/urls";
 import { AvisoError, Button, Caja, Checkbox, CheckboxGroup, CounterLabel, Flash, FormControl, Heading, Label, Link, SegmentedControl, Textarea } from "../ui";
@@ -196,7 +197,7 @@ export function InformeVista({ informe }: { informe: Informe }) {
       <p className="m-0 text-xs text-fg-muted">
         Coste: {coste.llamadas_modelo} llamada(s) al modelo · {coste.tokens_entrada + coste.tokens_salida} tokens
         {coste.busquedas_web > 0 ? ` · ${coste.busquedas_web} búsqueda(s) web` : ""} ·{" "}
-        {coste.usd === null ? "importe desconocido (algún modelo sin precio)" : `${coste.usd} USD`}
+        {coste.usd === null ? "importe desconocido (algún modelo sin precio)" : importeUsd(coste.usd)}
         {coste.limite_alcanzado ? ` · detenida por el límite de ${coste.limite_alcanzado}` : ""}
       </p>
     </section>
@@ -339,7 +340,7 @@ export function InvestigarPanel({ open, caseId }: InvestigarPanelProps) {
                 <>
                   <span className="min-w-0 flex-1">
                     Para buscar en la web, la pregunta (nunca tu expediente) se enviará al buscador de la empresa que da la inteligencia artificial. Cada búsqueda
-                    cuesta unos {estado.limites.precio_busqueda_web_usd} USD.
+                    cuesta unos {importeUsd(estado.limites.precio_busqueda_web_usd)}.
                   </span>
                   <Button size="small" onClick={() => void consentir(true)}>
                     Permitir la búsqueda web
@@ -370,7 +371,7 @@ export function InvestigarPanel({ open, caseId }: InvestigarPanelProps) {
               >
                 {ocupado ? "Investigando…" : "Investigar"}
               </Button>
-              {estado && <span className="text-xs text-fg-muted">Límite por investigación: {estado.limites.max_usd} USD</span>}
+              {estado && <span className="text-xs text-fg-muted">Límite por investigación: {importeUsd(estado.limites.max_usd)}</span>}
             </div>
           </form>
         </Caja.Cuerpo>

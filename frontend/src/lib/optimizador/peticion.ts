@@ -50,10 +50,17 @@ export const FORMULARIO_VACIO: FormularioOptimizador = {
 export interface ContextoPeticion {
   facts: Fact[];
   caseId: string | null;
-  /** The tax year of the case's period, or null. */
-  taxYear: number | null;
   /** Today in Spain, AAAA-MM-DD. */
   today: string;
+}
+
+/**
+ * The tax year a year-end plan is for: the one the plan's date falls in. Until 31 December that is the
+ * year still running, whatever year the case's return is about (in November 2026 the case may hold the
+ * 2025 return, but what can still be done is for 2026).
+ */
+export function ejercicioEnCurso(fecha: string): number {
+  return Number(fecha.slice(0, 4));
 }
 
 /** The form resolved over the case: what each box shows. */
@@ -199,7 +206,8 @@ export function construirPeticion(form: FormularioOptimizador, base: BaseExpedie
 
   const body: OptimizeRequest = { datos, restricciones };
   if (ctx.caseId) body.case_id = ctx.caseId;
-  else if (ctx.taxYear !== null) body.ejercicio = ctx.taxYear;
+  // Always said: without it the server would take the case's year (useOptimizador.ts, rediseño fase 0).
+  body.ejercicio = ejercicioEnCurso(fechaEdit !== null && /^\d{4}-\d{2}-\d{2}$/.test(fechaEdit) ? fechaEdit : ctx.today);
   // Married: the spouse's figures on screen, or explicitly none (the case's stored ones are not used).
   if (v.married) body.conyuge = spouseGiven ? conyuge : null;
   if (fechaEdit !== null && fechaEdit !== ctx.today) body.fecha = fechaEdit;

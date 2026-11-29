@@ -1,10 +1,10 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import "../test/primerEnJsdom";
 
-import type { EstadoCorreo } from "../apiCorreo";
+import type { EstadoCorreo, PropuestaCorreo } from "../apiCorreo";
 
 vi.mock("../apiCorreo", () => ({
   getEstadoCorreo: vi.fn(),
@@ -20,6 +20,7 @@ vi.mock("../lib/correo", () => ({ recordarCasoConectando: vi.fn() }));
 
 import * as api from "../apiCorreo";
 import { recordarCasoConectando } from "../lib/correo";
+import { RegionDeshacer, vaciarDeshacer } from "../ui";
 import { CorreoSeccion } from "./CorreoSeccion";
 
 const estado = (extra: Partial<EstadoCorreo>): EstadoCorreo => ({
@@ -96,5 +97,61 @@ describe("CorreoSeccion", () => {
     await user.click(await screen.findByRole("button", { name: "Cancelar" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(api.desconectarCorreo).not.toHaveBeenCalled();
+  });
+
+  describe("a proposal from the mail", () => {
+    const propuesta = {
+      id: "p1",
+      estado: "pendiente",
+      destino: "luz",
+      titulo: "Factura de noviembre",
+      explicacion: "Importe y periodo de la factura.",
+      origen: { dominio: "iberdrola.es", fecha: "2026-11-20", asunto: "Tu factura" },
+      evidencias: [{ campo: "importe", valor: "1500", fragmento: "Total: 1.500,00 €" }],
+      resultado: null,
+    } as unknown as PropuestaCorreo;
+
+    beforeEach(() => {
+      vi.mocked(api.getEstadoCorreo).mockResolvedValue(estado({ conectado: true, elementos: 3 }));
+      vi.mocked(api.getPropuestasCorreo).mockResolvedValue([propuesta]);
+      vi.mocked(api.decidirPropuesta).mockResolvedValue({ ...propuesta, estado: "rechazada" });
+    });
+
+    it("shows the amount with the thousands point and the date as «20 nov 2026»", async () => {
+      render(<CorreoSeccion caseId="c1" disabled={false} />);
+      expect(await screen.findByText(/importe: 1\.500,00\s€/)).toBeInTheDocument();
+      expect(screen.getByText(/Correo de iberdrola\.es del 20 nov 2026/)).toBeInTheDocument();
+    });
+
+    it("«Rechazar» is done at once with «Deshacer»; the server hears of it after the 10 s", async () => {
+      const user = userEvent.setup();
+      render(
+        <>
+          <CorreoSeccion caseId="c1" disabled={false} />
+          <RegionDeshacer />
+        </>,
+      );
+      await user.click(await screen.findByRole("button", { name: "Rechazar: Factura de noviembre" }));
+      expect(screen.queryByRole("button", { name: "Rechazar: Factura de noviembre" })).not.toBeInTheDocument();
+      expect(screen.getByRole("status")).toHaveTextContent("Descartado: Factura de noviembre");
+      expect(api.decidirPropuesta).not.toHaveBeenCalled();
+      act(() => vaciarDeshacer());
+      await waitFor(() => expect(api.decidirPropuesta).toHaveBeenCalledWith("p1", false));
+    });
+
+    it("«Deshacer» after «Confirmar» puts the proposal back and saves nothing", async () => {
+      const user = userEvent.setup();
+      render(
+        <>
+          <CorreoSeccion caseId="c1" disabled={false} />
+          <RegionDeshacer />
+        </>,
+      );
+      await user.click(await screen.findByRole("button", { name: "Confirmar: Factura de noviembre" }));
+      await user.click(screen.getByRole("button", { name: /^Deshacer: Guardado en Luz/ }));
+      expect(screen.getByRole("button", { name: "Confirmar: Factura de noviembre" })).toBeInTheDocument();
+      act(() => vaciarDeshacer());
+      expect(api.decidirPropuesta).not.toHaveBeenCalled();
+    });
   });
 });

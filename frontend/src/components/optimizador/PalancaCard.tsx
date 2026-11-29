@@ -1,7 +1,8 @@
 // One lever of the plan: what to do, what it saves inside the plan and by itself, and its requirements.
 
 import type { PalancaElegida } from "../../apiOptimizador";
-import { NATURALEZA, compromisoLabel, eur, euroPorEuro, naturalezaTexto, titularTexto } from "../../lib/optimizador/textos";
+import { NATURALEZA, compromisoLabel, euroPorEuro, naturalezaTexto, titularTexto } from "../../lib/optimizador/textos";
+import { importe } from "../../lib/formato";
 import { formatDate } from "../../lib/presentation";
 import { Caja, CounterLabel, Label } from "../../ui";
 import { AlertIcon } from "../../ui/iconos";
@@ -64,14 +65,14 @@ export function PalancaCard({ p, index, caseId, open, onToggle, onRecalcular }: 
         </div>
         <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border-muted pt-3 sm:grid-cols-3">
           <Cifra titulo="Ahorro dentro del plan" destacada>
-            {eur(p.ahorro_marginal)}
+            {importe(p.ahorro_marginal)}
           </Cifra>
           <Cifra titulo="Por sí sola" peligro={aislado < 0}>
-            {aislado > 0 ? eur(aislado) : aislado < 0 ? `costaría ${eur(-aislado)} más` : "no ahorraría nada"}
+            {aislado > 0 ? importe(aislado) : aislado < 0 ? `costaría ${importe(-aislado)} más` : "no ahorraría nada"}
           </Cifra>
-          {compromiso > 0 && <Cifra titulo={compromisoLabel(p)}>{eur(compromiso)}</Cifra>}
+          {compromiso > 0 && <Cifra titulo={compromisoLabel(p)}>{importe(compromiso)}</Cifra>}
           {p.ahorro_por_euro !== null && <Cifra titulo="Ahorro por euro comprometido">{euroPorEuro(p.ahorro_por_euro)}</Cifra>}
-          {p.coste_neto !== null && <Cifra titulo="Coste neto (lo que te cuesta)">{eur(p.coste_neto)}</Cifra>}
+          {p.coste_neto !== null && <Cifra titulo="Coste neto (lo que te cuesta)">{importe(p.coste_neto)}</Cifra>}
         </dl>
         <p className="m-0">{naturalezaTexto(p)}</p>
         {aislado <= 0 && Number(p.ahorro_marginal) > 0 && <p className="m-0">Por sí sola no compensaría: solo ahorra combinada con el resto del plan.</p>}

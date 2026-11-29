@@ -16,7 +16,8 @@ import { flushSync } from "react-dom";
 import { ApiError } from "../api";
 import type { PalancaId, PlanHogar } from "../apiPlanificador";
 import { planificar } from "../apiPlanificador";
-import { boeUrl, eur, splitQuotes } from "../lib/optimizador/textos";
+import { boeUrl, splitQuotes } from "../lib/optimizador/textos";
+import { importe } from "../lib/formato";
 import {
   CAUSA_NO_USADA,
   ESTADO_AYUDA,
@@ -261,12 +262,12 @@ export function PlanificadorPanel({ caseId, taxPeriod }: PlanificadorPanelProps)
         <Caja as="section" variante="acento" aria-labelledby="plan-titular">
           <Caja.Cuerpo className="flex flex-col gap-1">
             <h3 id="plan-titular" ref={headlineRef} tabIndex={-1} className="m-0 text-xl font-semibold outline-none">
-              Posición neta en {plan.horizonte_anos} {plan.horizonte_anos === 1 ? "año" : "años"}: <span className="tabular-nums">{eur(v.total)}</span>
+              Posición neta en {plan.horizonte_anos} {plan.horizonte_anos === 1 ? "año" : "años"}: <span className="tabular-nums">{importe(v.total)}</span>
             </h3>
             <p className="m-0 text-sm text-fg-muted">
-              Frente a dejar {eur(plan.importe_total)} líquidos al {plan.rentabilidad_alternativa_pct.replace(".", ",")} % anual, hasta el {formatDate(plan.fecha_horizonte)}.{" "}
+              Frente a dejar {importe(plan.importe_total)} líquidos al {plan.rentabilidad_alternativa_pct.replace(".", ",")} % anual, hasta el {formatDate(plan.fecha_horizonte)}.{" "}
               {plan.vista === "diferimiento" ? "Contando el plan de pensiones como diferimiento" : "Descontando el impuesto al rescatar el plan"}; en la vista de {otraVista}:{" "}
-              {eur(otraTotal)}. En euros de hoy: {eur(v.valor_actual)}.
+              {importe(otraTotal)}. En euros de hoy: {importe(v.valor_actual)}.
             </p>
           </Caja.Cuerpo>
         </Caja>
@@ -281,7 +282,7 @@ export function PlanificadorPanel({ caseId, taxPeriod }: PlanificadorPanelProps)
                   <span className="block text-xs text-fg-muted">{a.detalle}</span>
                 </>
               ),
-              cifras: [eur(a.importe)],
+              cifras: [importe(a.importe)],
             }))}
           />
         </Seccion>
@@ -293,17 +294,17 @@ export function PlanificadorPanel({ caseId, taxPeriod }: PlanificadorPanelProps)
                 <Caja.Fila key={p.id} className="flex flex-col gap-2 text-sm">
                   <p className="m-0 flex items-baseline justify-between gap-2">
                     <span className="font-semibold">{p.nombre}</span>
-                    <span className="font-mono tabular-nums">{eur(p.importe)}</span>
+                    <span className="font-mono tabular-nums">{importe(p.importe)}</span>
                   </p>
                   <p className="m-0 text-xs text-fg-muted">{p.naturaleza}</p>
                   <dl className="m-0 grid grid-cols-2 gap-2">
                     <div>
                       <dt className="text-xs text-fg-muted">Dentro del plan</dt>
-                      <dd className="m-0 font-semibold tabular-nums">{eur(p.valor_marginal)}</dd>
+                      <dd className="m-0 font-semibold tabular-nums">{importe(p.valor_marginal)}</dd>
                     </div>
                     <div>
-                      <dt className="text-xs text-fg-muted">Sola (con {eur(p.importe_aislado)})</dt>
-                      <dd className="m-0 font-semibold tabular-nums">{eur(p.valor_aislado)}</dd>
+                      <dt className="text-xs text-fg-muted">Sola (con {importe(p.importe_aislado)})</dt>
+                      <dd className="m-0 font-semibold tabular-nums">{importe(p.valor_aislado)}</dd>
                     </div>
                   </dl>
                   <p className="m-0">{p.explicacion}</p>
@@ -312,7 +313,7 @@ export function PlanificadorPanel({ caseId, taxPeriod }: PlanificadorPanelProps)
               ))}
             </Caja.Lista>
             <Caja.Pie className="text-sm">
-              Por separado suman {eur(plan.suma_aislados)}; el plan, {eur(v.total)} (diferencia {eur(plan.interaccion)}).
+              Por separado suman {importe(plan.suma_aislados)}; el plan, {importe(v.total)} (diferencia {importe(plan.interaccion)}).
             </Caja.Pie>
           </Seccion>
         )}
@@ -340,11 +341,11 @@ export function PlanificadorPanel({ caseId, taxPeriod }: PlanificadorPanelProps)
                 </>
               ),
               referencia: `Módulo ${c.modulo}${c.referencia ? ` · ${c.referencia}` : ""}`,
-              cifras: [eur(c.importe)],
+              cifras: [importe(c.importe)],
             }))}
           />
           <Caja.Pie className="text-sm">
-            IRPF de {plan.ejercicio} con el plan: {eur(v.impuesto_ejercicio)} ({v.tributacion.replace("_", " ")}).
+            IRPF de {plan.ejercicio} con el plan: {importe(v.impuesto_ejercicio)} ({v.tributacion.replace("_", " ")}).
           </Caja.Pie>
         </Seccion>
 
@@ -362,7 +363,7 @@ export function PlanificadorPanel({ caseId, taxPeriod }: PlanificadorPanelProps)
                   )}
                 </>
               ),
-              cifras: [eur(e.total)],
+              cifras: [importe(e.total)],
               destacada: e.nombre === "Plan óptimo",
             }))}
           />
@@ -373,10 +374,10 @@ export function PlanificadorPanel({ caseId, taxPeriod }: PlanificadorPanelProps)
             <TablaCifras
               titulo="Tu hipoteca, antes y con el plan"
               filas={[
-                { concepto: "Cuota", cifras: [`${eur(plan.hipoteca.cuota_actual)} → ${plan.hipoteca.cuota_nueva !== null ? eur(plan.hipoteca.cuota_nueva) : "—"}`] },
+                { concepto: "Cuota", cifras: [`${importe(plan.hipoteca.cuota_actual)} → ${plan.hipoteca.cuota_nueva !== null ? importe(plan.hipoteca.cuota_nueva) : "—"}`] },
                 { concepto: "Última cuota", cifras: [`${formatDate(plan.hipoteca.fin_actual)} → ${plan.hipoteca.fin_nuevo ? formatDate(plan.hipoteca.fin_nuevo) : "—"}`] },
-                { concepto: `Comisión${plan.hipoteca.comision_es_maximo ? " (máximo legal)" : ""}`, cifras: [eur(plan.hipoteca.comision)] },
-                { concepto: "Intereses ahorrados (todo el préstamo)", cifras: [eur(plan.hipoteca.intereses_ahorrados_total)] },
+                { concepto: `Comisión${plan.hipoteca.comision_es_maximo ? " (máximo legal)" : ""}`, cifras: [importe(plan.hipoteca.comision)] },
+                { concepto: "Intereses ahorrados (todo el préstamo)", cifras: [importe(plan.hipoteca.intereses_ahorrados_total)] },
               ]}
             />
             {plan.hipoteca.fundamento_comision.length > 0 && (
@@ -459,8 +460,8 @@ export function PlanificadorPanel({ caseId, taxPeriod }: PlanificadorPanelProps)
             ))}
           </ul>
           <p className="m-0 mt-2 text-xs text-fg-muted">
-            {plan.busqueda.combinaciones.toLocaleString("es-ES")} combinaciones, paso {eur(plan.busqueda.resolucion)}
-            {plan.busqueda.resolucion_hipoteca ? ` (hipoteca: ${eur(plan.busqueda.resolucion_hipoteca)})` : ""}. {plan.busqueda.nota}
+            {plan.busqueda.combinaciones.toLocaleString("es-ES")} combinaciones, paso {importe(plan.busqueda.resolucion)}
+            {plan.busqueda.resolucion_hipoteca ? ` (hipoteca: ${importe(plan.busqueda.resolucion_hipoteca)})` : ""}. {plan.busqueda.nota}
           </p>
         </Plegable>
 

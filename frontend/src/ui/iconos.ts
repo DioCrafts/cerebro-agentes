@@ -12,6 +12,7 @@ export type { Icon } from "@primer/octicons-react";
 export {
   AlertIcon,
   AppsIcon,
+  ArrowDownIcon,
   ArrowLeftIcon,
   ArrowRightIcon,
   BellIcon,
