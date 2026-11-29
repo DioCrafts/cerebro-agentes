@@ -490,6 +490,11 @@ async function recorridoTeclado(browser, viewport) {
     r.tabsHastaLaCaja = r.pulsaciones;
     if (r.llegaALaCaja) {
       await page.keyboard.type(PREGUNTA);
+      // On a phone Enter adds a line (fase 0 del rediseño): the question goes with «Preguntar».
+      if (viewport.width < 768) {
+        await page.keyboard.press("Tab");
+        r.pulsaciones++;
+      }
       await page.keyboard.press("Enter");
       r.pulsaciones++;
       r.envia = await page

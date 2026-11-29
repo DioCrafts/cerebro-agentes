@@ -26,6 +26,7 @@ import {
   type EstadoAprendizaje,
   type EstadoCandidato,
 } from "../apiEvaluacion";
+import { fecha, importe } from "../lib/formato";
 import { AvisoError, Blankslate, Button, Caja, CargandoLista, Checkbox, CounterLabel, Flash, FormControl, Heading, Label, Link, SegmentedControl, Select, Textarea, TextInput, ToggleSwitch, useConfirm } from "../ui";
 import { ArrowLeftIcon, ChecklistIcon, TrashIcon } from "../ui/iconos";
 
@@ -59,10 +60,6 @@ function lineas(texto: string): string[] {
     .filter(Boolean);
 }
 
-function fecha(iso: string): string {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString("es-ES", { day: "2-digit", month: "2-digit", year: "numeric" });
-}
 
 function Formulario({ detalle, onHecho }: { detalle: DetalleCandidato; onHecho: (texto: string) => void }) {
   const c = detalle.candidato;
@@ -178,7 +175,7 @@ function Formulario({ detalle, onHecho }: { detalle: DetalleCandidato; onHecho: 
         <p className="m-0 text-xs text-fg-muted">
           {ORIGEN[c.origen]} · {fecha(c.creado_el)}
           {detalle.frecuencia > 1 ? ` · ha pasado ${detalle.frecuencia} veces` : ""}
-          {c.importe_en_juego ? ` · ${c.importe_en_juego} € en juego` : ""}
+          {c.importe_en_juego ? ` · ${importe(c.importe_en_juego)} en juego` : ""}
         </p>
         {contenido.correccion.comentario && <p className="m-0">«{contenido.correccion.comentario}»</p>}
         {contenido.correccion.cifra_correcta && <p className="m-0">Cifra correcta según el usuario: {contenido.correccion.cifra_correcta}</p>}
@@ -598,7 +595,7 @@ export function RevisionCasosPanel({ open, caseId }: Props) {
                     </span>
                     <span className="text-xs text-fg-muted">
                       {ORIGEN[g.origen]} · {fecha(g.creado_el)} · prioridad {g.prioridad.toFixed(0)}
-                      {g.importe_en_juego ? ` · ${g.importe_en_juego} € en juego` : ""}
+                      {g.importe_en_juego ? ` · ${importe(g.importe_en_juego)} en juego` : ""}
                     </span>
                   </Caja.Fila>
                 ))}

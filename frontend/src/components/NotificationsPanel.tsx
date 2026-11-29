@@ -10,10 +10,11 @@ import { useRef } from "react";
 
 import type { AdvisorNotification } from "../api";
 import { moduloDeKind } from "../apiModulos";
+import { type AccionAviso, accionDeAviso } from "../lib/avisos";
 import { formatDate, formatMoney, relativeTime } from "../lib/presentation";
-import { AvisoError, Blankslate, Button, Caja, CargandoLista, CounterLabel, Label } from "../ui";
+import { AvisoError, Blankslate, Button, Caja, CargandoLista, CounterLabel, Label, Link } from "../ui";
 import type { Icon } from "../ui/iconos";
-import { BellIcon, CalendarIcon, CheckIcon, CommentDiscussionIcon, GraphIcon, HomeIcon, LawIcon, SlidersIcon, SyncIcon, TasklistIcon } from "../ui/iconos";
+import { ArrowRightIcon, BellIcon, CalendarIcon, CheckIcon, CommentDiscussionIcon, LinkExternalIcon, GraphIcon, HomeIcon, LawIcon, SlidersIcon, SyncIcon, TasklistIcon } from "../ui/iconos";
 import { AvisoConsejo } from "./DictamenConsejo";
 import { MemoriaBotones } from "./MemoriaBotones";
 import { RepasoCard } from "./RepasoCard";
@@ -65,13 +66,15 @@ interface NotificationsPanelProps {
   onAsk: (question: string) => void;
   // «Lo que sé de tus preferencias»: another panel.
   onOpenPreferences: () => void;
+  // Open another panel by id (paneles/registro.ts): a notice's action that a panel does.
+  onOpenPanel?: (id: string) => void;
   // Display names of the household modules, by key.
   moduleNames?: Record<string, string>;
   // The case the notices belong to: enables «No me interesa / Ya lo hice / Recuérdamelo» and the preferences.
   caseId?: string | null;
 }
 
-export function NotificationsPanel({ notifications, hasCase, loading, error, onMarkRead, onRefresh, onAsk, onOpenPreferences, moduleNames = {}, caseId = null }: NotificationsPanelProps) {
+export function NotificationsPanel({ notifications, hasCase, loading, error, onMarkRead, onRefresh, onAsk, onOpenPreferences, onOpenPanel, moduleNames = {}, caseId = null }: NotificationsPanelProps) {
   const grupos = groupByModule(notifications, moduleNames);
   return (
     <div className="flex flex-col gap-4">
@@ -123,7 +126,7 @@ export function NotificationsPanel({ notifications, hasCase, loading, error, onM
           <Caja.Lista>
             {group.items.map((n) => (
               <Caja.Fila key={n.id}>
-                <Aviso n={n} caseId={caseId} moduleNames={moduleNames} onMarkRead={onMarkRead} onRefresh={onRefresh} onAsk={onAsk} />
+                <Aviso n={n} caseId={caseId} moduleNames={moduleNames} onMarkRead={onMarkRead} onRefresh={onRefresh} onAsk={onAsk} onOpenPanel={onOpenPanel} />
               </Caja.Fila>
             ))}
           </Caja.Lista>
@@ -145,9 +148,10 @@ interface AvisoProps {
   onMarkRead: (id: string) => void;
   onRefresh: () => void;
   onAsk: (question: string) => void;
+  onOpenPanel?: (id: string) => void;
 }
 
-function Aviso({ n, caseId, moduleNames, onMarkRead, onRefresh, onAsk }: AvisoProps) {
+function Aviso({ n, caseId, moduleNames, onMarkRead, onRefresh, onAsk, onOpenPanel }: AvisoProps) {
   // The weekly/daily digest: the brain's structured repaso (falls back to the text when there is none).
   if (n.kind === "resumen_semanal" && caseId) {
     return <RepasoCard notification={n} caseId={caseId} onMarkRead={onMarkRead} onRefresh={onRefresh} onAsk={onAsk} />;
@@ -156,10 +160,10 @@ function Aviso({ n, caseId, moduleNames, onMarkRead, onRefresh, onAsk }: AvisoPr
   if (n.kind === "modulo:consejo" && caseId) {
     return <AvisoConsejo notification={n} caseId={caseId} onMarkRead={onMarkRead} />;
   }
-  return <AvisoNormal n={n} caseId={caseId} kind={kindInfo(n.kind, moduleNames)} onMarkRead={onMarkRead} onRefresh={onRefresh} onAsk={onAsk} />;
+  return <AvisoNormal n={n} caseId={caseId} kind={kindInfo(n.kind, moduleNames)} onMarkRead={onMarkRead} onRefresh={onRefresh} onAsk={onAsk} onOpenPanel={onOpenPanel} />;
 }
 
-function AvisoNormal({ n, caseId, kind, onMarkRead, onRefresh, onAsk }: Omit<AvisoProps, "moduleNames"> & { kind: { icon: Icon; label: string } }) {
+function AvisoNormal({ n, caseId, kind, onMarkRead, onRefresh, onAsk, onOpenPanel }: Omit<AvisoProps, "moduleNames"> & { kind: { icon: Icon; label: string } }) {
   const Icono = kind.icon;
   const unread = !n.read_at;
   const urgente = n.severity === "urgente";
@@ -190,9 +194,11 @@ function AvisoNormal({ n, caseId, kind, onMarkRead, onRefresh, onAsk }: Omit<Avi
       )}
       <RichText text={n.body} />
       {n.actions.length > 0 && (
-        <ul className="m-0 list-disc pl-6">
-          {n.actions.map((action, i) => (
-            <li key={i}>{action}</li>
+        <ul aria-label="Qué puedes hacer" className="m-0 flex list-none flex-col gap-1 p-0">
+          {n.actions.map((texto, i) => (
+            <li key={i}>
+              <AccionDelAviso accion={accionDeAviso(texto, n.title)} onAsk={onAsk} onOpenPanel={onOpenPanel} />
+            </li>
           ))}
         </ul>
       )}
@@ -209,5 +215,37 @@ function AvisoNormal({ n, caseId, kind, onMarkRead, onRefresh, onAsk }: Omit<Avi
       </div>
       {caseId && n.kind !== "resumen_semanal" && <MemoriaBotones caseId={caseId} notificationId={n.id} onDone={onRefresh} />}
     </article>
+  );
+}
+
+/** One suggested action of a notice: it opens the panel that does it, the page it names, or asks Cerebro. */
+function AccionDelAviso({ accion, onAsk, onOpenPanel }: { accion: AccionAviso; onAsk: (pregunta: string) => void; onOpenPanel?: (id: string) => void }) {
+  const clase = "inline-flex min-h-6 items-start gap-2 text-left";
+  if (accion.tipo === "enlace") {
+    return (
+      <Link href={accion.url} target="_blank" rel="noopener noreferrer" className={clase}>
+        <LinkExternalIcon className="mt-0.5 shrink-0" />
+        <span>{accion.texto}</span>
+      </Link>
+    );
+  }
+  if (accion.tipo === "panel" && onOpenPanel) {
+    return (
+      <Link as="button" type="button" onClick={() => onOpenPanel(accion.panel)} className={clase}>
+        <ArrowRightIcon className="mt-0.5 shrink-0" />
+        <span>
+          {accion.texto} <span className="text-fg-muted">· Abre {accion.destino}</span>
+        </span>
+      </Link>
+    );
+  }
+  const pregunta = accion.tipo === "preguntar" ? accion.pregunta : `${accion.texto} ¿Cómo lo hago?`;
+  return (
+    <Link as="button" type="button" onClick={() => onAsk(pregunta)} className={clase}>
+      <CommentDiscussionIcon className="mt-0.5 shrink-0" />
+      <span>
+        {accion.texto} <span className="text-fg-muted">· Pregúntalo a Cerebro</span>
+      </span>
+    </Link>
   );
 }

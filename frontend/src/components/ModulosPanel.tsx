@@ -38,11 +38,21 @@ import { CheckIcon, GearIcon, HistoryIcon, HomeIcon, PlugIcon, ShieldIcon, Trash
 import { CapacidadesSeccion } from "./CapacidadesSeccion";
 import { CorreoSeccion } from "./CorreoSeccion";
 import { DialogoEleccion, FilaPeligro, ZonaPeligro } from "./ZonaPeligro";
-import { useConfirmar, useConfirmarAccion } from "./useConfirmar";
+import { useConfirmar, useConfirmarAccion, useDeshacer } from "./useConfirmar";
 
 function message(err: unknown): string {
   if (err instanceof ApiError) return err.message;
   return "No hay conexión con el servicio.";
+}
+
+/** A stored figure as `updateCaseFact` takes it back (a JSON figure travels as its text). */
+function valorGuardable(value: Fact["value"]): string | number | boolean {
+  return typeof value === "object" && value !== null ? JSON.stringify(value) : value;
+}
+
+/** «Deshacer» of a figure written or erased here: put back what was there before (or erase it again). */
+async function restaurarHecho(caseId: string, factName: string, antes: Fact | undefined): Promise<CaseState> {
+  return antes ? updateCaseFact({ caseId, factName, value: valorGuardable(antes.value) }) : deleteCaseFact({ caseId, factName });
 }
 
 interface ModulosPanelProps {
@@ -387,6 +397,7 @@ function Propuestas({
   const [items, setItems] = useState<PropuestaHecho[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const hacer = useDeshacer();
   const factsKey = facts.map((f) => `${f.name}=${textoDeValor(f.value)}`).join("&");
   useEffect(() => {
     const controller = new AbortController();
@@ -398,8 +409,10 @@ function Propuestas({
   async function accept(p: PropuestaHecho) {
     setBusy(p.nombre);
     setError(null);
+    const antes = facts.find((f) => f.name === p.nombre);
     try {
       onCaseUpdated(await updateCaseFact({ caseId, factName: p.nombre, value: p.valor }));
+      hacer({ mensaje: `Cifra guardada: ${p.titulo}`, deshacer: async () => onCaseUpdated(await restaurarHecho(caseId, p.nombre, antes)) });
     } catch (err) {
       setError(message(err));
     } finally {
@@ -444,12 +457,20 @@ function Propuestas({
 
 function AccionItem({ accion, modulo, onDecide, disabled }: { accion: AccionPendiente; modulo: string; onDecide: ModulosPanelProps["onDecide"]; disabled: boolean }) {
   const [busy, setBusy] = useState(false);
+  const [rechazada, setRechazada] = useState(false);
   const confirmarAccion = useConfirmarAccion();
+  const hacer = useDeshacer();
   async function decide(si: boolean) {
     setBusy(true);
     await onDecide(accion.id, si);
     setBusy(false);
   }
+  // Rejecting stays inside the app: it is done with «Deshacer» (the server is told when the 10 s are up).
+  function rechazar() {
+    setRechazada(true);
+    hacer({ mensaje: "Acción rechazada", aplicar: () => onDecide(accion.id, false), alDeshacer: () => setRechazada(false) });
+  }
+  if (rechazada) return null;
   return (
     <Caja.Fila className="flex flex-col gap-1">
       <p className="m-0 text-xs text-fg-muted">
@@ -470,7 +491,7 @@ function AccionItem({ accion, modulo, onDecide, disabled }: { accion: AccionPend
         >
           Confirmar
         </Button>
-        <Button size="small" disabled={disabled || busy} onClick={() => void decide(false)}>
+        <Button size="small" disabled={disabled || busy} onClick={rechazar}>
           Rechazar
         </Button>
       </div>
@@ -648,6 +669,7 @@ function HechoField({
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
+  const hacer = useDeshacer();
   const stored = initialText(hecho, fact);
 
   async function save() {
@@ -681,9 +703,18 @@ function HechoField({
   async function remove() {
     setError(null);
     setBusy(true);
+    const antes = fact;
+    const textoAntes = stored;
     try {
       onCaseUpdated(await deleteCaseFact({ caseId, factName: hecho.nombre }));
       setDraft("");
+      hacer({
+        mensaje: `Borrado: ${hecho.etiqueta}`,
+        deshacer: async () => {
+          onCaseUpdated(await restaurarHecho(caseId, hecho.nombre, antes));
+          setDraft(textoAntes);
+        },
+      });
     } catch (err) {
       setError(message(err));
     } finally {

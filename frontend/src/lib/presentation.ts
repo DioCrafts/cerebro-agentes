@@ -5,6 +5,7 @@ import type { AnswerMode, Citation, ClaimCheck, ClaimVerdict, Fact, ProgressEven
 import { DATOS_CONYUGE, PREFERENCIAS_OPTIMIZACION, preferencesSummary, spouseSummary } from "./expediente";
 import { OBLIGACION_FIELDS } from "./obligacion";
 import { isRecord, textoDeValor } from "./guards";
+import { fecha, importe } from "./formato";
 
 export type SourceKind = "boe" | "manual" | "dgt" | "court" | "calc" | "other";
 
@@ -59,14 +60,9 @@ export function hostLabel(url: string): string {
 
 const DATE_FMT = new Intl.DateTimeFormat("es-ES", { day: "numeric", month: "short", year: "numeric" });
 
-/** "2025-01-20" → "20 ene 2025". Returns the input untouched if it is not a date. */
+/** "2025-01-20" → "20 ene 2025" (lib/formato.ts). Returns the input untouched if it is not a date. */
 export function formatDate(iso: string | null | undefined): string | null {
-  if (!iso) return null;
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
-  if (!match) return iso;
-  // Build in local time from the parts: `new Date("2026-06-30")` is UTC and can
-  // render as the previous day in negative-offset time zones.
-  return DATE_FMT.format(new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  return iso ? fecha(iso) : null;
 }
 
 /** Whole days from today until an ISO date (negative when past). */
@@ -392,8 +388,6 @@ const MONEY_FACTS = new Set([
   "inversion_economia_social",
   "importe_segundo_y_restantes_pagadores",
 ]);
-// Cents are kept when present: showing 6.502,57 € as "6503 €" would misstate the figure.
-const EUR = new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", minimumFractionDigits: 0, maximumFractionDigits: 2 });
 
 /** "tipo_renta" → "Tipo de renta"; unknown names are de-snake-cased. */
 export function factLabel(name: string): string {
@@ -422,7 +416,7 @@ function childrenSummary(value: Fact["value"]): string {
 export function factValue(fact: Pick<Fact, "name" | "value">): string {
   const { name, value } = fact;
   if (typeof value === "boolean") return value ? "Sí" : "No";
-  if (typeof value === "number") return MONEY_FACTS.has(name) ? EUR.format(value) : String(value);
+  if (typeof value === "number") return MONEY_FACTS.has(name) ? importe(value, { centimos: "si-hay" }) : String(value);
   if (name === "descendientes") return childrenSummary(value);
   if (name === DATOS_CONYUGE) return spouseSummary(value);
   if (name === PREFERENCIAS_OPTIMIZACION) return preferencesSummary(value);
@@ -693,12 +687,9 @@ export function comunidadDeExpediente(value: unknown): string {
 
 // ---- Money -----------------------------------------------------------------
 
-const EUR_CENTS = new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" });
-
-/** "-1500.00" → "-1.500,00 €". Accepts the decimal strings the API returns. */
+/** "-1500.00" → "-1.500,00 €" (lib/formato.ts). Accepts the decimal strings the API returns. */
 export function formatMoney(value: string | number): string {
-  const amount = typeof value === "number" ? value : Number(value);
-  return Number.isFinite(amount) ? EUR_CENTS.format(amount) : String(value);
+  return importe(value);
 }
 
 /** Read a File as base64 (without the data-URL prefix). */

@@ -4,7 +4,8 @@
 
 import type { Declaracion } from "../../apiOptimizador";
 import type { FieldDef } from "../../lib/optimizador/campos";
-import { eur, resultadoTexto, splitQuotes } from "../../lib/optimizador/textos";
+import { resultadoTexto, splitQuotes } from "../../lib/optimizador/textos";
+import { importe } from "../../lib/formato";
 import { InlineMessage } from "../../ui";
 import { CampoCasilla, CampoCifra, TablaCifras } from "../calculos/piezas";
 
@@ -69,7 +70,7 @@ export function Trace({ declaracion, title }: { declaracion: Declaracion; title:
       <p className="m-0 px-4 pt-3 text-sm font-semibold">
         {title} · {resultadoTexto(r.resultado)}
       </p>
-      <TablaCifras titulo={title} filas={r.lineas.map((line) => ({ concepto: line.concepto, referencia: line.referencia, cifras: [eur(line.importe)] }))} />
+      <TablaCifras titulo={title} filas={r.lineas.map((line) => ({ concepto: line.concepto, referencia: line.referencia, cifras: [importe(line.importe)] }))} />
       {r.parametros_no_verificados.length > 0 && (
         <div className="px-4 pb-3">
           <InlineMessage variant="critical" size="small">

@@ -20,7 +20,7 @@ import {
   nuevaPosicion,
 } from "../../lib/optimizador/campos";
 import { type ValorHecho, cambiosPendientes, trasGuardar } from "../../lib/optimizador/guardado";
-import { type FormularioOptimizador, FORMULARIO_VACIO, construirPeticion, resolver } from "../../lib/optimizador/peticion";
+import { type FormularioOptimizador, FORMULARIO_VACIO, construirPeticion, ejercicioEnCurso, resolver } from "../../lib/optimizador/peticion";
 import { amountText, humanizeOptimizeError, parseAmount, planEnSimulador, resultadoTexto, todayInSpain } from "../../lib/optimizador/textos";
 import type { SimulatorSeed } from "../SimulatorPanel";
 
@@ -104,7 +104,6 @@ function reducer(state: Estado, action: Accion): Estado {
 export interface OpcionesOptimizador {
   caseId: string | null;
   facts: Fact[];
-  taxPeriod: string | null;
   onSaveFact?: (factName: string, value: ValorHecho) => Promise<boolean>;
   onOpenSimulator: () => void;
   onUseInSimulator?: (seed: SimulatorSeed) => void;
@@ -120,7 +119,7 @@ function enfocar(id: string | undefined) {
   el?.focus();
 }
 
-export function useOptimizador({ caseId, facts, taxPeriod, onSaveFact, onOpenSimulator, onUseInSimulator, scrollRef, headlineRef }: OpcionesOptimizador) {
+export function useOptimizador({ caseId, facts, onSaveFact, onOpenSimulator, onUseInSimulator, scrollRef, headlineRef }: OpcionesOptimizador) {
   const [state, dispatch] = useReducer(reducer, INICIAL);
   const [today] = useState(todayInSpain);
   const abortRef = useRef<AbortController | null>(null);
@@ -131,12 +130,12 @@ export function useOptimizador({ caseId, facts, taxPeriod, onSaveFact, onOpenSim
   const base: BaseExpediente = useMemo(() => baseDeExpediente(facts), [facts]);
   const { form, computed } = state;
   const vista = resolver(form, base);
-  const taxYear = taxPeriod && /^\d{4}/.test(taxPeriod) ? Number(taxPeriod.slice(0, 4)) : null;
-  const peticion = construirPeticion(form, base, vista, { facts, caseId, taxYear, today });
+  const peticion = construirPeticion(form, base, vista, { facts, caseId, today });
   const guardado = cambiosPendientes(form, base, vista, peticion);
   const problemIds = Object.keys(peticion.problems);
   const stale = computed !== null && computed.key !== peticion.key;
-  const year = taxYear ?? computed?.plan.ejercicio ?? Number(today.slice(0, 4));
+  // The year still running (until 31 December), not the case's: see ejercicioEnCurso.
+  const year = peticion.body.ejercicio ?? ejercicioEnCurso(today);
   const conExpediente = Boolean(caseId);
   const caseHasIncome = ["rendimiento_trabajo_bruto", "rendimiento_actividad_neto"].some((name) => name in base.baseline);
 

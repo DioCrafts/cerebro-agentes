@@ -2,6 +2,10 @@
 // comment and each verified answer the advisor's (sources, claim-by-claim check, obligations, activity,
 // feedback), on the timeline line; the turn still running is an event plus a comment that fills in live
 // (it subscribes to the turn on its own).
+//
+// While the answer streams the view follows it down, unless the person scrolls up to read: then it stays
+// where they are, a «Hay texto nuevo abajo» button takes them back, and the finished answer does not pull
+// the page either. A live region says «Respuesta lista» with the number of sources when the answer lands.
 
 import type { RefObject } from "react";
 import { useEffect, useState } from "react";
@@ -17,10 +21,11 @@ import { EvaluacionFeedback } from "./EvaluacionFeedback";
 import { ObligationCardList } from "./ObligationCard";
 import { ConsultadosLinea, PlanEnVivo, ProcedenciaRespuesta, type TurnoConCerebro } from "./ProcedenciaRespuesta";
 import { RichText } from "./RichText";
+import { anuncioRespuesta } from "./conversacion/anuncio";
 import { SourceCardList } from "./SourceCard";
 import { TrustStrip } from "./TrustStrip";
 import { VerificationPanel } from "./VerificationPanel";
-import { AlertIcon, CheckIcon, CopyIcon, SyncIcon } from "../ui/iconos";
+import { AlertIcon, ArrowDownIcon, CheckIcon, CopyIcon, SyncIcon } from "../ui/iconos";
 import { Button, Comentario, Conversacion, EventoConversacion, IconButton, Iniciales } from "../ui";
 
 // Warnings the backend derives from individual claims; those are shown in the
@@ -66,6 +71,13 @@ function CopyButton({ text }: { text: string }) {
 const avatarUsuario = (tamano: number) => <Iniciales texto="Tú" tamano={tamano} />;
 const avatarAsesor = (tamano: number) => <Monogram size={tamano} />;
 
+// Closer than this to the end of the page counts as being at the end (the composer covers the last bit).
+const MARGEN_FINAL_PX = 120;
+
+function alFinalDeLaPagina(): boolean {
+  return window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - MARGEN_FINAL_PX;
+}
+
 function segundos(ms: number): string {
   return ms >= 1000 ? `en ${Math.round(ms / 1000)} s` : "";
 }
@@ -83,10 +95,50 @@ interface HiloProps {
 }
 
 export function Hilo({ active, turno, busy, highlightedId, onSubmit, onCite, lastTurnRef, bottomRef }: HiloProps) {
+  // The person scrolled up while the answer was being written: the view stays where they are.
+  const [haSubido, setHaSubido] = useState(false);
+  const ultimo = active.turns.at(-1);
+  // The live region speaks when a new answer lands in this conversation (not when another one opens).
+  const [visto, setVisto] = useState({ conversacion: active.id, turno: ultimo?.id });
+  const [anuncio, setAnuncio] = useState("");
+  if (visto.conversacion !== active.id || visto.turno !== ultimo?.id) {
+    setVisto({ conversacion: active.id, turno: ultimo?.id });
+    setAnuncio(visto.conversacion === active.id && ultimo ? anuncioRespuesta(ultimo) : "");
+  }
+
+  // A new question starts at the end: follow it.
+  const [ocupadoAntes, setOcupadoAntes] = useState(busy);
+  if (busy !== ocupadoAntes) {
+    setOcupadoAntes(busy);
+    if (busy) setHaSubido(false);
+  }
+
+  useEffect(() => {
+    if (!busy) return;
+    let antes = window.scrollY;
+    const alDesplazar = () => {
+      const ahora = window.scrollY;
+      if (alFinalDeLaPagina()) setHaSubido(false);
+      else if (ahora < antes - 2) setHaSubido(true);
+      antes = ahora;
+    };
+    window.addEventListener("scroll", alDesplazar, { passive: true });
+    return () => window.removeEventListener("scroll", alDesplazar);
+  }, [busy]);
+
+  function bajar() {
+    setHaSubido(false);
+    if (busy) bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    else if (ultimo) document.getElementById(`turno-${ultimo.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
   // An empty conversation shows the home page (Portada, in the shell) instead of the thread.
   if (active.turns.length === 0 && !busy) return null;
   return (
     <Conversacion aria-label="Conversación">
+      <div role="status" className="sr-only">
+        {anuncio}
+      </div>
       {active.turns.map((t, index) => {
         const claimsSummary = verificationSummary(t.claims);
         const otherWarnings = (t.envelope.warnings ?? []).filter(
@@ -98,7 +150,9 @@ export function Hilo({ active, turno, busy, highlightedId, onSubmit, onCite, las
         return (
           <section
             key={t.id}
-            ref={index === active.turns.length - 1 ? lastTurnRef : undefined}
+            id={`turno-${t.id}`}
+            // The shell brings the finished answer into view through this ref: not if the person scrolled up.
+            ref={index === active.turns.length - 1 && !haSubido ? lastTurnRef : undefined}
             className="flex scroll-mt-4 flex-col gap-4"
             aria-label={`Consulta: ${t.userText}`}
           >
@@ -153,22 +207,30 @@ export function Hilo({ active, turno, busy, highlightedId, onSubmit, onCite, las
         ocupado={busy}
       />
 
-      <TurnoPendiente turno={turno} bottomRef={bottomRef} />
+      <TurnoPendiente turno={turno} bottomRef={bottomRef} seguir={!haSubido} />
       <div ref={bottomRef} />
+      {haSubido && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-40 z-[2] flex justify-center">
+          <Button className="pointer-events-auto shadow-floating-sm pointer-coarse:min-h-11" leadingVisual={ArrowDownIcon} onClick={bajar}>
+            {busy ? "Hay texto nuevo abajo" : "La respuesta está abajo"}
+          </Button>
+        </div>
+      )}
     </Conversacion>
   );
 }
 
 /** The turn still running. The only part of the thread that re-renders as the answer streams in. */
-function TurnoPendiente({ turno, bottomRef }: { turno: AlmacenTurno; bottomRef: RefObject<HTMLDivElement | null> }) {
+function TurnoPendiente({ turno, bottomRef, seguir }: { turno: AlmacenTurno; bottomRef: RefObject<HTMLDivElement | null>; seguir: boolean }) {
   const pending = useTurnoEnCurso(turno);
-  // Follow the progress at the bottom. The draft grows token by token: re-scroll only every ~120 characters.
+  // Follow the progress at the bottom, unless the person scrolled up to read. The draft grows token by
+  // token: re-scroll only every ~120 characters.
   const activo = pending !== null;
   const eventos = pending?.events.length ?? 0;
   const tramo = Math.floor((pending?.draft.length ?? 0) / 120);
   useEffect(() => {
-    if (activo) bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [activo, eventos, tramo, bottomRef]);
+    if (activo && seguir) bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [activo, eventos, tramo, bottomRef, seguir]);
   if (!pending) return null;
   return (
     <section className="flex flex-col gap-4" aria-label={`Consulta en curso: ${pending.text}`}>
