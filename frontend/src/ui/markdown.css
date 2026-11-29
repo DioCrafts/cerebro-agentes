@@ -111,6 +111,21 @@
   border-color: var(--borderColor-accent-muted);
   cursor: pointer;
 }
+/* The chip is smaller than a fingertip but must not push the lines apart: its hit area grows around it
+   (24 px at least; 44 px on a touch screen), the drawn chip does not. */
+.markdown-body button.cita {
+  position: relative;
+}
+.markdown-body button.cita::after {
+  content: "";
+  position: absolute;
+  inset: calc(var(--base-size-4) * -1) calc(var(--base-size-2) * -1);
+}
+@media (pointer: coarse) {
+  .markdown-body button.cita::after {
+    inset: calc(var(--base-size-12) * -1) calc(var(--base-size-8) * -1);
+  }
+}
 .markdown-body button.cita:hover {
   color: var(--fgColor-onEmphasis);
   background: var(--bgColor-accent-emphasis);

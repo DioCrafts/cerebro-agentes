@@ -1,8 +1,11 @@
-// Composer: GitHub's new-comment form. A text box that grows (Enter sends, Shift+Enter adds a line) and a
-// footer with the hint and the primary button; while a turn is running the button stops it.
+// Composer: GitHub's new-comment form. A text box that grows and a footer with the hint and the primary
+// button; while a turn is running the button stops it. On a computer Enter sends and Shift+Enter adds a
+// line; on a touch screen or a narrow window Enter adds a line and the message goes with the button
+// (lib/pantalla.ts). There the buttons are 44 px high, the size of a fingertip.
 
 import { useEffect, useRef, useState } from "react";
 
+import { usePantallaTactilOEstrecha } from "../lib/pantalla";
 import { Button, Textarea } from "../ui";
 import { PaperAirplaneIcon, SquareFillIcon } from "../ui/iconos";
 
@@ -22,6 +25,7 @@ const MAX_HEIGHT_PX = 220;
 export function Composer({ onSubmit, onStop, busy, initialValue = "", alEscribir }: ComposerProps) {
   const [value, setValue] = useState(initialValue);
   const ref = useRef<HTMLTextAreaElement | null>(null);
+  const tactil = usePantallaTactilOEstrecha();
 
   useEffect(() => {
     const el = ref.current;
@@ -63,12 +67,13 @@ export function Composer({ onSubmit, onStop, busy, initialValue = "", alEscribir
             alEscribir?.();
           }}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            if (!tactil && e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               submit();
             }
           }}
           placeholder="Pídeme lo que necesites…"
+          enterKeyHint={tactil ? "enter" : "send"}
           aria-label="Escribe tu mensaje"
           aria-describedby="composer-ayuda"
           style={{ maxHeight: MAX_HEIGHT_PX }}
@@ -76,15 +81,15 @@ export function Composer({ onSubmit, onStop, busy, initialValue = "", alEscribir
       </div>
       <div className="flex items-center gap-2 px-2 pb-2">
         <p id="composer-ayuda" className="m-0 min-w-0 flex-1 text-xs text-fg-muted">
-          <span className="hidden sm:inline">Intro para enviar · Mayús + Intro para salto de línea · </span>
+          <span>{tactil ? "Intro añade una línea; envía con «Preguntar». " : "Intro para enviar · Mayús + Intro para salto de línea · "}</span>
           Puede equivocarse: contrasta lo importante con un profesional.
         </p>
         {busy ? (
-          <Button type="button" onClick={onStop} leadingVisual={SquareFillIcon}>
+          <Button type="button" onClick={onStop} leadingVisual={SquareFillIcon} className="pointer-coarse:min-h-11">
             Detener
           </Button>
         ) : (
-          <Button type="submit" variant="primary" disabled={!value.trim()} leadingVisual={PaperAirplaneIcon}>
+          <Button type="submit" variant="primary" disabled={!value.trim()} leadingVisual={PaperAirplaneIcon} className="pointer-coarse:min-h-11">
             Preguntar
           </Button>
         )}

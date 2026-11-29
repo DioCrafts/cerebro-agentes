@@ -42,7 +42,7 @@ export function importe(valor: string | number, { centimos: modo = "siempre" }: 
  */
 export function importeUsd(valor: string | number): string {
   const n = aNumero(valor);
-  return n === null ? String(valor) : `${NUMERO_2.format(centimos(n))} USD`;
+  return n === null ? String(valor) : `${NUMERO_2.format(centimos(n))}\u00a0USD`;
 }
 
 /** "2026-06-30" (or an ISO date-time) → "30 jun 2026". Built from the parts, so the day never shifts with the time zone. */
