@@ -19,8 +19,8 @@
     { "src": "/icons/icono.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
   ],
   "shortcuts": [
-    { "name": "Avisos", "short_name": "Avisos", "url": "/?panel=avisos", "icons": [{ "src": "/icons/icono-192.png", "sizes": "192x192" }] },
-    { "name": "Áreas", "short_name": "Áreas", "url": "/?panel=modulos", "icons": [{ "src": "/icons/icono-192.png", "sizes": "192x192" }] },
-    { "name": "Tus datos", "short_name": "Tus datos", "url": "/?panel=expediente", "icons": [{ "src": "/icons/icono-192.png", "sizes": "192x192" }] }
+    { "name": "Hoy", "short_name": "Hoy", "url": "/hoy", "icons": [{ "src": "/icons/icono-192.png", "sizes": "192x192" }] },
+    { "name": "Áreas", "short_name": "Áreas", "url": "/areas", "icons": [{ "src": "/icons/icono-192.png", "sizes": "192x192" }] },
+    { "name": "Lo que sé de ti", "short_name": "Lo que sé de ti", "url": "/tu/lo-que-se/datos", "icons": [{ "src": "/icons/icono-192.png", "sizes": "192x192" }] }
   ]
 }

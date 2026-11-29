@@ -74,6 +74,7 @@ export { RegionDeshacer } from "./RegionDeshacer";
 export { Dialogo, NivelTitulo, TituloSeccion } from "./Dialogo";
 export { Iniciales } from "./Iniciales";
 export { PaginaPanel, type PaginaPanelProps } from "./PaginaPanel";
-export { PestanasNavegacion, type Pestana } from "./PestanasNavegacion";
+export { BarraInferior, HuecoBarraInferior, NavegacionLateral, type ItemNavegacion } from "./NavegacionDestinos";
+export { PestanasSeccion, type PestanaSeccion } from "./PestanasSeccion";
 export { filtrarComandos, type Comando } from "./comandos";
 export { ProveedorUI } from "./ProveedorUI";

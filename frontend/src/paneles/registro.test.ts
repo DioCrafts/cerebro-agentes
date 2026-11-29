@@ -1,13 +1,23 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { REGISTRO, precargarPanel } from "./registro";
-import { GRUPOS, type DefinicionPanel } from "./tipos";
+import { leerRuta } from "../lib/rutas";
+import { panelDeRuta } from "../shell/destinos";
+import { REGISTRO, precargarPanel, rutaDePanel } from "./registro";
+import type { DefinicionPanel } from "./tipos";
 
 describe("registro de paneles", () => {
-  it("cada panel tiene una sección de «Más» conocida y una etiqueta única", () => {
-    const grupos = new Set(GRUPOS.map((g) => g.id));
-    for (const p of REGISTRO) expect(grupos.has(p.grupo)).toBe(true);
+  it("cada panel tiene una etiqueta y una dirección únicas", () => {
     expect(new Set(REGISTRO.map((p) => p.etiqueta)).size).toBe(REGISTRO.length);
+    expect(new Set(REGISTRO.map((p) => p.ruta)).size).toBe(REGISTRO.length);
+  });
+
+  it("la dirección de cada panel es un sitio del árbol que muestra justo ese panel", () => {
+    for (const p of REGISTRO) {
+      const ruta = leerRuta(p.ruta);
+      expect(ruta, p.ruta).not.toBeNull();
+      expect(panelDeRuta(ruta!)).toBe(p.id);
+      expect(rutaDePanel(p.id)).toBe(p.ruta);
+    }
   });
 
   it("el título empieza por la etiqueta visible y es corto (WCAG 2.5.3)", () => {

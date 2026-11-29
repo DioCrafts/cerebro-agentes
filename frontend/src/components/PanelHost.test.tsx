@@ -18,7 +18,7 @@ const panel = (id: string, extra: Pick<DefinicionPanel, "presentacion"> & Partia
   titulo: `Título de ${id}`,
   icono: BellIcon,
   orden: 1,
-  grupo: "dinero",
+  ruta: `/prueba/${id}`,
   cargar: () => Promise.resolve({ default: componente }),
   ...extra,
 });

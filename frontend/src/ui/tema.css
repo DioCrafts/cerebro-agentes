@@ -123,3 +123,25 @@
   --control-checked-bgColor-active: rgb(var(--enfasis-acento));
   --overlay-backdrop-bgColor: color-mix(in srgb, black 55%, transparent);
 }
+
+/* On a phone a button of the page never makes it wider than the screen: a long label wraps instead (one in «Lo que
+   sé de ti › Datos» made the page 420 px wide at 375, and the bottom bar slid with it). */
+@media (max-width: 767.98px) {
+  main [data-component="Button"] {
+    min-width: 0;
+    max-width: 100%;
+    height: auto;
+    min-height: var(--control-medium-size, 2rem);
+  }
+  main [data-component="Button"] [data-component="buttonContent"] {
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
+  }
+  main [data-component="Button"] [class*="prc-Button-Label"] {
+    min-width: 0;
+    white-space: normal;
+    text-align: start;
+  }
+}

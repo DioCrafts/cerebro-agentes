@@ -4,8 +4,8 @@
 // wrapped by a gate that shows the login screen first; with accounts off the
 // gate renders the shell directly and nothing else changes.
 //
-// «Privacidad y datos» belongs to the gate (it can erase the account): it opens as the panel
-// `privacidad` of the URL (`/?panel=privacidad`), like the shell's panels.
+// «Privacidad y cuenta» belongs to the gate (it can erase the account): it opens at `/tu/privacidad`, over «Tú»
+// (docs/ui/arbol-navegacion.md).
 
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
 
@@ -14,7 +14,7 @@ import { ApiError, getAuthConfig, getMe, logout, onSessionExpired, revocarTokenA
 import { AvisoActualizacion } from "./components/AvisoActualizacion";
 import { Monogram } from "./components/Brand";
 import { useConfirmar } from "./components/useConfirmar";
-import { abrirPanel, cerrarPanel, usePanelUrl } from "./lib/panelUrl";
+import { navegar, useRuta, volver } from "./lib/rutas";
 import { olvidarDispositivo } from "./lib/push";
 import { cacheAuthMode, cachedAuthMode, historyOwner, setHistoryOwner, tomarTokenAntiguo } from "./lib/session";
 import { borrarConversaciones, loadConversations, saveConversations } from "./lib/storage";
@@ -98,8 +98,8 @@ function Puerta() {
   useEffect(() => {
     userRef.current = user;
   }, [user]);
-  const [panel] = usePanelUrl();
-  const privacyOpen = panel === "privacidad";
+  const { ruta } = useRuta();
+  const privacyOpen = ruta.destino === "tu" && ruta.seccion === "privacidad";
   // Set by an explicit sign-out or an account deletion: the history in this browser must go.
   const wipeHistoryRef = useRef(false);
 
@@ -146,7 +146,7 @@ function Puerta() {
         setNotice("Tu sesión ha caducado. Vuelve a iniciar sesión.");
       }
       setUser(null);
-      if (privacyOpen) cerrarPanel();
+      if (privacyOpen) navegar("/hoy", { reemplazar: true });
       setSessionChecked(true);
       // If we believed accounts were off, the backend has changed: ask again. (Not while /auth/config is
       // still on its way: the early /auth/me of a first visit can answer first.)
@@ -217,7 +217,7 @@ function Puerta() {
   /** Forget the session on this browser, and the conversations with it. */
   function signOutLocally(message: string | null) {
     wipeHistoryRef.current = true;
-    if (privacyOpen) cerrarPanel();
+    if (privacyOpen) navegar("/hoy", { reemplazar: true });
     setUser(null);
     setNotice(message);
   }
@@ -256,13 +256,13 @@ function Puerta() {
     );
   return (
     <>
-      <Asesor key={user.id} account={{ email: user.email, onOpenPrivacy: () => abrirPanel("privacidad"), onLogout: () => void handleLogout() }} />
+      <Asesor key={user.id} account={{ email: user.email, onOpenPrivacy: () => navegar("/tu/privacidad"), onLogout: () => void handleLogout() }} />
       {/* Mounted only while open, so the typed password never outlives the panel. */}
       {privacyOpen && (
         <Suspense fallback={null}>
           <PrivacyPanel
             open
-            onClose={cerrarPanel}
+            onClose={() => volver("/tu/lo-que-se/datos")}
             email={user.email}
             noticeUrl={config.privacy_notice_url}
             onAccountDeleted={() => signOutLocally("Tu cuenta y tus datos se han eliminado.")}

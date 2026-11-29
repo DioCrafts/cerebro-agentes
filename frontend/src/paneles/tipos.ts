@@ -28,7 +28,7 @@ export interface ContextoPanel {
   cambiarDato: (nombre: string, valor: ValorDato) => Promise<boolean>;
   guardandoDato: string | null;
   errorCaso: string | null;
-  /** The facts that belong to the areas' modules (shown in «Áreas», not in «Tus datos»). */
+  /** The facts that belong to the areas' modules (shown in each area's Datos and Ajustes, not in «Lo que sé de ti › Datos»). */
   datosDeModulos: Set<string>;
   /** Put a case the server returned on screen. */
   aplicarCaso: (caso: CaseState) => void;
@@ -54,9 +54,9 @@ export interface ContextoPanel {
     marcarLeido: (id: string) => void;
     recargar: () => void;
   };
-  /** Send a question to the advisor (closes the panel first). */
+  /** Send a question to the advisor (goes to the conversation first). */
   preguntar: (texto: string) => void;
-  /** Open another panel (closing this one). */
+  /** Go to another panel's place (its `ruta`). */
   abrir: (id: string) => void;
   /** Figures the optimiser handed to the simulator for this conversation (null: none). */
   semillaSimulador: { id: number; seed: SimulatorSeed } | null;
@@ -86,32 +86,26 @@ export interface Visibilidad {
   conCuenta: boolean;
 }
 
-/** Sections of the «Más» menu, in this order: the areas of life (src/lib/areas.ts), then the user's own data. */
-export type GrupoPanel = "dinero" | "impuestos" | "decidir" | "datos";
-
-export const GRUPOS: { id: GrupoPanel; nombre: string }[] = [
-  { id: "dinero", nombre: "Dinero y casa" },
-  { id: "impuestos", nombre: "Impuestos y trámites" },
-  { id: "decidir", nombre: "Investigar y decidir" },
-  { id: "datos", nombre: "Tú y tus datos" },
-];
-
 export interface DefinicionPanel {
-  /** Stable id: the value of `?panel=` (lowercase, digits and hyphens). */
+  /** Stable id (lowercase, digits and hyphens). Old links `/?panel=<id>` still use it and are sent to `ruta`. */
   id: string;
-  /** Short label for the navigation. */
+  /** Where it lives in the navigation (docs/ui/arbol-navegacion.md): the path that shows it, e.g. `/encargos/consejo`. */
+  ruta: string;
+  /** Short label for the sub-tabs and the command palette. */
   etiqueta: string;
   /**
    * The title of its page or sheet and the tab's tooltip: short (≤ 50 characters) and starting with the
    * label, so what a voice-control user says («Simulador») is the start of what they see (WCAG 2.5.3).
    */
   titulo: string;
+  /** Extra words that find it in the command palette («simular la renta» finds the simulator). */
+  palabras?: string;
   /** An Octicon (src/ui/iconos.ts). */
   icono: Icon;
   /**
    * How the shell shows it (docs/ui/sistema-de-diseno.md, «Página o diálogo»):
-   *   "pagina"  — in the main column, instead of the conversation, under its tab; for work that takes a while.
-   *   "dialogo" — a side sheet over the conversation (HojaLateral); for a quick look or a quick change.
+   *   "pagina"  — in the main column, under the destination that holds it (an area, Encargos, Tú).
+   *   "dialogo" — a side sheet over the page (HojaLateral); for a quick look («Todos los avisos» over Hoy).
    * The panel's component renders only its content: the shell puts the title, icon and frame.
    */
   presentacion: "pagina" | "dialogo";
@@ -119,19 +113,15 @@ export interface DefinicionPanel {
   descripcion?: string;
   /** Width of the side sheet ("dialogo"): 480px by default. */
   ancho?: "medium" | "large" | "xlarge";
-  /** Section of the «Más» menu. */
-  grupo: GrupoPanel;
-  /** Order in the navigation (lower first). */
+  /** Order among the panels of the same destination (lower first). */
   orden: number;
-  /** Always in the top bar, at every width (the rest go to «Más» when space runs out). */
-  destacado?: boolean;
   /** Offered only while this module is switched on (offered while that is unknown). */
   modulo?: string;
   /** Offered only while this feature flag is on. */
   flag?: string;
   /** Offered only with accounts. */
   requiereCuenta?: boolean;
-  /** A counter on the tab; `etiqueta` is what a screen reader hears after the label («3 sin leer»). */
+  /** A counter on its sub-tab; `etiqueta` is what a screen reader hears after the label («3 sin leer»). */
   insignia?: (insignias: Insignias) => { valor: number; etiqueta: string } | null;
   /** The panel module (lazy: its code is downloaded the first time it opens). */
   cargar: () => Promise<{ default: ComponentType<PropsPanel> }>;
