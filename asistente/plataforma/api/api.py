@@ -415,8 +415,8 @@ def create_case(
         user_id=access.owner_id(payload.user_id),
         facts=facts,
         metadatos_dominio=meta_dominio,
-        created_at=now,
-        updated_at=now,
+        creado_el=now,
+        actualizado_el=now,
     )
     store.guardar(case)
     access.claim(case.gemelo_id)

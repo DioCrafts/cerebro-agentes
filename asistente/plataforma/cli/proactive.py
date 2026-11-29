@@ -62,6 +62,7 @@ from asistente.conocimiento.recodificacion.nucleo import leer_texto, resumen_de
 from asistente.conocimiento.rollover import heredar_citas, preparar_ejercicio
 from asistente.conocimiento.verificacion import cargar_y_verificar, leer_snapshot, url_de
 from asistente.conocimiento.vigencia_normas import estado_desde_xml, guardar_estados, leer_estados
+from asistente.nucleo.decision.schemas import EstadoExpediente
 from asistente.nucleo.eventos import emitir_novedades
 from asistente.nucleo.gemelo.almacen import AlmacenGemelo
 from asistente.nucleo.proactive.impacto import (
@@ -292,7 +293,7 @@ def boe_impact(changes_log: Path, snapshot_dir: Path, since: date | None, yes: b
 
             provider = create_provider()
         path = db_path or settings.DECISION_STATE_DB_PATH
-        cases = [case for case in AlmacenGemelo(path).listar_todos() if case.estado != "cerrado"]
+        cases = [case for case in AlmacenGemelo(path).listar_todos() if case.status != EstadoExpediente.CLOSED]
         summary = procesar_eventos(
             provider, eventos=events, html_por_boe_id=load_html, cases=cases, store=NotificationStore(path)
         )
@@ -920,7 +921,7 @@ def _revisar_novedades(
     notificaciones = 0
     if notify and revision.novedades:
         path = db_path or settings.DECISION_STATE_DB_PATH
-        cases = [case for case in AlmacenGemelo(path).listar_todos() if case.estado != "cerrado"]
+        cases = [case for case in AlmacenGemelo(path).listar_todos() if case.status != EstadoExpediente.CLOSED]
         store = NotificationStore(path)
         notificaciones = sum(notificar_novedad(novedad, cases, store) for novedad in revision.novedades)
         emitir_novedades(path, revision.novedades)  # event bus: wakes the modules subscribed to new norms
