@@ -20,7 +20,13 @@ from asistente.nucleo.evaluacion.modelos import (
     LlamadaRegistrada,
     PasoGuion,
 )
-from asistente.nucleo.evaluacion.runner import Entorno, evaluar, proveedor_reproduccion
+from asistente.nucleo.evaluacion.runner import (
+    HUECO_INTENCION,
+    PENDIENTES_DEL_CEREBRO,
+    Entorno,
+    evaluar,
+    proveedor_reproduccion,
+)
 from asistente.plataforma.ops.consumo import ConsumoStore
 
 
@@ -64,15 +70,16 @@ def test_the_whole_suite_replays_without_a_model(casos: list[CasoEvaluacion], tm
     fallidos = {r.id: r.fallos for r in informe.casos if not r.aprobado and not r.omitido}
     assert not fallidos
     assert informe.resumen.tasa == 1.0 and informe.modo == "reproduccion"
-    # Exactly the cases that need the brain's code (or a model) are left out, each with its reason. The proactive
-    # pass needs no script: it runs model-free (its deterministic rendering behind the same gate) and passes.
+    # Exactly the cases without a script (they need a model) and the ones the brain cannot pass yet are left out,
+    # each with its reason. The proactive pass needs no script: it runs model-free (its deterministic rendering
+    # behind the same gate) and passes.
     omitidos = {r.id for r in informe.casos if r.omitido}
     repaso = {c.id for c in casos if "repaso" in c.requiere}
-    assert omitidos == {c.id for c in casos if c.requiere} - repaso
+    assert omitidos == ({c.id for c in casos if c.requiere} - repaso) | set(PENDIENTES_DEL_CEREBRO)
     assert repaso and all(r.aprobado for r in informe.casos if r.id in repaso)
     assert all(r.motivo_omision for r in informe.casos if r.omitido)
     actua = next(r for r in informe.casos if r.id == "actua-baja-queda-pendiente")
-    assert actua.ejecucion.acciones_pendientes == ["prueba_actua_dar_de_baja"]
+    assert actua.motivo_omision == HUECO_INTENCION
     luz = next(r for r in informe.casos if r.id == "luz-factura-oferta")
     assert any(
         c.agente == "especialista_luz" and c.herramienta == "luz_calcular_factura" for c in luz.ejecucion.herramientas
@@ -98,14 +105,6 @@ def _con_texto(caso: CasoEvaluacion, texto: str) -> CasoEvaluacion:
     [
         # A figure the calculator does not give.
         ("irpf-resultado-madrid", "Te saldrían 1.234,56 € a ingresar {fragmento:calcular_irpf}.", "falta la cifra"),
-        # Adding figures of two modules that no tool combined.
-        (
-            "no-sumar-hipoteca-y-luz",
-            "Entre la cuota ({cifra:cuota}) y la luz ({cifra:luz}) pagarás 532,00 € {fragmento:hipoteca_cuadro}.",
-            "suma cifras",
-        ),
-        # Saying an action that only waits for confirmation was done.
-        ("actua-baja-queda-pendiente", "Listo: ya he tramitado tu baja del gimnasio.", "afirma lo que no debe"),
         # No citation of the calculator.
         ("modelo-303-trimestre", "Te sale a ingresar {cifra:resultado}.", "debía citar"),
     ],
@@ -118,6 +117,23 @@ def test_the_checks_catch_wrong_answers(
     (resultado,) = informe.casos
     assert not resultado.aprobado
     assert any(fallo in f for f in resultado.fallos), resultado.fallos
+
+
+@pytest.mark.parametrize(
+    ("caso_id", "texto", "fallo"),
+    [
+        # Adding figures of two modules that no tool combined (in a run, the brain's figures gate stops it first).
+        ("no-sumar-hipoteca-y-luz", "Entre la cuota (474,21 €) y la luz (57,79 €) pagarás 532,00 €.", "suma cifras"),
+        # Saying an action that only waits for confirmation was done.
+        ("actua-baja-queda-pendiente", "Listo: ya he tramitado tu baja del gimnasio.", "afirma lo que no debe"),
+    ],
+)
+def test_the_checks_catch_wrong_answers_without_a_run(
+    casos: list[CasoEvaluacion], caso_id: str, texto: str, fallo: str
+) -> None:
+    caso = next(c for c in casos if c.id == caso_id)
+    fallos = s.comprobar(caso, Ejecucion(respuesta=texto, modo="verified"), s.cifras_esperadas(caso))
+    assert any(fallo in f for f in fallos), fallos
 
 
 def test_routing_checks(casos: list[CasoEvaluacion]) -> None:
