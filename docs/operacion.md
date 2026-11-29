@@ -922,7 +922,7 @@ en una tabla declarativa (`asistente/nucleo/agent/enrutado.py`, `TABLA`):
 
 | Nivel | Propósitos |
 |---|---|
-| `pequeno` (clasificar, enrutar, extraer, redactar por lotes) | `equipo:planificador`, `cerebro:intencion`, `cerebro:repaso`, `consejo:expediente`, `hechos`, `ayudas*`, `correo:*`, `investigacion:planificar` |
+| `pequeno` (clasificar, enrutar, extraer, redactar por lotes) | `equipo:planificador`, `cerebro:intencion`, `cerebro:repaso`, `consejo:expediente`, `hechos`, `ayudas*`, `correo:*`, `investigacion:planificar`, `navegacion:*` (qué nodos del grafo de la norma abrir), `lectura:*` (lector del texto completo), `verificador:juez` (si la cita dice lo que afirma una sola afirmación dudosa) |
 | `mediano` (especialistas, lectores) | `especialista:*`, `consejo:miembro:*`, `equipo:investigador`, `documentos`, `recodificacion`, `formatos` |
 | `grande` (razonar, criticar, revisar) | `cerebro`, `consejo:presidente`, `agente`, `verificador`, `equipo:critico`, `recodificacion-revisor`, `formatos-revisor`, `evaluacion-juez`, y cualquier propósito que no esté en la tabla |
 
@@ -946,7 +946,9 @@ enrutan como el resto.
 | `LLM_EFFORT_SMALL`, `LLM_EFFORT_MEDIUM`, `LLM_EFFORT_LARGE` | Esfuerzo de razonamiento de Claude por nivel (`low` … `max`). |
 | `LLM_ROUTES` | JSON propósito (admite `*`) → nivel o modelo, p. ej. `{"especialista:*": "pequeno"}`. |
 | `LLM_ROUTE_<PROPÓSITO>` | Lo mismo para un propósito: mayúsculas y lo que no sea letra o cifra cambiado por `_` (`LLM_ROUTE_ESPECIALISTA_LUZ=claude-haiku-5-5`). |
-| `LLM_ESCALATION` | `true` (por defecto): una salida no válida se repite **una vez** en el nivel superior, si es otro modelo. |
+| `LLM_ESCALATION` | `true` (por defecto): una salida no válida se repite **una vez** en el nivel superior, si es otro modelo; con perfil, una respuesta que rechazan el verificador o el crítico se repite un nivel de dificultad por encima. |
+| `LLM_DIFICULTAD_TOPE` | Nivel más alto al que puede llegar el escalado por dificultad: `maxima` por defecto; `alta` lo corta antes de `xhigh`. |
+| `LLM_DIFICULTAD_FIJA` | Vacío o `auto` (por defecto): decide el criterio. `baja`, `media`, `alta` o `maxima`: todos los turnos a ese nivel, para medir la batería nivel a nivel. |
 | `LLM_CACHE_TTL` | `5m` (por defecto) o `1h`: vida de la caché de prompts de Claude. |
 | `RECODE_BATCH` | `true`: `params-recode`, el piloto y `params-eval` van por lotes. Por defecto `false`. |
 | `LLM_BATCH_STATE_PATH` | Carpeta del estado de los lotes en curso (por defecto `./data/_lotes`). |
@@ -969,6 +971,64 @@ recodificación, un grupo que acaba «sin converger» después de que el control
 rechazara al lector se relee una vez con el lector del nivel superior. Las dos llamadas se apuntan,
 la segunda con `escalated=1`. Sin perfil ni modelos de nivel no hay nivel superior distinto y no se
 reintenta nada. `params-eval` nunca escala: mide el lector configurado.
+
+**Dificultad del turno.** Al entender la pregunta (`cerebro/intencion.py`), el cerebro calcula sin
+llamar a ningún modelo cuánto razonamiento merece el turno. Suma puntos por señales que se leen en el
+texto, en el plan y en el expediente, y el nivel queda guardado en la comprensión del turno
+(`Comprension.dificultad`) y en el log, con el motivo término a término. El criterio está en
+`agent/enrutado.py` (`evaluar_dificultad`):
+
+| Señal | Puntos |
+|---|---:|
+| Cada dominio (especialista) del plan a partir del segundo | 2 |
+| Cada tributo nombrado a partir del segundo (IRPF, IVA, ISD, ITP-AJD, IBI, plusvalía municipal…) | 2 |
+| Cada comunidad autónoma a partir de la segunda (las nombradas y la del expediente) | 2 |
+| Navarra o País Vasco: régimen foral propio | 1 |
+| Caso anterior a la norma vigente: un año previo al último ejercicio cerrado, o «régimen transitorio», «derogado», «prescripción» | 2 |
+| Posible conflicto entre normas: «sentencia», «Supremo», «TEAC», «consulta vinculante», «prevalece», «doble imposición»… | 3 |
+| Cálculo con varios escenarios: «conjunta o individual», «compara», «me conviene más», «en lugar de»… | 2 |
+| Confianza de la intención por debajo de 0,65 (1 punto) o de 0,5 (2 puntos) | 1 o 2 |
+
+Con 0 o 1 punto el turno es `baja`; de 2 a 3, `media`; con 4 o más, `alta`. Un ejemplo del log:
+`alta (8 puntos): 3 tributos (IRPF, ISD, Plusvalía municipal) +4; 2 comunidades autónomas
+(Andalucía, Comunitat Valenciana) +2; caso anterior a la norma vigente (2020) +2`. La batería de
+preguntas clasificadas está en `tests/agent/test_enrutado_dificultad.py`; quien cambie un peso o un
+umbral tiene que actualizarla.
+
+Sin perfil, la dificultad solo se registra. Con `LLM_ROUTING_PROFILE=recomendado`, el nivel del turno
+decide el modelo y el esfuerzo de cada nivel de la tabla de propósitos (`AJUSTES_DIFICULTAD`):
+
+| Dificultad | `pequeno` (intención, hechos, nodos, lector, planificador) | `mediano` (especialistas) | `grande` (síntesis, verificador, crítico) |
+|---|---|---|---|
+| `baja` | Haiku 5.5, `low` | Sonnet 5.5, `medium` | Opus 5.5, `medium` |
+| `media` | Haiku 5.5, `low` | Sonnet 5.5, `high` | Opus 5.5, `medium` |
+| `alta` | Haiku 5.5, `low` | Opus 5.5, `high` | Opus 5.5, `high` |
+| `maxima` (solo por escalado) | Haiku 5.5, `medium` | Opus 5.5, `xhigh` | Opus 5.5, `xhigh` |
+
+Opus 5.5 trabaja en `medium` en los turnos fáciles porque es su esfuerzo por defecto y, según la
+auditoría, en `medium` supera a Opus 5 en `high`. Precios por millón de tokens (entrada / salida,
+noviembre de 2026): Haiku 5.5 0,10 / 0,50 USD, Sonnet 5.5 2 / 10 y Opus 5.5 4 / 20. Opus 5.5 piensa
+siempre de forma adaptativa: el esfuerzo es lo único que se regula. Los ajustes explícitos ganan a la
+dificultad: `LLM_ROUTE_*`, `LLM_ROUTES`, los modelos propios de cada propósito (`VERIFIER_MODEL`…) y
+`LLM_EFFORT_SMALL|MEDIUM|LARGE`. Fuera de un turno (la recodificación, el repaso, los lotes) se aplica
+el perfil tal cual, sin ajuste por dificultad.
+
+El cerebro abre el turno con `enrutado.en_turno(dificultad)`. Los proveedores que se re-proponen
+dentro (`enrutado.para`, `con_proposito`) salen enrutados para ese nivel; uno construido antes, como el
+verificador que el cerebro crea al arrancar, conserva su ruta.
+
+**Escalado por dificultad.** Si el verificador o el crítico rechazan la respuesta, `enrutado.escalar`
+sube el turno al siguiente nivel en el que el propósito rechazado cambia de modelo o de esfuerzo: una
+síntesis rechazada en `baja` salta a `alta`, porque en `media` volvería a escribirse con Opus 5.5 en
+`medium`. Nunca pasa de `LLM_DIFICULTAD_TOPE` y cada salto queda en el motivo («escalado:
+verificador: 2 afirmaciones sin apoyo → alta»). `enrutado.con_escalado` recorre el ciclo de producir,
+juzgar y subir, y devuelve la última respuesta aunque se rechace, para que quien llama decida qué hacer
+con ella. Sin perfil no hay nivel que cambie la ruta y no se reintenta nada.
+
+**Antes de activarlo.** El perfil queda listo y apagado. Según el `TODO.md`, solo se activa con la
+batería en verde y medida con modelo real; esa medición la decide quien opera el servicio.
+`LLM_DIFICULTAD_FIJA` permite medir la batería entera a un solo nivel y comparar calidad y coste de
+cada uno.
 
 **Caché de prompts.** Claude recibe un punto de caché explícito al final del prompt de sistema cuando
 mide al menos 2.048 caracteres (por debajo del mínimo cacheable no sirve): cubre herramientas +
