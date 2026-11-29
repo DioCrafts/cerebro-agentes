@@ -154,7 +154,8 @@ LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "anthropic")
 ANTHROPIC_MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-opus-5-5")
 # Thinking depth / token spend for Claude. Legal reasoning over several sources
 # is intelligence-sensitive, so the floor is "high" (Opus 5.5 would otherwise
-# default to "medium"). low | medium | high | xhigh | max.
+# default to "medium"). low | medium | high | xhigh | max. With LLM_ROUTING_PROFILE=recomendado
+# each turn's difficulty sets the effort instead (agent/enrutado.py, AJUSTES_DIFICULTAD).
 ANTHROPIC_EFFORT = os.environ.get("ANTHROPIC_EFFORT", "high")
 # Re-run a request another Claude model when a safety classifier declines it
 # (server-side fallback). Only applied to models that support it.
@@ -329,8 +330,15 @@ LLM_EFFORT_LARGE = os.environ.get("LLM_EFFORT_LARGE", "")
 # JSON object purpose (glob allowed) -> tier name or model id, e.g. '{"especialista:*": "pequeno"}'.
 # A single purpose can also be set with LLM_ROUTE_<PURPOSE> (upper case, non-alphanumerics -> "_").
 LLM_ROUTES = os.environ.get("LLM_ROUTES", "")
-# Retry ONCE on the next tier an output that fails its validation, when that tier is another model.
+# Retry ONCE on the next tier an output that fails its validation, when that tier is another model; and, with
+# a routing profile, retry an answer the verifier or the critic rejected one difficulty level up.
 LLM_ESCALATION = _env_bool("LLM_ESCALATION", default=True)
+# Turn difficulty (baja | media | alta, from cheap signals of the question; maxima only by escalation). With a
+# routing profile it sets each tier's model and effort for the turn; without one it is only recorded.
+# Highest level an escalation may reach.
+LLM_DIFICULTAD_TOPE = os.environ.get("LLM_DIFICULTAD_TOPE", "maxima")
+# Pin every turn to one level (to measure the battery level by level). Empty or "auto" = the criterion decides.
+LLM_DIFICULTAD_FIJA = os.environ.get("LLM_DIFICULTAD_FIJA", "")
 # Prompt-cache lifetime for Claude: 5m (default, cheaper writes) or 1h (writes cost more; survives gaps).
 LLM_CACHE_TTL = os.environ.get("LLM_CACHE_TTL", "5m")
 # Run the recodificación (params-recode, the autopilot, params-eval) through the provider's batch

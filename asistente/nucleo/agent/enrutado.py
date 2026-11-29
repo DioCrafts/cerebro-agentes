@@ -24,12 +24,32 @@ Precedence for one purpose (first that applies):
 Escalation: an output that fails its validation on one tier may be retried ONCE
 on the next tier up (``LLM_ESCALATION``, on by default), only when that tier
 resolves to another model — so with no routing setting it never happens.
+
+Difficulty of a turn. The understanding step (``cerebro/intencion.py``) reads cheap
+signals off the question (how many domains and taxes, a possible conflict between
+norms, a case dated before the norm in force, how many autonomous communities, a
+calculation over several scenarios, the intent's confidence) into
+:class:`SenalesDificultad`; :func:`evaluar_dificultad` turns them into a
+:class:`Dificultad`: a level (``baja`` | ``media`` | ``alta``) with its points and
+the reason, term by term. For purposes resolved inside :func:`en_turno`, while a
+routing profile is active, :func:`resolver` adjusts each tier's model and effort to
+the turn's level (``AJUSTES_DIFICULTAD``). With no profile the difficulty
+is computed and recorded, and nothing else changes.
+
+Escalation by difficulty: when the verifier or the critic rejects an answer,
+:func:`escalar` gives the turn one level up (``maxima`` is reachable only this way),
+skipping levels where the rejected purpose would run on the same model and effort,
+and never above ``LLM_DIFICULTAD_TOPE``. :func:`con_escalado` drives the
+produce → judge → escalate loop for any caller.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Generator, Iterable, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field, replace
+from datetime import date
 import fnmatch
 import json
 import logging
@@ -76,6 +96,12 @@ TABLA: tuple[Proposito, ...] = (
     Proposito("consejo:presidente", "grande", "Presidente del consejo: agrega, mide el acuerdo y redacta el dictamen."),
     Proposito("consejo:expediente", "pequeno", "Reformula la pregunta de forma neutral y extrae las opciones."),
     Proposito("verificador", "grande", "Revisa cada afirmación de la respuesta contra sus fuentes."),
+    # The per-claim verifier checks quotes, citations and validity in code; the model only judges the doubtful ones.
+    Proposito(
+        "verificador:juez",
+        "pequeno",
+        "Juzga si el texto citado dice lo que afirma una sola afirmación, cuando el cotejo literal no basta.",
+    ),
     Proposito("equipo:planificador", "pequeno", "Clasifica la consulta (¿compleja?) y reparte encargos."),
     Proposito("equipo:investigador*", "mediano", "Busca normativa o doctrina con herramientas y resume."),
     Proposito("equipo:critico", "grande", "Crítica adversarial del borrador."),
@@ -99,6 +125,10 @@ TABLA: tuple[Proposito, ...] = (
     Proposito("investigacion:sintetizar", "mediano", "Redacta afirmaciones con citas literales de las fuentes."),
     # A browser mission (capacidades/navegador/agente.py): one action per call, each behind a deterministic gate.
     Proposito("navegador:agente", "mediano", "Elige la siguiente acción de una misión del navegador."),
+    # Navigating the norm as a graph (agent/navegacion.py) and reading whole texts (agent/lectura_completa.py):
+    # choosing which nodes to open and pulling out what an encargo asks are selection, not reasoning.
+    Proposito("navegacion:*", "pequeno", "Elige qué nodos del grafo de la norma abrir a continuación."),
+    Proposito("lectura:*", "pequeno", "Lector: extrae del texto completo de una norma lo que pide el encargo."),
 )
 NIVEL_POR_DEFECTO: Nivel = "grande"
 
@@ -128,6 +158,224 @@ PERFILES: dict[str, dict[str, dict[Nivel, tuple[str | None, str | None]]]] = {
 }
 
 
+# --------------------------------------------------------------------------- #
+# Difficulty of a turn: the criterion
+# --------------------------------------------------------------------------- #
+
+NivelDificultad = Literal["baja", "media", "alta", "maxima"]
+DIFICULTADES: tuple[NivelDificultad, ...] = ("baja", "media", "alta", "maxima")
+# The criterion gives one of the first three; "maxima" is only reached by escalation.
+
+# Points per signal. Every point is explained in Dificultad.motivo; change them only with
+# the classification battery (tests/agent/test_enrutado_dificultad.py) in front of you.
+PUNTOS_DOMINIO_EXTRA = 2  # each domain (specialist) beyond the first
+PUNTOS_TRIBUTO_EXTRA = 2  # each tax beyond the first
+PUNTOS_COMUNIDAD_EXTRA = 2  # each autonomous community beyond the first
+PUNTOS_REGIMEN_FORAL = 1  # Navarra or the Basque Country: their own tax law, not the common one
+PUNTOS_NORMA_ANTERIOR = 2  # the case is dated before the norm in force (an older wording applies)
+PUNTOS_CONFLICTO = 3  # rulings, binding consultations, prevalence…: norms that may disagree
+PUNTOS_ESCENARIOS = 2  # the answer is a comparison of several calculations
+PUNTOS_CONFIANZA_DUDOSA = 1  # intent confidence below CONFIANZA_DUDOSA
+PUNTOS_CONFIANZA_BAJA = 2  # intent confidence below CONFIANZA_BAJA (instead of the above)
+CONFIANZA_DUDOSA = 0.65
+CONFIANZA_BAJA = 0.5
+# Level thresholds over the total points.
+UMBRAL_MEDIA = 2
+UMBRAL_ALTA = 4
+
+
+@dataclass(frozen=True)
+class SenalesDificultad:
+    """The cheap signals of one turn, as the understanding step read them (no model call)."""
+
+    dominios: tuple[str, ...] = ()  # specialists the plan involves (or the rules' candidates)
+    tributos: tuple[str, ...] = ()  # taxes named («IRPF», «ISD»…)
+    comunidades: tuple[str, ...] = ()  # autonomous communities named or in the case
+    forales: tuple[str, ...] = ()  # of those, the ones with their own (foral) tax law
+    anios: tuple[int, ...] = ()  # years the case refers to
+    norma_anterior: tuple[str, ...] = ()  # wording that points to an older norm («régimen transitorio»…)
+    conflicto: tuple[str, ...] = ()  # terms that point to norms that may disagree
+    escenarios: tuple[str, ...] = ()  # terms that ask to compare several calculations
+    confianza: float = 1.0  # the intent's confidence (0..1)
+    # The year the turn happens in: the last closed tax year (anio_actual - 1) is the current campaign, so only a
+    # case older than that is "before the norm in force".
+    anio_actual: int = field(default_factory=lambda: date.today().year)
+
+
+@dataclass(frozen=True)
+class Senal:
+    """One signal that added points: its key, the points and a line in Spanish for the trace."""
+
+    clave: str
+    puntos: int
+    detalle: str
+
+
+@dataclass(frozen=True)
+class Dificultad:
+    """How hard a turn is: the level, the points and every signal behind them (explainable)."""
+
+    nivel: NivelDificultad
+    puntos: int = 0
+    senales: tuple[Senal, ...] = ()
+    # "criterio" (computed), "LLM_DIFICULTAD_FIJA" (pinned by setting).
+    origen: str = "criterio"
+    # One line per escalation, oldest first («verificador: 2 afirmaciones sin apoyo → alta»).
+    escalados: tuple[str, ...] = ()
+
+    @property
+    def motivo(self) -> str:
+        """The reason, in Spanish, for the trace and the logs."""
+        if self.origen != "criterio":
+            base = f"{self.nivel} (fijada por {self.origen})"
+        elif self.senales:
+            base = f"{self.nivel} ({self.puntos} puntos): " + "; ".join(
+                f"{s.detalle} +{s.puntos}" for s in self.senales
+            )
+        else:
+            base = f"{self.nivel} (0 puntos): sin señales de dificultad"
+        return base + (" | escalado: " + "; ".join(self.escalados) if self.escalados else "")
+
+    def como_dict(self) -> dict[str, Any]:
+        """A JSON-ready record of the difficulty (for the turn's trace and the evaluation)."""
+        return {
+            "nivel": self.nivel,
+            "puntos": self.puntos,
+            "origen": self.origen,
+            "motivo": self.motivo,
+            "senales": [{"clave": s.clave, "puntos": s.puntos, "detalle": s.detalle} for s in self.senales],
+            "escalados": list(self.escalados),
+        }
+
+
+def _lista(valores: Iterable[Any]) -> str:
+    return ", ".join(str(v) for v in valores)
+
+
+def _senales_puntuadas(s: SenalesDificultad) -> list[Senal]:
+    senales: list[Senal] = []
+    for clave, valores, puntos, nombre in (
+        ("dominios", s.dominios, PUNTOS_DOMINIO_EXTRA, "dominios"),
+        ("tributos", s.tributos, PUNTOS_TRIBUTO_EXTRA, "tributos"),
+        ("comunidades", s.comunidades, PUNTOS_COMUNIDAD_EXTRA, "comunidades autónomas"),
+    ):
+        unicos = list(dict.fromkeys(valores))
+        if len(unicos) > 1:
+            senales.append(Senal(clave, puntos * (len(unicos) - 1), f"{len(unicos)} {nombre} ({_lista(unicos)})"))
+    if s.forales:
+        forales = list(dict.fromkeys(s.forales))
+        senales.append(Senal("foral", PUNTOS_REGIMEN_FORAL, f"régimen foral ({_lista(forales)})"))
+    anteriores = sorted({a for a in s.anios if a < s.anio_actual - 1})
+    if anteriores or s.norma_anterior:
+        pistas = [str(a) for a in anteriores] + list(dict.fromkeys(s.norma_anterior))
+        senales.append(
+            Senal("norma_anterior", PUNTOS_NORMA_ANTERIOR, f"caso anterior a la norma vigente ({_lista(pistas)})")
+        )
+    if s.conflicto:
+        senales.append(
+            Senal(
+                "conflicto", PUNTOS_CONFLICTO, f"posible conflicto entre normas ({_lista(dict.fromkeys(s.conflicto))})"
+            )
+        )
+    if s.escenarios:
+        senales.append(
+            Senal(
+                "escenarios",
+                PUNTOS_ESCENARIOS,
+                f"cálculo con varios escenarios ({_lista(dict.fromkeys(s.escenarios))})",
+            )
+        )
+    confianza = f"{s.confianza:.2f}".replace(".", ",")
+    if s.confianza < CONFIANZA_BAJA:
+        senales.append(Senal("confianza", PUNTOS_CONFIANZA_BAJA, f"intención poco segura (confianza {confianza})"))
+    elif s.confianza < CONFIANZA_DUDOSA:
+        senales.append(Senal("confianza", PUNTOS_CONFIANZA_DUDOSA, f"intención dudosa (confianza {confianza})"))
+    return senales
+
+
+def dificultad_fija() -> NivelDificultad | None:
+    """The level pinned by ``LLM_DIFICULTAD_FIJA`` (to measure the battery at one level), or None."""
+    valor = (getattr(settings, "LLM_DIFICULTAD_FIJA", "") or "").strip().lower()
+    if valor in ("", "auto"):
+        return None
+    if valor not in DIFICULTADES:
+        raise ValueError(f"LLM_DIFICULTAD_FIJA desconocida: {valor!r} (vacío o auto, o {', '.join(DIFICULTADES)}).")
+    return valor  # type: ignore[return-value]
+
+
+def evaluar_dificultad(senales: SenalesDificultad) -> Dificultad:
+    """The criterion: points per signal, summed, against two thresholds. Pure and deterministic.
+
+    ``LLM_DIFICULTAD_FIJA`` pins the level (the signals are kept, for the record).
+    Raises ValueError on an invalid setting.
+    """
+    puntuadas = tuple(_senales_puntuadas(senales))
+    puntos = sum(s.puntos for s in puntuadas)
+    fija = dificultad_fija()
+    if fija is not None:
+        return Dificultad(fija, puntos, puntuadas, origen="LLM_DIFICULTAD_FIJA")
+    nivel: NivelDificultad = "alta" if puntos >= UMBRAL_ALTA else "media" if puntos >= UMBRAL_MEDIA else "baja"
+    return Dificultad(nivel, puntos, puntuadas)
+
+
+# --------------------------------------------------------------------------- #
+# Difficulty of a turn: what it changes in the routing
+# --------------------------------------------------------------------------- #
+
+# Profile -> provider -> turn difficulty -> table tier -> (tier it runs on, effort). Only while the profile is
+# active and a turn difficulty is set (en_turno); explicit settings (LLM_ROUTE_*, LLM_ROUTES, the old per-purpose
+# models, LLM_EFFORT_*) still win. Prices per MTok (input / output, 2026-11): Haiku 5.5 0.10 / 0.50, Sonnet 5.5
+# 2 / 10, Opus 5.5 4 / 20. Opus 5.5 defaults to effort "medium", which the audit measured above Opus 5 at "high".
+AJUSTES_DIFICULTAD: dict[str, dict[str, dict[NivelDificultad, dict[Nivel, tuple[Nivel, str]]]]] = {
+    "recomendado": {
+        "anthropic": {
+            # One domain, one tax, nothing unusual: synthesis, verifier and critic on Opus 5.5 at its own default.
+            "baja": {"pequeno": ("pequeno", "low"), "mediano": ("mediano", "medium"), "grande": ("grande", "medium")},
+            # Two domains or taxes, or one unusual signal: the specialists think harder, the large model does not.
+            "media": {"pequeno": ("pequeno", "low"), "mediano": ("mediano", "high"), "grande": ("grande", "medium")},
+            # Several signals at once: specialists move to the large model; synthesis, verifier, critic at "high".
+            "alta": {"pequeno": ("pequeno", "low"), "mediano": ("grande", "high"), "grande": ("grande", "high")},
+            # Only after a rejection on "alta": the ceiling (never "max" unless measured to pay off).
+            "maxima": {"pequeno": ("pequeno", "medium"), "mediano": ("grande", "xhigh"), "grande": ("grande", "xhigh")},
+        },
+    },
+}
+
+_DIFICULTAD: ContextVar[Dificultad | None] = ContextVar("dificultad_del_turno", default=None)
+
+
+@contextmanager
+def en_turno(dificultad: Dificultad | None) -> Generator[Dificultad | None]:
+    """Run the enclosed calls at ``dificultad``: the purposes resolved inside it are routed for that level.
+
+    Routing happens when a provider is re-purposed (``para`` / ``con_proposito``), so build the
+    turn's providers inside the block. Nested blocks restore the outer level on exit.
+    """
+    token = _DIFICULTAD.set(dificultad)
+    try:
+        yield dificultad
+    finally:
+        _DIFICULTAD.reset(token)
+
+
+def dificultad_activa() -> Dificultad | None:
+    """The difficulty of the turn being routed, or None outside a turn."""
+    return _DIFICULTAD.get()
+
+
+def _ajuste_de_dificultad(nivel: Nivel, *, proveedor: str) -> tuple[Nivel, str, NivelDificultad] | None:
+    """(tier, effort, level) the active turn difficulty gives ``nivel``, or None when it changes nothing."""
+    dificultad = dificultad_activa()
+    if dificultad is None:
+        return None
+    perfil = perfil_activo()
+    if not perfil:
+        return None
+    por_nivel = AJUSTES_DIFICULTAD.get(perfil, {}).get(_proveedor_canonico(proveedor), {}).get(dificultad.nivel, {})
+    ajuste = por_nivel.get(nivel)
+    return None if ajuste is None else (ajuste[0], ajuste[1], dificultad.nivel)
+
+
 @dataclass(frozen=True)
 class Ruta:
     """Where one purpose runs. ``modelo`` / ``effort`` None = the provider's own."""
@@ -139,6 +387,8 @@ class Ruta:
     # Which rule decided it (for logs and reports): "por_defecto", "perfil:<p>",
     # "LLM_MODEL_SMALL", "LLM_ROUTE_X", "LLM_ROUTES", "RECODE_MODEL"…
     origen: str = "por_defecto"
+    # The turn difficulty that adjusted this route, when one did.
+    dificultad: NivelDificultad | None = None
 
     def modelo_efectivo(self, modelo_base: str) -> str:
         return self.modelo or modelo_base
@@ -223,7 +473,9 @@ def resolver(proposito: str, *, proveedor: str, nivel: Nivel | None = None) -> R
     """The route of ``proposito`` for a provider named ``proveedor``.
 
     ``nivel`` forces the tier (escalation); otherwise it comes from the overrides
-    and the table. Raises ValueError on an invalid setting.
+    and the table. Inside :func:`en_turno`, with a routing profile active, the turn's
+    difficulty then adjusts the tier and effort (``AJUSTES_DIFICULTAD``); explicit
+    per-purpose overrides are left as they are. Raises ValueError on an invalid setting.
     """
     if nivel is None:
         sustitucion = _sustitucion(proposito)
@@ -239,8 +491,22 @@ def resolver(proposito: str, *, proveedor: str, nivel: Nivel | None = None) -> R
         previo = AJUSTES_PREVIOS.get(proposito)
         if previo and (getattr(settings, previo, "") or os.environ.get(previo, "") or "").strip():
             return Ruta(proposito, nivel, origen=previo)
+    ajuste = _ajuste_de_dificultad(nivel, proveedor=proveedor)
+    if ajuste is None:
+        modelo, effort, origen = modelo_de_nivel(nivel, proveedor=proveedor)
+        return Ruta(proposito, nivel, modelo=modelo, effort=effort, origen=origen)
+    nivel, effort_turno, dificultad = ajuste
     modelo, effort, origen = modelo_de_nivel(nivel, proveedor=proveedor)
-    return Ruta(proposito, nivel, modelo=modelo, effort=effort, origen=origen)
+    if not (getattr(settings, f"LLM_EFFORT_{_SETTING_NIVEL[nivel]}", "") or "").strip():
+        effort = effort_turno  # an explicit LLM_EFFORT_<TIER> still wins over the turn's difficulty
+    return Ruta(
+        proposito,
+        nivel,
+        modelo=modelo,
+        effort=effort,
+        origen=f"{origen}+dificultad:{dificultad}",
+        dificultad=dificultad,
+    )
 
 
 def siguiente(ruta: Ruta, *, proveedor: str, modelo_base: str, effort_base: str | None = None) -> Ruta | None:
@@ -263,6 +529,98 @@ def siguiente(ruta: Ruta, *, proveedor: str, modelo_base: str, effort_base: str 
                 origen=f"escalado:{candidata.origen}",
             )
     return None
+
+
+# --------------------------------------------------------------------------- #
+# Escalation by difficulty (the verifier or the critic rejected the answer)
+# --------------------------------------------------------------------------- #
+
+
+def tope_de_escalado() -> NivelDificultad:
+    """The highest level an escalation may reach (``LLM_DIFICULTAD_TOPE``, ``maxima`` by default)."""
+    valor = (getattr(settings, "LLM_DIFICULTAD_TOPE", "") or "maxima").strip().lower()
+    if valor not in DIFICULTADES:
+        raise ValueError(f"LLM_DIFICULTAD_TOPE desconocido: {valor!r} ({', '.join(DIFICULTADES)}).")
+    return valor  # type: ignore[return-value]
+
+
+def _destino(dificultad: Dificultad, proposito: str, *, proveedor: str, modelo_base: str) -> tuple[str, str | None]:
+    with en_turno(dificultad):
+        ruta = resolver(proposito, proveedor=proveedor)
+    return ruta.modelo_efectivo(modelo_base), ruta.effort
+
+
+def escalar(
+    dificultad: Dificultad,
+    *,
+    proposito: str,
+    proveedor: str,
+    quien: str,
+    motivo: str,
+    modelo_base: str = "",
+) -> Dificultad | None:
+    """The turn one level up after ``quien`` (verifier, critic…) rejected the output of ``proposito``, or None.
+
+    Levels where ``proposito`` would run on the same model and effort are skipped, so a retry
+    never repeats the call that was just rejected. None when escalation is off
+    (``LLM_ESCALATION``), at the ceiling (``LLM_DIFICULTAD_TOPE``) or when nothing above changes
+    the route (always the case with no routing profile: the default behaviour is untouched).
+    """
+    if not getattr(settings, "LLM_ESCALATION", True):
+        return None
+    tope = DIFICULTADES.index(tope_de_escalado())
+    actual = _destino(dificultad, proposito, proveedor=proveedor, modelo_base=modelo_base)
+    for nivel in DIFICULTADES[DIFICULTADES.index(dificultad.nivel) + 1 : tope + 1]:
+        candidata = replace(dificultad, nivel=nivel)
+        if _destino(candidata, proposito, proveedor=proveedor, modelo_base=modelo_base) != actual:
+            linea = f"{quien}: {' '.join(motivo.split())[:160]} → {nivel}"
+            logger.info("Escalating turn difficulty %s -> %s (%s)", dificultad.nivel, nivel, linea)
+            return replace(candidata, escalados=(*dificultad.escalados, linea))
+    return None
+
+
+@dataclass(frozen=True)
+class Escalado[T]:
+    """The outcome of :func:`con_escalado`: the last result, the level it ran at and why each retry happened."""
+
+    resultado: T
+    dificultad: Dificultad
+    aceptado: bool
+    intentos: int
+    rechazos: tuple[str, ...] = ()
+
+
+def con_escalado[T](
+    producir: Callable[[Dificultad], T],
+    juzgar: Callable[[T], str | None],
+    *,
+    dificultad: Dificultad,
+    proposito: str,
+    proveedor: str,
+    quien: str,
+    modelo_base: str = "",
+) -> Escalado[T]:
+    """Produce, judge, and on a rejection produce again one level up, until accepted or at the ceiling.
+
+    ``producir`` runs inside :func:`en_turno` at the current level (build the routed providers
+    there); ``juzgar`` returns the rejection reason, or None to accept. The last result is
+    returned even when it was rejected: what to do with it is the caller's decision, as before.
+    """
+    rechazos: list[str] = []
+    actual = dificultad
+    while True:
+        with en_turno(actual):
+            resultado = producir(actual)
+        motivo = juzgar(resultado)
+        if motivo is None:
+            return Escalado(resultado, actual, True, len(rechazos) + 1, tuple(rechazos))
+        rechazos.append(motivo)
+        siguiente_nivel = escalar(
+            actual, proposito=proposito, proveedor=proveedor, quien=quien, motivo=motivo, modelo_base=modelo_base
+        )
+        if siguiente_nivel is None:
+            return Escalado(resultado, actual, False, len(rechazos), tuple(rechazos))
+        actual = siguiente_nivel
 
 
 _SIN_VARIANTES: set[tuple[str, str]] = set()
@@ -343,34 +701,58 @@ def fallo_de_salida(datos: dict[str, Any], schema: dict[str, Any], validadores: 
     return None
 
 
-def describir(proveedor: str, modelo_base: str, propositos: Sequence[str] | None = None) -> list[dict[str, Any]]:
-    """The effective routing table (for logs, docs and ``ops``): one row per purpose."""
+def describir(
+    proveedor: str,
+    modelo_base: str,
+    propositos: Sequence[str] | None = None,
+    *,
+    dificultad: NivelDificultad | None = None,
+) -> list[dict[str, Any]]:
+    """The effective routing table (for logs, docs and ``ops``): one row per purpose.
+
+    ``dificultad`` shows the table a turn of that level would run on.
+    """
     filas: list[dict[str, Any]] = []
-    for proposito in propositos or [fila.patron for fila in TABLA]:
-        ruta = resolver(proposito, proveedor=proveedor)
-        filas.append(
-            {
-                "proposito": proposito,
-                "nivel": ruta.nivel,
-                "modelo": ruta.modelo_efectivo(modelo_base),
-                "effort": ruta.effort,
-                "origen": ruta.origen,
-            }
-        )
+    with en_turno(Dificultad(dificultad) if dificultad is not None else dificultad_activa()):
+        for proposito in propositos or [fila.patron for fila in TABLA]:
+            ruta = resolver(proposito, proveedor=proveedor)
+            filas.append(
+                {
+                    "proposito": proposito,
+                    "nivel": ruta.nivel,
+                    "modelo": ruta.modelo_efectivo(modelo_base),
+                    "effort": ruta.effort,
+                    "origen": ruta.origen,
+                    "dificultad": ruta.dificultad,
+                }
+            )
     return filas
 
 
 __all__ = [
+    "AJUSTES_DIFICULTAD",
     "AJUSTES_PREVIOS",
+    "DIFICULTADES",
     "NIVELES",
     "PERFILES",
     "TABLA",
+    "Dificultad",
+    "Escalado",
     "Nivel",
+    "NivelDificultad",
     "Proposito",
     "Ruta",
+    "Senal",
+    "SenalesDificultad",
     "Validador",
     "aplicar",
+    "con_escalado",
     "describir",
+    "dificultad_activa",
+    "dificultad_fija",
+    "en_turno",
+    "escalar",
+    "evaluar_dificultad",
     "fallo_de_esquema",
     "fallo_de_salida",
     "modelo_de_nivel",
@@ -379,4 +761,5 @@ __all__ = [
     "perfil_activo",
     "resolver",
     "siguiente",
+    "tope_de_escalado",
 ]
