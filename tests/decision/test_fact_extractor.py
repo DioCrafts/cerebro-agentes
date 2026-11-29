@@ -13,7 +13,7 @@ from __future__ import annotations
 import pytest
 
 from asistente.nucleo.decision.fact_extractor import (
-    EXPECTED_FACT_TYPE,
+    SHARED_HOUSEHOLD_FACTS,
     OpenAIFactExtractor,
     _coerce_value,
 )
@@ -152,58 +152,58 @@ def test_coerce_boolean_parses_spanish_yes_no(raw: str, expected: bool) -> None:
 def test_materialize_drops_facts_with_wrong_slot() -> None:
     raw = [
         {
-            "name": "categoria_contribuyente",
+            "name": "estado_civil",
             "value_string": None,
             "value_number": None,
             "value_boolean": True,  # wrong slot — must be dropped
             "confidence": 0.9,
         },
         {
-            "name": "volumen_facturacion",
+            "name": "edad",
             "value_string": None,
-            "value_number": 45000,
+            "value_number": 45,
             "value_boolean": None,
             "confidence": 0.95,
         },
     ]
     facts = OpenAIFactExtractor._materialize_facts(raw)
     names = {f.name for f in facts}
-    assert names == {"volumen_facturacion"}
-    assert facts[0].value == 45000.0
+    assert names == {"edad"}
+    assert facts[0].value == 45.0
     assert facts[0].value_type is FactValueType.NUMBER
 
 
 def test_materialize_uses_expected_type_even_when_extractor_disagrees() -> None:
-    # The LLM emits periodo_fiscal as value_number=2024, but periodo_fiscal is
-    # typed as STRING — we must coerce to "2024".
+    # The LLM emits edad as value_string="39 años", but edad is typed as
+    # NUMBER — we must coerce to 39.0.
     raw = [
         {
-            "name": "periodo_fiscal",
-            "value_string": None,
-            "value_number": 2024,
+            "name": "edad",
+            "value_string": "39 años",
+            "value_number": None,
             "value_boolean": None,
             "confidence": 0.9,
         }
     ]
     facts = OpenAIFactExtractor._materialize_facts(raw)
     assert len(facts) == 1
-    assert facts[0].name == "periodo_fiscal"
-    assert facts[0].value == "2024"
-    assert facts[0].value_type is FactValueType.STRING
+    assert facts[0].name == "edad"
+    assert facts[0].value == 39.0
+    assert facts[0].value_type is FactValueType.NUMBER
 
 
 def test_materialize_dedupes_by_name_keeping_highest_confidence() -> None:
     raw = [
         {
-            "name": "residencia_fiscal",
-            "value_string": "ES",
+            "name": "comunidad_autonoma",
+            "value_string": "Madrid",
             "value_number": None,
             "value_boolean": None,
             "confidence": 0.7,
         },
         {
-            "name": "residencia_fiscal",
-            "value_string": "ES",
+            "name": "comunidad_autonoma",
+            "value_string": "Madrid",
             "value_number": None,
             "value_boolean": None,
             "confidence": 0.95,
@@ -228,9 +228,10 @@ def test_materialize_skips_unknown_fact_names() -> None:
 
 
 def test_expected_fact_type_covers_all_known_facts() -> None:
-    # Regression guard: anyone adding a new fact to KNOWN_FACT_NAMES must also
-    # declare its expected value type, otherwise the extractor will silently
-    # drop every emission of that fact.
-    from asistente.nucleo.decision.fact_extractor import KNOWN_FACT_NAMES
+    # Regression guard: anyone adding a new fact to KNOWN_FACT_NAMES (or to the
+    # extractor's schema enum) must also declare its expected value type,
+    # otherwise the extractor will silently drop every emission of that fact.
+    from asistente.nucleo.decision.fact_extractor import EXTRACTOR_FACT_NAMES, KNOWN_FACT_NAMES
 
-    assert set(KNOWN_FACT_NAMES) == set(EXPECTED_FACT_TYPE.keys())
+    assert set(KNOWN_FACT_NAMES) == set(SHARED_HOUSEHOLD_FACTS.keys())
+    assert set(EXTRACTOR_FACT_NAMES) <= set(SHARED_HOUSEHOLD_FACTS.keys())

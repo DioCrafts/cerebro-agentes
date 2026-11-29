@@ -27,9 +27,10 @@ from asistente.conocimiento.recodificacion.nucleo import Objetivo
 from asistente.conocimiento.verificacion import comprobaciones, huella_de_grupo, verificar
 from asistente.nucleo.agent.evidence import EvidenceLedger
 from asistente.nucleo.agent.providers.base import ToolCall
-from asistente.nucleo.agent.tools import Toolbox
-from asistente.nucleo.decision.fact_extractor import EXPECTED_FACT_TYPE
-from asistente.nucleo.decision.schemas import CaseState, Fact
+from asistente.nucleo.decision.schemas import Fact
+from asistente.nucleo.gemelo import GemeloDigital
+from tests.gemelos import TIPOS_DE_HECHO, gemelo
+from tests.tax.agente_fiscal import toolbox_fiscal
 
 D = Decimal
 EXTRACTOS = Path(__file__).resolve().parents[1] / "fixtures" / "boe_obligacion"
@@ -192,7 +193,7 @@ def test_the_re_encoding_runs_reviewer_cases_through_the_obligation() -> None:
 
 def test_the_new_inputs_are_profile_facts_known_to_the_extractor_and_the_tool_descriptions() -> None:
     assert NUEVOS_CAMPOS <= set(IRPFInput.model_fields)
-    assert NUEVOS_CAMPOS <= set(PROFILE_FACT_TYPES) and NUEVOS_CAMPOS <= set(EXPECTED_FACT_TYPE)
+    assert NUEVOS_CAMPOS <= set(PROFILE_FACT_TYPES) and NUEVOS_CAMPOS <= set(TIPOS_DE_HECHO)
     assert set(_PREGUNTAS) <= NUEVOS_CAMPOS
     for campo in NUEVOS_CAMPOS:
         assert campo in CALCULATE_TOOL.description and campo in OBLIGACION_TOOL.description
@@ -228,17 +229,17 @@ def test_the_simulation_carries_the_answer_of_each_scenario() -> None:
     assert dump["obligado"] == "no" and dump["regla"]["cita"].startswith("2. No obstante")
 
 
-def _caso(**facts: Any) -> CaseState:
+def _caso(**facts: Any) -> GemeloDigital:
     ahora = datetime.now(UTC)
-    return CaseState(
-        case_id="c-oblig",
+    return gemelo(
+        gemelo_id="c-oblig",
         user_id="u",
-        jurisdiction="ES",
-        tax_period="2025",
-        created_at=ahora,
-        updated_at=ahora,
+        ambito_territorial="ES",
+        ejercicio="2025",
+        creado_el=ahora,
+        actualizado_el=ahora,
         facts=[
-            Fact(fact_id=f"fact_{k}", name=k, value=v, value_type=EXPECTED_FACT_TYPE[k], source="t", confidence=1.0)
+            Fact(fact_id=f"fact_{k}", name=k, value=v, value_type=TIPOS_DE_HECHO[k], source="t", confidence=1.0)
             for k, v in facts.items()
         ],
     )
@@ -246,7 +247,7 @@ def _caso(**facts: Any) -> CaseState:
 
 def test_the_agent_tool_answers_with_the_rule_its_quote_and_what_to_ask() -> None:
     ledger = EvidenceLedger()
-    toolbox = Toolbox(searcher=None, ledger=ledger, case=_caso(rendimiento_trabajo_bruto=18000.0, es_autonomo=True))  # type: ignore[arg-type]
+    toolbox = toolbox_fiscal(ledger=ledger, gemelo=_caso(rendimiento_trabajo_bruto=18000.0, es_autonomo=True))
     assert "obligacion_declarar" in {spec.name for spec in toolbox.specs()}
     out = toolbox.execute(ToolCall(id="1", name="obligacion_declarar", arguments={}))
     assert not out.is_error and out.content.startswith("[F1] Obligación de declarar el IRPF 2025: NO SE PUEDE SABER")

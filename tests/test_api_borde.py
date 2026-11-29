@@ -10,7 +10,7 @@ from asistente.plataforma import settings
 from asistente.plataforma.api import observability, security
 from asistente.plataforma.api.api import app
 
-CASO = {"user_id": "u", "jurisdiction": "ES", "tax_period": "2025"}
+CASO = {"user_id": "u", "periodo_fiscal": "2025"}
 
 
 @pytest.fixture

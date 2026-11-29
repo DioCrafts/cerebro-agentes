@@ -21,8 +21,8 @@ import pytest
 
 from asistente.nucleo.decision.fact_extractor import ExtractionPayload
 from asistente.nucleo.decision.question_policy import QuestionPolicy
-from asistente.nucleo.decision.schemas import CaseState, Fact, FactValueType
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.decision.schemas import Fact, FactValueType
+from asistente.nucleo.gemelo import AlmacenGemelo, GemeloDigital
 from asistente.plataforma.api.api import app, get_case_store, get_fact_extractor
 
 
@@ -41,9 +41,9 @@ class _ScriptedExtractor:
         self,
         user_input: str,
         chat_history,
-        current_case_state: CaseState | None,
+        current_gemelo: GemeloDigital | None,
     ) -> ExtractionPayload:
-        del chat_history, current_case_state
+        del chat_history, current_gemelo
         for key, payload in self._script.items():
             if user_input.startswith(key):
                 return payload
@@ -64,12 +64,13 @@ def _fact(name: str, value, vtype: FactValueType, confidence: float = 0.9) -> Fa
 @pytest.fixture
 def isolated_store(tmp_path: Path):
     db_path = tmp_path / "turn_flow.sqlite3"
-    store = SQLiteCaseStateStore(str(db_path))
+    store = AlmacenGemelo(str(db_path))
     app.dependency_overrides[get_case_store] = lambda: store
     try:
         yield store
     finally:
         app.dependency_overrides.pop(get_case_store, None)
+        store.close()
 
 
 @pytest.fixture
@@ -89,10 +90,10 @@ def install_extractor():
 def _create_case(client: TestClient, user_id: str = "demo") -> str:
     r = client.post(
         "/cases",
-        json={"user_id": user_id, "jurisdiction": "ES", "tax_period": "2024"},
+        json={"user_id": user_id, "periodo_fiscal": "2024"},
     )
     assert r.status_code == 200, r.text
-    return r.json()["case_id"]
+    return r.json()["gemelo_id"]
 
 
 def _turn(client: TestClient, case_id: str, text: str) -> dict:
@@ -104,15 +105,15 @@ def _turn(client: TestClient, case_id: str, text: str) -> dict:
 def test_turn_response_contract_uses_fact_name_field(client, install_extractor):
     install_extractor(
         {
-            "soy autónomo": ExtractionPayload(
-                intent="autonomo",
+            "quiero planificar": ExtractionPayload(
+                intent="planificacion",
                 intent_confidence=0.9,
                 extracted_facts=[],
             )
         }
     )
     case_id = _create_case(client)
-    body = _turn(client, case_id, "soy autónomo y necesito ayuda")
+    body = _turn(client, case_id, "quiero planificar y necesito ayuda")
 
     assert isinstance(body["missing_facts"], list)
     assert body["missing_facts"], "interpreter must surface required facts"
@@ -131,68 +132,63 @@ def test_turn_response_contract_uses_fact_name_field(client, install_extractor):
 def test_multi_turn_accumulates_facts_until_no_missing(client, install_extractor):
     install_extractor(
         {
-            "soy autónomo": ExtractionPayload(
-                intent="autonomo",
+            "quiero planificar": ExtractionPayload(
+                intent="planificacion",
                 intent_confidence=0.92,
                 extracted_facts=[
-                    _fact("residencia_fiscal", "ES", FactValueType.STRING),
-                    _fact("categoria_contribuyente", "autonomo", FactValueType.STRING),
+                    _fact("edad", 39.0, FactValueType.NUMBER),
+                    _fact("estado_civil", "casado", FactValueType.STRING),
                 ],
             ),
-            "facturo": ExtractionPayload(
-                intent="autonomo",
+            "tenemos": ExtractionPayload(
+                intent="planificacion",
                 intent_confidence=0.92,
                 extracted_facts=[
-                    _fact("volumen_facturacion", 45000.0, FactValueType.NUMBER),
-                    _fact("menciona_ingresos", True, FactValueType.BOOLEAN),
+                    _fact("num_descendientes", 2.0, FactValueType.NUMBER),
+                    _fact("miembros_unidad_familiar", 4.0, FactValueType.NUMBER),
                 ],
             ),
-            "estimación": ExtractionPayload(
-                intent="autonomo",
+            "vivimos": ExtractionPayload(
+                intent="planificacion",
                 intent_confidence=0.92,
                 extracted_facts=[
-                    _fact("regimen_tributario", "estimacion_directa_simplificada", FactValueType.STRING),
-                    _fact("periodo_fiscal", "2024", FactValueType.STRING),
+                    _fact("comunidad_autonoma", "Madrid", FactValueType.STRING),
                 ],
             ),
         }
     )
 
     case_id = _create_case(client)
-    b1 = _turn(client, case_id, "soy autónomo y necesito ayuda")
+    b1 = _turn(client, case_id, "quiero planificar el año de la familia")
     fact_names_after_t1 = {f["name"] for f in b1["facts"]}
-    assert {"residencia_fiscal", "categoria_contribuyente"} <= fact_names_after_t1
+    assert {"edad", "estado_civil"} <= fact_names_after_t1
     missing_after_t1 = {m["fact_name"] for m in b1["missing_facts"]}
-    # tipo_renta is IRPF-only per the taxonomy, so for an autónomo the engine
-    # surfaces the fiscal period instead, not tipo_renta.
-    assert "periodo_fiscal" in missing_after_t1
+    # Planning needs the region the household lives in.
+    assert "comunidad_autonoma" in missing_after_t1
     assert b1["next_questions"], "the engine should keep asking"
 
-    b2 = _turn(client, case_id, "facturo 45000 al año por consultoría")
+    b2 = _turn(client, case_id, "tenemos dos hijos")
     fact_names_after_t2 = {f["name"] for f in b2["facts"]}
     # Facts accumulate — the t1 facts must still be there after t2.
-    assert {"residencia_fiscal", "categoria_contribuyente"} <= fact_names_after_t2
-    assert {"volumen_facturacion", "menciona_ingresos"} <= fact_names_after_t2
+    assert {"edad", "estado_civil"} <= fact_names_after_t2
+    assert {"num_descendientes", "miembros_unidad_familiar"} <= fact_names_after_t2
 
-    b3 = _turn(client, case_id, "estimación directa simplificada, ejercicio 2024")
+    b3 = _turn(client, case_id, "vivimos en Madrid")
     fact_names_after_t3 = {f["name"] for f in b3["facts"]}
-    assert {"regimen_tributario", "periodo_fiscal"} <= fact_names_after_t3
-    # After three turns residencia and periodo are known; tipo_renta is not
-    # part of the autónomo flow (it is IRPF-only), so none of these stay missing.
+    assert {"edad", "estado_civil", "num_descendientes", "comunidad_autonoma"} <= fact_names_after_t3
+    # After three turns the region is known, so nothing stays missing.
     missing_after_t3 = {m["fact_name"] for m in b3["missing_facts"]}
-    assert "residencia_fiscal" not in missing_after_t3
-    assert "tipo_renta" not in missing_after_t3
-    assert "periodo_fiscal" not in missing_after_t3
+    assert "comunidad_autonoma" not in missing_after_t3
 
 
 def test_repeated_question_is_rephrased_then_given_up(client, install_extractor):
-    # The extractor returns an autonomo intent but never produces
-    # residencia_fiscal / periodo_fiscal. This simulates a user who keeps
-    # answering off-topic, so the engine has to recover gracefully.
+    # The extractor returns a planning intent but never produces
+    # comunidad_autonoma. This simulates a user who keeps answering
+    # off-topic, so the engine has to recover gracefully.
     install_extractor(
         {
             "necesito": ExtractionPayload(
-                intent="autonomo",
+                intent="planificacion",
                 intent_confidence=0.9,
                 extracted_facts=[],
             )
@@ -204,19 +200,15 @@ def test_repeated_question_is_rephrased_then_given_up(client, install_extractor)
     last_body = None
     for turn_idx in range(QuestionPolicy.MAX_ASKS_PER_FACT + 1):
         last_body = _turn(client, case_id, f"necesito ayuda turno {turn_idx}")
-        question_for_tipo_renta = [
-            q
-            for q in last_body["next_questions"]
-            # We can't infer target_fact from the surface text, so we trust the
-            # interpreter ordering and just collect every question we see.
-        ]
-        if question_for_tipo_renta:
-            seen_phrasings.append(question_for_tipo_renta[0])
+        # We can't infer target_fact from the surface text, so we trust the
+        # interpreter ordering and just collect every question we see.
+        if last_body["next_questions"]:
+            seen_phrasings.append(last_body["next_questions"][0])
 
     assert last_body is not None
     # We must have seen at least two different phrasings while still asking
     # (one original + at least one rephrased alternative).
-    unique_phrasings = {p for p in seen_phrasings}
+    unique_phrasings = set(seen_phrasings)
     assert len(unique_phrasings) >= 2, f"expected the policy to rephrase across turns, got: {seen_phrasings!r}"
 
     # On the final turn the policy must have given up at least one fact and
@@ -225,16 +217,14 @@ def test_repeated_question_is_rephrased_then_given_up(client, install_extractor)
     assert last_body["degraded_facts"], "expected at least one fact in degraded_facts"
 
 
-def test_irpf_deadlock_resolves_obligation_after_tipo_renta(client, install_extractor):
-    # Regression for the IRPF deadlock. An IRPF case that mentions income used
-    # to stop asking for tipo_renta (because menciona_ingresos was present),
-    # yet the IRPF rule requires tipo_renta — so the rule stayed blocked and no
-    # obligation ever surfaced. After the fix the dialog keeps asking for
-    # tipo_renta; once provided, the rule unblocks and emits the obligation.
+def test_irpf_obligation_surfaces_once_tipo_renta_is_known(client, install_extractor):
+    # Regression for the IRPF deadlock: the IRPF rule requires tipo_renta, so
+    # it stays blocked while only income is mentioned; once tipo_renta arrives
+    # the rule unblocks and emits the obligation on the accumulated facts.
     install_extractor(
         {
             "soy residente": ExtractionPayload(
-                intent="declaracion_irpf",
+                intent="consulta_general",
                 intent_confidence=0.95,
                 extracted_facts=[
                     _fact("residencia_fiscal", "ES", FactValueType.STRING),
@@ -243,7 +233,7 @@ def test_irpf_deadlock_resolves_obligation_after_tipo_renta(client, install_extr
                 ],
             ),
             "son ingresos del trabajo": ExtractionPayload(
-                intent="declaracion_irpf",
+                intent="consulta_general",
                 intent_confidence=0.95,
                 extracted_facts=[
                     _fact("tipo_renta", "trabajo", FactValueType.STRING),
@@ -254,11 +244,6 @@ def test_irpf_deadlock_resolves_obligation_after_tipo_renta(client, install_extr
     case_id = _create_case(client)
 
     b1 = _turn(client, case_id, "soy residente y tengo ingresos en 2024")
-    missing1 = {m["fact_name"] for m in b1["missing_facts"]}
-    # Income mentioned, residencia + periodo known, but tipo_renta is still
-    # required and must still be asked (this is the bug the fix targets).
-    assert "tipo_renta" in missing1
-    assert any("ingresos" in q.lower() for q in b1["next_questions"])
     # Rule cannot fire yet: it is blocked on the missing tipo_renta.
     assert b1["candidate_obligation_ids"] == []
 

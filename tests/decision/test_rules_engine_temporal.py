@@ -2,7 +2,9 @@ from datetime import UTC, datetime
 
 from asistente.nucleo.decision.rules import RuleSet
 from asistente.nucleo.decision.rules_engine import RulesEngine
-from asistente.nucleo.decision.schemas import CaseState, Fact, FactValueType
+from asistente.nucleo.decision.schemas import Fact, FactValueType
+from asistente.nucleo.gemelo import GemeloDigital
+from tests.gemelos import gemelo
 
 
 def _fact(name: str, value) -> Fact:
@@ -10,16 +12,16 @@ def _fact(name: str, value) -> Fact:
     return Fact(fact_id=f"f_{name}", name=name, value=value, value_type=value_type, source="test", confidence=1.0)
 
 
-def _case(period: str) -> CaseState:
+def _case(period: str) -> GemeloDigital:
     now = datetime.now(UTC)
-    return CaseState(
-        case_id="case_t",
+    return gemelo(
+        gemelo_id="case_t",
         user_id="u",
-        jurisdiction="ES",
-        tax_period=period,
+        ambito_territorial="ES",
+        ejercicio=period,
         facts=[_fact("residencia_fiscal", "ES"), _fact("menciona_ingresos", True)],
-        created_at=now,
-        updated_at=now,
+        creado_el=now,
+        actualizado_el=now,
     )
 
 

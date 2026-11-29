@@ -31,9 +31,11 @@ from asistente.ambitos.fiscal.especificaciones import OPTIMIZE_TOOL
 from asistente.ambitos.fiscal.profile import DatosInvalidosError
 from asistente.nucleo.agent.evidence import EvidenceLedger
 from asistente.nucleo.agent.providers.base import ToolCall
-from asistente.nucleo.agent.tools import Toolbox
-from asistente.nucleo.decision.schemas import CaseState, Fact, FactValueType
+from asistente.nucleo.decision.schemas import Fact, FactValueType
+from asistente.nucleo.gemelo import GemeloDigital
 from asistente.plataforma.api.api import app
+from tests.gemelos import gemelo
+from tests.tax.agente_fiscal import toolbox_fiscal
 
 D = Decimal
 P = load_params(2026)
@@ -534,12 +536,12 @@ class _NoSearch:
         return []
 
 
-def _case(**facts) -> CaseState:
-    return CaseState(
-        case_id="c-opt",
+def _case(**facts) -> GemeloDigital:
+    return gemelo(
+        gemelo_id="c-opt",
         user_id="u",
-        jurisdiction="ES",
-        tax_period="2026",
+        ambito_territorial="ES",
+        ejercicio="2026",
         facts=[
             Fact(
                 fact_id=f"f_{name}",
@@ -559,10 +561,10 @@ def test_the_tool_reads_the_case_and_registers_citable_fragments(monkeypatch) ->
 
     monkeypatch.setattr(herramientas, "hoy_en_espana", lambda: NOV)
     ledger = EvidenceLedger()
-    toolbox = Toolbox(
+    toolbox = toolbox_fiscal(
         searcher=_NoSearch(),
         ledger=ledger,
-        case=_case(
+        gemelo=_case(
             rendimiento_trabajo_bruto=70000.0, cotizaciones_seguridad_social=4445.0, comunidad_autonoma="Madrid"
         ),
     )
@@ -621,9 +623,7 @@ def test_optimize_endpoint_returns_the_plan() -> None:
     assert [p.id for p in plan.palancas] == ["tributacion", "plan_pensiones_contribuyente", "plan_pensiones_conyuge"]
 
     # From a case, like /simulate.
-    case_id = client.post("/cases", json={"user_id": "u-opt", "jurisdiction": "ES", "tax_period": "2026"}).json()[
-        "case_id"
-    ]
+    case_id = client.post("/cases", json={"user_id": "u-opt", "periodo_fiscal": "2026"}).json()["gemelo_id"]
     for nombre, valor in DATOS.items():
         assert client.put(f"/cases/{case_id}/facts/{nombre}", json={"value": valor}).status_code == 200
     con_caso = client.post("/optimize", json={"case_id": case_id, "fecha": "2026-11-13"})

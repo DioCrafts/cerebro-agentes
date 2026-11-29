@@ -1,13 +1,16 @@
-"""The obligation to file is wired through: the extractor knows its facts, the advisor is told to use its tool,
+"""The obligation to file is wired through: the tax module declares its facts, the advisor is told to use its tool,
 and «I am self-employed» is not taken as «I was registered as self-employed during that year»."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
+from asistente.ambitos.fiscal import MODULO
 from asistente.ambitos.fiscal.profile import build_input
 from asistente.nucleo.agent.prompts import AGENT_SYSTEM_PROMPT
-from asistente.nucleo.decision.fact_extractor import _SYSTEM_PROMPT, EXPECTED_FACT_TYPE, EXTRACTOR_FACT_NAMES
+from asistente.nucleo.decision.fact_extractor import _SYSTEM_PROMPT, EXTRACTOR_FACT_NAMES
+from asistente.nucleo.modulos.perfil import tipo_esperado
+from tests.gemelos import TIPOS_DE_HECHO
 
 HECHOS_OBLIGACION = (
     "num_pagadores_trabajo",
@@ -25,17 +28,16 @@ HECHOS_OBLIGACION = (
 PRESENTACION = Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "presentation.ts"
 
 
-def test_the_extractor_is_told_what_each_obligation_fact_means_in_its_slot() -> None:
+def test_the_tax_module_declares_each_obligation_fact_with_its_type() -> None:
+    # Since 0a6d6de the core extractor only knows the household's facts; the tax module owns its vocabulary
+    # (``asistente/ambitos/fiscal/vocabulario.py``) and the core types a fact through the module that declares it.
+    declarados = {hecho.nombre: hecho for hecho in MODULO.hechos}
     for name in HECHOS_OBLIGACION:
-        assert name in EXTRACTOR_FACT_NAMES
-        linea = next(line for line in _SYSTEM_PROMPT.splitlines() if line.startswith(f"    {name} "))
-        assert "→" in linea, name
-        # Numbers under value_number, the rest under value_boolean: the slot rule of the prompt.
-        bloque = _SYSTEM_PROMPT[: _SYSTEM_PROMPT.index(linea)]
-        slot = "value_number" if EXPECTED_FACT_TYPE[name].value == "number" else "value_boolean"
-        assert bloque.rfind(slot) > max(
-            bloque.rfind(o) for o in {"value_number", "value_boolean", "value_string"} - {slot}
-        )
+        assert name not in EXTRACTOR_FACT_NAMES
+        # Numbers as numbers, the rest as yes/no: what the extractor's slot rule used to say.
+        esperado = "number" if TIPOS_DE_HECHO[name].value == "number" else "boolean"
+        assert declarados[name].tipo == esperado, name
+        assert tipo_esperado(name) is TIPOS_DE_HECHO[name], name
 
 
 def test_every_extractor_fact_is_described_in_the_prompt() -> None:

@@ -5,7 +5,6 @@ from asistente.nucleo.decision.interpreter import Intent, InterpretationResult, 
 from asistente.nucleo.decision.planner import PlannedAction, PlannerResult
 from asistente.nucleo.decision.schemas import (
     ActionItem,
-    CaseState,
     EvidenceRef,
     EvidenceSourceType,
     Fact,
@@ -14,22 +13,23 @@ from asistente.nucleo.decision.schemas import (
     ObligationCandidate,
     RiskLevel,
 )
+from tests.gemelos import gemelo
 
 
 def test_explainer_outputs_required_sections_and_traceability() -> None:
     now = datetime.now(UTC)
-    case = CaseState(
-        case_id="c1",
+    case = gemelo(
+        gemelo_id="c1",
         user_id="u1",
-        jurisdiction="ES",
-        tax_period="2025",
+        ambito_territorial="ES",
+        ejercicio="2025",
         missing_facts=[MissingFact(fact_name="tipo_renta", reason="falta", priority=RiskLevel.HIGH)],
-        created_at=now,
-        updated_at=now,
+        creado_el=now,
+        actualizado_el=now,
     )
 
     interpretation = InterpretationResult(
-        intent=Intent.DECLARACION_IRPF,
+        intent=Intent.PLANIFICACION,
         confidence=0.8,
         extracted_facts=[
             Fact(
@@ -64,8 +64,8 @@ def test_explainer_outputs_required_sections_and_traceability() -> None:
         obligation_id="obl_irpf",
         title="Posible IRPF",
         description="desc",
-        jurisdiction="ES",
-        tax_period="2025",
+        ambito_territorial="ES",
+        periodo_referencia="2025",
         risk_level=RiskLevel.HIGH,
         confidence=0.86,
         trigger_facts=["residencia_fiscal"],

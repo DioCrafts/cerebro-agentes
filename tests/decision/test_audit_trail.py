@@ -3,12 +3,13 @@ from datetime import UTC, datetime
 from asistente.nucleo.decision.audit import build_recommendation_audit_event
 from asistente.nucleo.decision.interpreter import Intent, InterpretationResult
 from asistente.nucleo.decision.rules_engine import RulesEngineResult, RuleTrace
-from asistente.nucleo.decision.schemas import CaseState, Fact, FactValueType
+from asistente.nucleo.decision.schemas import Fact, FactValueType
+from tests.gemelos import gemelo
 
 
 def test_audit_event_contains_required_trace_fields() -> None:
     now = datetime.now(UTC)
-    case = CaseState(case_id="c1", user_id="u1", jurisdiction="ES", tax_period="2025", created_at=now, updated_at=now)
+    case = gemelo("c1", "u1", ejercicio="2025", ambito_territorial="ES", creado_el=now, actualizado_el=now)
     residencia = Fact(
         fact_id="f1",
         name="residencia_fiscal",
@@ -18,7 +19,7 @@ def test_audit_event_contains_required_trace_fields() -> None:
         confidence=0.9,
     )
     interpretation = InterpretationResult(
-        intent=Intent.DECLARACION_IRPF,
+        intent=Intent.PLANIFICACION,
         confidence=0.8,
         extracted_facts=[residencia],
         # facts_used in the audit is the ACCUMULATED set (all_facts).

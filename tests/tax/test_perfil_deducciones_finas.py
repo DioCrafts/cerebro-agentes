@@ -7,6 +7,7 @@ import json
 from fastapi.testclient import TestClient
 import pytest
 
+from asistente.ambitos.fiscal import MODULO
 from asistente.ambitos.fiscal.calculo.irpf import Descendiente, IRPFInput
 from asistente.ambitos.fiscal.calculo.params import GASTOS_DESGLOSADOS
 from asistente.ambitos.fiscal.calculo.simulador import simular
@@ -28,17 +29,18 @@ from asistente.ambitos.fiscal.profile import (
 )
 from asistente.nucleo.agent.evidence import EvidenceLedger
 from asistente.nucleo.agent.providers.base import ToolCall
-from asistente.nucleo.agent.tools import RECORD_FACTS_TOOL, Toolbox
 from asistente.nucleo.decision.fact_extractor import (
     _PROVIDER_SCHEMA,
     _RESPONSE_SCHEMA,
-    _SYSTEM_PROMPT,
-    EXPECTED_FACT_TYPE,
     EXTRACTOR_FACT_NAMES,
     OpenAIFactExtractor,
 )
-from asistente.nucleo.decision.schemas import CaseState, Fact
+from asistente.nucleo.decision.schemas import Fact
+from asistente.nucleo.gemelo import GemeloDigital
+from asistente.nucleo.modulos.perfil import tipo_esperado
 from asistente.plataforma.api.api import app
+from tests.gemelos import TIPOS_DE_HECHO, gemelo
+from tests.tax.agente_fiscal import toolbox_fiscal
 
 D = Decimal
 client = TestClient(app)
@@ -70,14 +72,14 @@ class _NoSearch:
         return []
 
 
-def _case(**facts) -> CaseState:
-    return CaseState(
-        case_id="c",
+def _case(**facts) -> GemeloDigital:
+    return gemelo(
+        gemelo_id="c",
         user_id="u",
-        jurisdiction="ES",
-        tax_period="2026",
+        ambito_territorial="ES",
+        ejercicio="2026",
         facts=[
-            Fact(fact_id=f"fact_{k}", name=k, value=v, value_type=EXPECTED_FACT_TYPE[k], source="t", confidence=1.0)
+            Fact(fact_id=f"fact_{k}", name=k, value=v, value_type=TIPOS_DE_HECHO[k], source="t", confidence=1.0)
             for k, v in facts.items()
         ],
     )
@@ -102,13 +104,15 @@ def test_every_calculator_input_is_a_profile_fact_of_the_right_type() -> None:
         if name == "arrendamiento_fecha_contrato":
             expected = "string"
         assert kind == expected, name
-    # The extractor is told what each new fact means, and the document reader may propose them.
+    # The tax module declares each new fact (the core extractor only knows the household's since 0a6d6de), and
+    # the document reader may propose them.
+    declarados = {hecho.nombre for hecho in MODULO.hechos}
     for name in ("habitantes_municipio", "gastos_optica", "progenitores_trabajan", "ejercicio_viudedad"):
-        assert f"    {name} " in _SYSTEM_PROMPT and name in DOCUMENT_FACTS
+        assert name in declarados and name in DOCUMENT_FACTS
 
 
 def test_the_children_detail_is_a_case_fact_but_no_extractor_may_emit_it() -> None:
-    assert EXPECTED_FACT_TYPE[DESCENDIENTES].value == "string"
+    assert TIPOS_DE_HECHO[DESCENDIENTES].value == "string"
     assert DESCENDIENTES not in EXTRACTOR_FACT_NAMES and DESCENDIENTES not in DOCUMENT_FACTS
     for schema in (_RESPONSE_SCHEMA["schema"], _PROVIDER_SCHEMA):
         assert DESCENDIENTES not in schema["properties"]["facts"]["items"]["properties"]["name"]["enum"]
@@ -271,15 +275,14 @@ def test_tool_schemas_describe_the_new_inputs() -> None:
     assert escenario["properties"][DESCENDIENTES] is hijos
     assert JOINT_TOOL.input_schema["properties"]["conyuge_a"]["properties"][DESCENDIENTES] is hijos
     assert BENEFITS_TOOL.input_schema["properties"]["datos"]["properties"][DESCENDIENTES] is hijos
-    assert (
-        DESCENDIENTES in RECORD_FACTS_TOOL.input_schema["properties"]["hechos"]["items"]["properties"]["nombre"]["enum"]
-    )
+    # registrar_hechos takes any fact a module declares (no name enum since 0a6d6de): the children detail is one.
+    assert tipo_esperado(DESCENDIENTES) is not None
     # The tax module documents its structured facts in the core's registrar_hechos (ayuda_registrar_hechos).
     assert "descendientes" in AYUDA_REGISTRAR_HECHOS
 
 
 def test_calculate_tool_takes_the_detail_and_turns_contradictions_into_tool_errors() -> None:
-    toolbox = Toolbox(searcher=_NoSearch(), ledger=EvidenceLedger())
+    toolbox = toolbox_fiscal(searcher=_NoSearch(), ledger=EvidenceLedger())
     base = {"rendimiento_trabajo_bruto": 30000, "comunidad_autonoma": "Madrid"}
 
     ok = toolbox.execute(_call("calcular_irpf", ejercicio=2026, datos={**base, DESCENDIENTES: HIJOS}))
@@ -307,8 +310,8 @@ def test_record_facts_validates_and_canonicalises_the_children_detail() -> None:
         "Tengo dos hijos: uno de 2 años en la guardería (1.800 € al año) y otra nacida en 2018, en primaria, "
         "con 120,50 € de libros."
     )
-    toolbox = Toolbox(
-        searcher=_NoSearch(), ledger=EvidenceLedger(), case=_case(num_descendientes=1.0), mensajes_usuario=[dicho]
+    toolbox = toolbox_fiscal(
+        searcher=_NoSearch(), ledger=EvidenceLedger(), gemelo=_case(num_descendientes=1.0), mensajes_usuario=[dicho]
     )
 
     rechazado = toolbox.execute(
@@ -323,7 +326,7 @@ def test_record_facts_validates_and_canonicalises_the_children_detail() -> None:
         hecho = {"nombre": DESCENDIENTES, "valor": valor, "cita_del_usuario": "Tengo dos hijos"}
         ok = toolbox.execute(_call("registrar_hechos", hechos=[hecho]))
         assert not ok.is_error, ok.content
-        guardado = next(f for f in toolbox.case.facts if f.name == DESCENDIENTES)
+        guardado = next(f for f in toolbox.gemelo.facts if f.name == DESCENDIENTES)
         assert guardado.value == descendientes_a_texto(HIJOS) and guardado.value_type.value == "string"
 
     # The stored detail now feeds every calculation; the stale count of the case does not get in the way.
@@ -334,7 +337,7 @@ def test_record_facts_validates_and_canonicalises_the_children_detail() -> None:
 
 
 def test_joint_tool_reports_a_sum_that_contradicts_the_detail() -> None:
-    toolbox = Toolbox(searcher=_NoSearch(), ledger=EvidenceLedger())
+    toolbox = toolbox_fiscal(searcher=_NoSearch(), ledger=EvidenceLedger())
     a = {"rendimiento_trabajo_bruto": 38000, "cotizaciones_seguridad_social": 2400, DESCENDIENTES: HIJOS}
 
     ok = toolbox.execute(_call("comparar_declaracion_conjunta", ejercicio=2026, conyuge_a=a, conyuge_b={}))
@@ -366,9 +369,7 @@ def test_simulate_endpoint_with_children_detail_from_the_request_and_from_the_ca
     assert respuesta.status_code == 200
     sin_detalle = D(respuesta.json()["escenarios"][0]["resultado"]["cuota_liquida"])
 
-    case_id = client.post("/cases", json={"user_id": "u-hijos", "jurisdiction": "ES", "tax_period": "2026"}).json()[
-        "case_id"
-    ]
+    case_id = client.post("/cases", json={"user_id": "u-hijos", "periodo_fiscal": "2026"}).json()["gemelo_id"]
     for nombre, valor in (*datos.items(), ("num_descendientes", 1), (DESCENDIENTES, json.dumps(hijos))):
         assert client.put(f"/cases/{case_id}/facts/{nombre}", json={"value": valor}).status_code == 200
     con_caso = client.post("/simulate", json={"case_id": case_id}).json()
@@ -403,9 +404,7 @@ def test_simulate_endpoint_answers_422_with_a_readable_message() -> None:
     assert "edad_conyuge: debe ser menor o igual que 130" in detalle({"edad_conyuge": 200})
 
     # A detail typed wrong by hand is refused when saved, so the case never holds an unreadable one.
-    case_id = client.post("/cases", json={"user_id": "u-roto", "jurisdiction": "ES", "tax_period": "2026"}).json()[
-        "case_id"
-    ]
+    case_id = client.post("/cases", json={"user_id": "u-roto", "periodo_fiscal": "2026"}).json()["gemelo_id"]
     assert client.put(f"/cases/{case_id}/facts/{DESCENDIENTES}", json={"value": "tres"}).status_code == 422
     assert client.post("/simulate", json={"case_id": case_id}).status_code == 200
     # ...and the simulator can always set it.
