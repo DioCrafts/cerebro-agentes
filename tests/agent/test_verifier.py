@@ -337,3 +337,40 @@ def test_literal_check_is_strict_about_figures_negations_and_quotes() -> None:
     assert not cita.literal and "no aparece tal cual" in cita.pistas[0]
     # Short claims carry their meaning in what they leave out: always the judge's.
     assert not cotejar("El plazo es de dos años", [plazo]).literal
+
+
+# --------------------------------------------------------------------------- #
+# The tax advisor answering on its own
+# --------------------------------------------------------------------------- #
+
+
+def test_the_advisor_cuts_what_failed_and_checks_against_the_case_year() -> None:
+    from asistente.nucleo.agent.agent import AgentMode, TaxAgent
+    from asistente.nucleo.decision.schemas import CaseState
+    from .fakes import FakeSearcher, corpus, text_turn, tool_turn, verdict
+
+    answer = "El plazo para reinvertir es de dos años [F2]. Además hay una deducción del 15 % por la venta [F9]."
+    provider = ScriptedProvider(
+        [tool_turn(("buscar_fuentes", {"consulta": "reinversión vivienda habitual plazo"})), text_turn(answer)],
+        [verdict("respuesta", ("Plazo dos años", ["F2"], "respaldada"))],
+    )
+    agent = TaxAgent(provider=provider, searcher=FakeSearcher(corpus()), max_revisions=0)
+    fechas: list[str | None] = []
+    original = agent._verifier.verify
+
+    def verify(**kwargs):
+        fechas.append(kwargs.get("fecha_caso"))
+        return original(**kwargs)
+
+    agent._verifier.verify = verify  # type: ignore[method-assign]
+    case = CaseState(case_id="case_1", user_id="u1", jurisdiction="ES", tax_period="2025")
+
+    result = agent.run("¿Qué plazo tengo para reinvertir?", case=case)
+
+    assert fechas == ["2025"]
+    assert result.answer == "El plazo para reinvertir es de dos años [F2]."
+    assert result.mode is AgentMode.PARTIALLY_VERIFIED
+    assert [(c.verdict, c.withdrawn) for c in result.claims] == [
+        (Verdict.SUPPORTED, False),
+        (Verdict.MISSING_SOURCE, True),
+    ]

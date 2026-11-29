@@ -37,7 +37,14 @@ from asistente.nucleo.agent.team import (
     team_mode,
 )
 from asistente.nucleo.agent.tools import ExtraTool, Toolbox
-from asistente.nucleo.agent.verifier import ClaimCheck, ResponseType, Verdict, VerificationReport, Verifier
+from asistente.nucleo.agent.verifier import (
+    ClaimCheck,
+    ResponseType,
+    Verdict,
+    VerificationReport,
+    Verifier,
+    retirar_afirmaciones,
+)
 from asistente.nucleo.cerebro.contrato import InformeCerebro
 from asistente.nucleo.decision.schemas import CaseState
 from asistente.nucleo.evaluacion.variantes import prompt_activo
@@ -420,7 +427,12 @@ class TaxAgent:
                     continue
 
             emit("verifying", citations=len(fragments))
-            report = self._verifier.verify(question=query, answer=answer, fragments=fragments)
+            report = self._verifier.verify(
+                question=query,
+                answer=answer,
+                fragments=fragments,
+                fecha_caso=case.tax_period if case is not None else None,
+            )
 
             doctrine_conflicts, doctrine_warnings = _doctrine_issues(fragments, report)
             needs_revision = (
@@ -438,6 +450,9 @@ class TaxAgent:
                 )
                 continue
 
+            # Still failing after the revisions: the claims that do not stand are cut from the text (spans of the
+            # checked answer) and stay in the report, marked, with their reason.
+            answer, report = retirar_afirmaciones(answer, report)
             return finish(**self._verdict(answer, report, fragments, invalid_ids))
 
     @staticmethod

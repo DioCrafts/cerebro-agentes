@@ -35,5 +35,5 @@ La salida por afirmación (`ClaimCheck`) lleva estado, motivo, método (`reglas`
 - El juez es más barato y ve menos texto, así que se equivoca menos al cruzar fragmentos.
 - Una respuesta apoyada solo en doctrina superada ahora se abstiene después de la revisión, en vez de mostrarse como verificada en parte. Si junto a ella se cita la resolución que la supera, se verifica como antes.
 - Las pruebas que guionizan al verificador numeran las afirmaciones que llegan al juez (`A1`, `A2`…, primero las citadas). El proveedor de reproducción de `nucleo/evaluacion/reproduccion.py` tiene que contestar con ese esquema.
-- `VERIFIER_SYSTEM_PROMPT` y `VERIFIER_SCHEMA` de `agent/prompts.py` quedan sin uso y se borran al integrar.
-- Falta pasar la fecha del caso y la retirada al asesor fiscal cuando responde solo (paso directo): `agent/agent.py` llama a `verify` sin `fecha_caso` y no llama a `retirar_afirmaciones`.
+- Desaparecen `VERIFIER_SYSTEM_PROMPT` y `VERIFIER_SCHEMA` de `agent/prompts.py`: el prompt y el esquema del juez están en `agent/verifier.py`.
+- El asesor fiscal hace lo mismo cuando responde solo (paso directo): `agent/agent.py` pasa el ejercicio del expediente como `fecha_caso` y llama a `retirar_afirmaciones` antes del veredicto.
