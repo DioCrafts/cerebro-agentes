@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime
 import json
 import logging
+import os
 import threading
 from typing import Annotated, Any, TypeVar
 from uuid import uuid4
@@ -123,7 +124,6 @@ from asistente.nucleo.decision.planner import Planner
 from asistente.nucleo.decision.rules_engine import evaluate_rules
 from asistente.nucleo.decision.schemas import (
     Fact,
-    FactValueType,
     MissingFact,
     ObligationCandidate,
     parse_fiscal_year,
@@ -147,6 +147,8 @@ from asistente.plataforma.api.routers import capacidades as capacidades_router
 from asistente.plataforma.api.routers import consejo as consejo_router
 from asistente.plataforma.api.routers import consumo as consumo_router
 from asistente.plataforma.api.routers import correo as correo_router
+from asistente.plataforma.api.routers import cuenta as cuenta_router
+from asistente.plataforma.api.routers import encargos as encargos_router
 from asistente.plataforma.api.routers import evaluacion as evaluacion_router
 from asistente.plataforma.api.routers import eventos as eventos_router
 from asistente.plataforma.api.routers import gemelo as gemelo_router
@@ -160,6 +162,7 @@ from asistente.plataforma.api.routers import push as push_router
 from asistente.plataforma.api.routers import recuerdos as recuerdos_router
 from asistente.plataforma.api.routers import repaso as repaso_router
 from asistente.plataforma.api.routers import tareas as tareas_router
+from asistente.plataforma.api.routers import turnos as turnos_router
 from asistente.plataforma.api.security import (
     BodySizeLimitMiddleware,
     RateLimiter,
@@ -181,12 +184,19 @@ from asistente.plataforma.auth.deps import (
     require_case_access,
     require_document_consent,
 )
+from asistente.plataforma.cuenta.alias import AliasDeCasos
+from asistente.plataforma.cuenta.expediente import expediente_de_cuenta, olvidar_hecho_del_historial
+from asistente.plataforma.cuenta.expediente import instalar as instalar_sello_de_ejercicio
+from asistente.plataforma.cuenta.reglas import instalar as instalar_reglas
 from asistente.plataforma.ops.consumo import PresupuestoAgotadoError, TurnoCanceladoError, contexto_consumo, medir
 from asistente.plataforma.settings import (
     AGENT_MAX_TURNOS_SIMULTANEOS,
     AGENT_STREAM_ESPERA_SEGUNDOS,
     API_RATE_LIMIT_PER_MIN,
 )
+from asistente.plataforma.turnos import AlmacenTurnos, almacen_para, propietario_de
+from asistente.plataforma.turnos.vivos import TurnoVivo
+from asistente.plataforma.turnos.vivos import gestor as gestor_turnos
 
 _logger = logging.getLogger(__name__)
 
@@ -198,10 +208,27 @@ async def _arranque(_app: FastAPI) -> AsyncGenerator[None]:
     """Refuses to serve with no authentication at all (see ``comprobar_arranque``), and warms up the in-process
     bitemporal conversation memory in the background so the first question does not find it cold."""
     comprobar_arranque()
+    _migrar_cuentas()
     from asistente.nucleo.recuerdos.servicio import calentar_memoria
 
     calentar_memoria()
     yield
+
+
+def _migrar_cuentas() -> None:
+    """Merge the old per-conversation cases into one expediente per account, backup first (docs/adr/0010). A
+    failure is logged and the API still starts: until the merge runs, each owner uses their newest case."""
+    from asistente.plataforma import settings
+    from asistente.plataforma.cuenta.fusion import fusionar, pendientes
+
+    if os.environ.get("MIGRACION_CUENTAS_AUTOMATICA", "true").strip().lower() in ("0", "false", "no"):
+        return
+    ruta = str(settings.DECISION_STATE_DB_PATH)
+    try:
+        if ruta != ":memory:" and pendientes(ruta):
+            fusionar(ruta, clave_copia=os.environ.get("PLATAFORMA_CLAVE_COPIAS") or None)
+    except Exception:
+        _logger.exception("the merge of the cases into accounts failed; nothing was changed")
 
 
 app = FastAPI(
@@ -267,6 +294,18 @@ app.add_middleware(
     expose_headers=["WWW-Authenticate"],
     allow_credentials=False,
 )
+
+
+def _ruta_de_casos() -> str:
+    # The case store in use (tests override it), so the aliases are read where the cases are.
+    return app.dependency_overrides.get(get_case_store, get_case_store)().db_path
+
+
+# Old per-conversation case ids are rewritten to the account's expediente before any handler (docs/adr/0010).
+app.add_middleware(AliasDeCasos, db_path=lambda: _ruta_de_casos())
+# Every save stamps the tax year on new fiscal facts; the «no volver a preguntar» rules run what they cover.
+instalar_sello_de_ejercicio()
+instalar_reglas(modulos_router.ejecutar_por_regla)
 
 # Observability + rate limiting. Registration order matters: Starlette runs the
 # LAST-registered middleware OUTERMOST, so register the limiter first and the
@@ -395,32 +434,21 @@ def create_case(
     store: Annotated[AlmacenGemelo, Depends(get_case_store)],
     access: Annotated[CaseAccess, Depends(get_case_access)],
 ) -> GemeloDigital:
-    now = datetime.now(UTC)
-    facts: list[Fact] = []
-    meta_dominio: dict[str, dict[str, Any]] = {}
-    if payload.periodo_fiscal:
-        facts.append(
-            Fact(
-                fact_id="fact_periodo_fiscal",
-                name="periodo_fiscal",
-                value=payload.periodo_fiscal,
-                value_type=FactValueType.STRING,
-                source="case_created",
-                confidence=1.0,
-            )
-        )
-        meta_dominio["fiscal"] = {"ejercicio": payload.periodo_fiscal}
-    case = GemeloDigital(
-        gemelo_id=f"case_{uuid4().hex}",
-        user_id=access.owner_id(payload.user_id),
-        facts=facts,
-        metadatos_dominio=meta_dominio,
-        created_at=now,
-        updated_at=now,
+    """The account's expediente, created the first time (docs/adr/0010-lo-personal-es-de-la-cuenta.md).
+
+    Idempotent per owner: every conversation gets the same case, so a new chat keeps the data, the notices, the
+    pending actions and the mail of the account. ``periodo_fiscal`` is only the provisional year of a NEW
+    expediente; an existing one keeps its own (``PUT /cases/{id}/facts/periodo_fiscal`` changes it).
+    """
+
+    def al_crear(caso: GemeloDigital) -> None:
+        access.claim(caso.gemelo_id)
+        store.registrar_auditoria(caso.gemelo_id, {"event_type": "case_created", "cuenta": True})
+
+    case, _creado = expediente_de_cuenta(
+        store, access.owner_id(payload.user_id), periodo_fiscal=payload.periodo_fiscal, al_crear=al_crear
     )
-    store.guardar(case)
-    access.claim(case.gemelo_id)
-    store.registrar_auditoria(case.gemelo_id, {"event_type": "case_created"})
+    access.check(case.gemelo_id)
     return case
 
 
@@ -677,8 +705,11 @@ def _variante_en_uso() -> str | None:
         return None
 
 
-def _guardar_acciones(result: AgentResult, acciones: AccionStore) -> list[AccionPendiente]:
-    """Store the actions the specialists proposed (once each: a repeated identical call is one action)."""
+def _guardar_acciones(
+    result: AgentResult, acciones: AccionStore, conversacion_id: str | None = None
+) -> list[AccionPendiente]:
+    """Store the actions the specialists proposed (once each: a repeated identical call is one action), tagged
+    with the conversation they came from."""
     vistas: set[str] = set()
     guardadas: list[AccionPendiente] = []
     for accion in result.acciones_propuestas:
@@ -686,6 +717,8 @@ def _guardar_acciones(result: AgentResult, acciones: AccionStore) -> list[Accion
         if firma in vistas:
             continue
         vistas.add(firma)
+        if conversacion_id and accion.conversacion_id is None:
+            accion = accion.model_copy(update={"conversacion_id": conversacion_id})
         guardadas.append(acciones.add(accion))
     return guardadas
 
@@ -697,8 +730,12 @@ def _finish_agent_turn(
     store: AlmacenGemelo,
     acciones: AccionStore | None = None,
     agent: Any = None,
+    turno_id: str | None = None,
 ) -> AgentResponse:
-    """Persist what the agent changed on the digital twin, audit the turn, build the response."""
+    """Persist what the agent changed on the digital twin, audit the turn, build the response.
+
+    ``turno_id`` is the turn's id in the usage log (``llm_usage.turn_id``): what each model call of the turn cost and
+    how long it took. For a streamed turn it is also the durable turn's id (``/turnos/{id}``)."""
     case_updated = False
     pendientes: list[AccionPendiente] = []
     if payload.case_id is not None:
@@ -712,9 +749,10 @@ def _finish_agent_turn(
                 ) from exc
             case_updated = True
         if result.acciones_propuestas and acciones is not None:
-            pendientes = _guardar_acciones(result, acciones)
+            pendientes = _guardar_acciones(result, acciones, payload.conversacion_id)
         event: dict[str, Any] = {
             "event_type": "agent_answer",
+            "turn_id": turno_id,
             "input": payload.query,
             "mode": result.mode.value,
             "provider": result.provider,
@@ -777,7 +815,7 @@ def post_agent(
         with contexto_consumo(
             user_id=access.user.id if access.user is not None else (case.user_id if case is not None else None),
             case_id=payload.case_id,
-        ):
+        ) as consumo:
             result = agent.run(
                 payload.query,
                 chat_history=recortar_historial(payload.chat_history),
@@ -789,15 +827,12 @@ def post_agent(
         raise HTTPException(status_code=429, detail=str(exc)) from exc
     except ProviderError as exc:
         raise _no_disponible(_PROVEEDOR_NO_RESPONDE, exc) from exc
-    response = _finish_agent_turn(payload, case, result, store, acciones, agent)
+    response = _finish_agent_turn(payload, case, result, store, acciones, agent, turno_id=consumo.turno_id)
     tareas_de_fondo.add_task(_registrar_en_memoria, agent, payload, case, result, access)
     return response
 
 
-# Seconds between keep-alive comments while the model is working, so proxies and the browser's idle timeout do
-# not cut a long (but healthy) run. The client's disconnection is checked more often than that.
-_STREAM_HEARTBEAT_SECONDS = 10.0
-_STREAM_DISCONNECT_CHECK_SECONDS = 1.0
+# Keep-alives and the disconnection check of a turn's stream: ``asistente/plataforma/turnos/vivos.py``.
 _STREAM_QUEUE_CHECK_SECONDS = 0.25
 _TURNOS_COMPLETOS = "Hay demasiadas consultas en curso en este momento. Inténtalo de nuevo dentro de un minuto."
 
@@ -806,7 +841,7 @@ class _LimiteTurnos:
     """How many agent turns this process streams at once (``AGENT_MAX_TURNOS_SIMULTANEOS``), all users together.
 
     Not an asyncio primitive: the slot is taken on the event loop and given back by the turn's own thread when it
-    really ends, which can be after its client left (the turn then stops at its next model call)."""
+    really ends, which can be well after its client left (a durable turn runs on through its disconnection margin)."""
 
     def __init__(self, maximo: int) -> None:
         self.maximo = maximo
@@ -837,21 +872,37 @@ async def post_agent_stream(
     access: Annotated[CaseAccess, Depends(get_case_access)],
     acciones: Annotated[AccionStore, Depends(get_accion_store)],
 ) -> StreamingResponse:
-    """Same as ``/agent``, streamed as Server-Sent Events (``text/event-stream``) so the UI shows live progress."""
+    """Same as ``/agent``, streamed as Server-Sent Events (``text/event-stream``) so the UI shows live progress.
+
+    The turn is durable (``asistente/plataforma/turnos``): its first event, ``turno``, carries ``{turno_id,
+    conversacion_id}``; it runs on whether or not this connection lasts (up to ``TURNO_MARGEN_DESCONEXION_SEGUNDOS``
+    with nobody listening) and ``GET /turnos/{turno_id}/eventos`` with ``Last-Event-ID`` resumes it. Only
+    ``POST /turnos/{turno_id}/detener`` stops it earlier. Without ``conversacion_id`` the server opens a new
+    conversation and says its id in ``turno``.
+    """
     case = await run_in_threadpool(_load_agent_case, payload.case_id, store, access)
     comprobar_pregunta(payload.query)
     historial = recortar_historial(payload.chat_history)
     modulos = await run_in_threadpool(_modulos_del_turno, payload.case_id, access)
-    del_cerebro = _del_cerebro(payload.conversacion_id, _usuario_del_turno(access, case))
+    if payload.conversacion_id is None:
+        payload = payload.model_copy(update={"conversacion_id": f"c_{uuid4().hex}"})
+    conversacion_id = str(payload.conversacion_id)
+    del_cerebro = _del_cerebro(conversacion_id, _usuario_del_turno(access, case))
+    almacen = await run_in_threadpool(almacen_para, store.db_path)
 
-    def turno(publicar: Callable[[dict[str, Any]], None], cancelacion: threading.Event) -> None:
+    def ejecutar(turno: TurnoVivo) -> None:
         def progreso(event: dict[str, Any]) -> None:
-            if cancelacion.is_set():
-                raise TurnoCanceladoError("el cliente se ha desconectado")
-            publicar({"event": "progress", "data": event})
+            if turno.cancelacion.is_set():
+                raise TurnoCanceladoError("el turno se ha cancelado")
+            turno.publicar("progress", event)
 
         try:
-            with contexto_consumo(user_id=_consumidor(access, case), case_id=payload.case_id, cancelacion=cancelacion):
+            with contexto_consumo(
+                user_id=_consumidor(access, case),
+                case_id=payload.case_id,
+                cancelacion=turno.cancelacion,
+                turno_id=turno.id,
+            ):
                 result = agent.run(
                     payload.query,
                     chat_history=historial,
@@ -860,107 +911,74 @@ async def post_agent_stream(
                     modulos=modulos,
                     **del_cerebro,
                 )
-            response = _finish_agent_turn(payload, case, result, store, acciones, agent)
-            publicar({"event": "result", "data": response.model_dump(mode="json")})
+            response = _finish_agent_turn(payload, case, result, store, acciones, agent, turno_id=turno.id)
+            turno.publicar("result", response.model_dump(mode="json"))
             # The user already has the answer: the memory may take its time.
             _registrar_en_memoria(agent, payload, case, result, access)
         except TurnoCanceladoError:
-            _logger.info("agent turn cancelled: the client went away")
+            _logger.info("agent turn %s cancelled (%s)", turno.id, turno.motivo_cancelacion)
         except PresupuestoAgotadoError as exc:
-            publicar({"event": "error", "data": {"status": 429, "detail": str(exc)}})
+            turno.publicar("error", {"status": 429, "detail": str(exc)})
         except ProviderError as exc:
             fallo = _no_disponible(_PROVEEDOR_NO_RESPONDE, exc)
-            publicar({"event": "error", "data": {"status": 503, "detail": fallo.detail}})
+            turno.publicar("error", {"status": 503, "detail": fallo.detail})
         except HTTPException as exc:
-            publicar({"event": "error", "data": {"status": exc.status_code, "detail": str(exc.detail)}})
+            turno.publicar("error", {"status": exc.status_code, "detail": str(exc.detail)})
         except Exception:  # the stream must always end with a terminal event
             # The exception text can carry paths, SQL or data of the case: it goes to the log, not to the client.
             _logger.exception("agent stream failed")
-            publicar({"event": "error", "data": {"status": 500, "detail": "Error interno."}})
+            turno.publicar("error", {"status": 500, "detail": "Error interno."})
 
-    return respuesta_sse(_eventos_del_turno(request, turno, _limite_turnos))
+    def iniciar(al_terminar: Callable[[], None]) -> TurnoVivo:
+        return gestor_turnos().iniciar(
+            almacen,
+            propietario=propietario_de(access.user.id if access.user is not None else None),
+            conversacion_id=conversacion_id,
+            case_id=payload.case_id,
+            pregunta=payload.query[:40_000],
+            ejecutar=ejecutar,
+            al_terminar=al_terminar,
+        )
+
+    return respuesta_sse(_eventos_del_turno(request, almacen, iniciar, _limite_turnos))
 
 
 async def _eventos_del_turno(
     request: Request,
-    turno: Callable[[Callable[[dict[str, Any]], None], threading.Event], None],
+    almacen: AlmacenTurnos,
+    iniciar: Callable[[Callable[[], None]], TurnoVivo],
     limite: _LimiteTurnos,
 ) -> AsyncIterator[str]:
-    """The SSE frames of one agent turn: wait for a slot, run ``turno`` in a thread, relay what it publishes.
+    """The SSE frames of one agent turn: wait for a slot, start the durable turn, follow it.
 
-    Whatever way the stream ends before a terminal event (the client disconnected, the server cancelled the
-    response), the ``finally`` sets the turn's cancellation token.
+    The wait (``cola``, and the refusal after ``AGENT_STREAM_ESPERA_SEGUNDOS``) happens before the turn exists:
+    those frames carry no ``id``. From the turn on, every frame's ``id`` is its ``seq`` (``turno`` is 1), the same
+    ids ``GET /turnos/{id}/eventos`` replays. Leaving the stream does not stop the turn (see ``vivos.TurnoVivo``).
     """
     loop = asyncio.get_running_loop()
-    cola: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
-    cancelacion = threading.Event()
-    secuencia = 0
-    terminado = False
-    slot_propio = False
-
-    def frame(nombre: str, datos: Any) -> str:
-        nonlocal secuencia
-        secuencia += 1
-        return sse.evento(nombre, datos, id=str(secuencia))
-
-    def publicar(event: dict[str, Any]) -> None:  # from the turn's thread
-        try:
-            loop.call_soon_threadsafe(cola.put_nowait, event)
-        except RuntimeError:  # the loop is gone: nobody is listening any more
-            cancelacion.set()
-
-    def en_hilo() -> None:
-        try:
-            turno(publicar, cancelacion)
-        finally:
-            limite.soltar()
-
+    limite_espera = loop.time() + AGENT_STREAM_ESPERA_SEGUNDOS
+    en_cola = False
+    while not limite.tomar():
+        if await request.is_disconnected():
+            return
+        if loop.time() >= limite_espera:
+            yield sse.evento("error", {"status": 503, "detail": _TURNOS_COMPLETOS})
+            return
+        if not en_cola:
+            en_cola = True
+            yield sse.evento("cola", {"maximo": limite.maximo})
+        await asyncio.sleep(_STREAM_QUEUE_CHECK_SECONDS)
     try:
-        limite_espera = loop.time() + AGENT_STREAM_ESPERA_SEGUNDOS
-        en_cola = False
-        while not limite.tomar():
-            if await request.is_disconnected():
-                return
-            if loop.time() >= limite_espera:
-                terminado = True
-                yield frame("error", {"status": 503, "detail": _TURNOS_COMPLETOS})
-                return
-            if not en_cola:
-                en_cola = True
-                yield frame("cola", {"maximo": limite.maximo})
-            await asyncio.sleep(_STREAM_QUEUE_CHECK_SECONDS)
-        slot_propio = True
-        threading.Thread(target=en_hilo, name="agent-stream", daemon=True).start()
-        slot_propio = False  # the thread gives it back when the turn really ends
-
-        ultimo_envio = ultima_comprobacion = loop.time()
-        while True:
-            try:
-                event = await asyncio.wait_for(cola.get(), timeout=_STREAM_DISCONNECT_CHECK_SECONDS)
-            except TimeoutError:
-                event = None
-            # Checked on a clock, not only when the turn is quiet: a server on ASGI spec 2.4 does not cancel the
-            # response when the client leaves, and a turn streaming text never goes quiet.
-            if loop.time() - ultima_comprobacion >= _STREAM_DISCONNECT_CHECK_SECONDS:
-                ultima_comprobacion = loop.time()
-                if await request.is_disconnected():
-                    return
-            if event is None:
-                if loop.time() - ultimo_envio >= _STREAM_HEARTBEAT_SECONDS:
-                    ultimo_envio = loop.time()
-                    yield sse.comentario()
-                continue
-            terminal = event["event"] in ("result", "error")
-            terminado = terminado or terminal
-            ultimo_envio = loop.time()
-            yield frame(event["event"], event["data"])
-            if terminal:
-                return
-    finally:
-        if slot_propio:
-            limite.soltar()
-        if not terminado:
-            cancelacion.set()
+        # Not in the thread pool: nothing may cancel this request between the turn's creation and its first
+        # listener (a short SQLite write).
+        turno = iniciar(limite.soltar)
+    except Exception:
+        limite.soltar()
+        _logger.exception("could not start a durable turn")
+        yield sse.evento("error", {"status": 500, "detail": "Error interno."})
+        return
+    async for frame in gestor_turnos().flujo(request, almacen, turno.id, 0):
+        yield frame
 
 
 def _save_case_after_user_edit(
@@ -1118,6 +1136,8 @@ def delete_case_fact(
         case, remaining, store, {"event_type": "fact_removed_by_user", "fact_name": fact_name}
     )
     anonimizados = store.redactar_hecho_auditoria(case_id, fact_name)
+    # The values the merge of the old cases set aside for this fact go too (plataforma/cuenta).
+    anonimizados += olvidar_hecho_del_historial(store.db_path, case_id, fact_name)
     planes = notifications.remove_superseded(case_id, key_prefix="fin_de_ejercicio:", keep_key="")
     erased: dict[str, object] = {
         "event_type": "fact_value_erased",
@@ -1436,6 +1456,13 @@ app.include_router(
         get_document_provider=get_document_provider,
     )
 )
+app.include_router(
+    cuenta_router.build_router(
+        get_case_store=get_case_store,
+        get_notification_store=get_notification_store,
+        get_accion_store=get_accion_store,
+    )
+)
 app.include_router(autonomos_router.router)
 app.include_router(consumo_router.router)
 app.include_router(
@@ -1458,5 +1485,7 @@ app.include_router(repaso_router.build_router(get_case_store=get_case_store))
 app.include_router(consejo_router.build_router(get_case_store=get_case_store))
 app.include_router(capacidades_router.build_router())
 app.include_router(investigacion_router.router)
+app.include_router(turnos_router.build_router(get_case_store=get_case_store))
+app.include_router(encargos_router.build_router(get_case_store=get_case_store))
 app.include_router(gemelo_router.build_router(get_gemelo_store=get_gemelo_store, get_agent=get_agent))
 # --- /routers ---

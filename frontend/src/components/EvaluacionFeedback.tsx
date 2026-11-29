@@ -9,14 +9,15 @@
 //
 // A vote does not fix what Cerebro holds. When the answer went wrong because of a stored figure or memory
 // («Recuerda mal algo que le dije», «Cifra equivocada», «Ha pasado por alto un dato»), the form offers to
-// correct it where it lives: «Tus datos» or «Recuerdos» (opened through the URL, lib/panelUrl.ts).
+// correct it where it lives: «Tus datos» or «Recuerdos» (its place in the five destinations, lib/rutas.ts).
 
 import { useState } from "react";
 
 import { ApiError } from "../api";
 import type { ConsentimientoEvaluacion, FeedbackRespuesta, TipoCorreccion } from "../apiEvaluacion";
 import { enviarFeedback, getConsentimientoEvaluacion, retirarFeedback } from "../apiEvaluacion";
-import { abrirPanel } from "../lib/panelUrl";
+import { navegar } from "../lib/rutas";
+import { rutaDePanel } from "../paneles/registro";
 import { Button, Checkbox, Flash, FormControl, IconButton, Radio, RadioGroup, Textarea, TextInput } from "../ui";
 import { ArrowRightIcon, PencilIcon, ThumbsdownIcon, ThumbsupIcon } from "../ui/iconos";
 
@@ -52,6 +53,11 @@ const TIPOS_POR_DEFECTO: ConsentimientoEvaluacion["tipos"] = [
 
 function mensajeDeError(err: unknown): string {
   return err instanceof ApiError ? err.message : "No se ha podido enviar la valoración.";
+}
+
+/** Go to a panel of the registry by its old id («expediente», «recuerdos»): its place in the five destinations. */
+function abrirPanel(id: string): void {
+  navegar(rutaDePanel(id) ?? "/tu/lo-que-se");
 }
 
 export function EvaluacionFeedback({ caseId, question, answer, onAbrirPanel = abrirPanel }: Props) {

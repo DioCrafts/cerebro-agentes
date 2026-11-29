@@ -60,7 +60,7 @@ from asistente.nucleo.cerebro.contrato import (
     RespuestaPeticion,
 )
 from asistente.nucleo.evaluacion.variantes import prompt_activo
-from asistente.nucleo.modulos.acciones import AccionPendiente, describir
+from asistente.nucleo.modulos.acciones import preparar
 from asistente.nucleo.modulos.contrato import (
     CifraHerramienta,
     ContextoModulo,
@@ -351,12 +351,12 @@ class _Caja:
             )
         if self._cancelado():
             return _error("La consulta se ha cancelado: no se ha propuesto nada.")
-        accion = AccionPendiente(
+        accion = preparar(
             case_id=gemelo.gemelo_id,
-            modulo=self._modulo.clave,
-            herramienta=herramienta.spec.name,
-            argumentos=dict(argumentos),
-            resumen=describir(self._modulo.nombre, herramienta.spec.description, argumentos),
+            modulo=self._modulo,
+            herramienta=herramienta,
+            argumentos=argumentos,
+            origen="especialista",
         )
         self._turno.acciones.anadir(accion)
         self.acciones.append(accion.id)

@@ -7,6 +7,10 @@ import { ConsultadosLinea, PlanEnVivo, ProcedenciaRespuesta } from "./Procedenci
 
 const cerebro: InformeCerebro = {
   conversacion_id: "conv1",
+  artefactos: [],
+  avisos_puertas_dominio: [],
+  expediente_consejo_id: null,
+  sugiere_consejo: false,
   intencion: { tipo: "cruzada", encargos: [], necesita_memoria: false, confianza: 1, origen: "reglas", resumen: "", aclaracion: null },
   ruta: "sintesis",
   informes: [

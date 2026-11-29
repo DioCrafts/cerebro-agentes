@@ -184,7 +184,7 @@ Base `casos` = `DECISION_STATE_DB_PATH`; base `doctrina` = `DOCTRINE_GRAPH_PATH`
 | `evaluacion` | `asistente.nucleo.evaluacion` | casos | `evaluacion_feedback`, `evaluacion_candidatos`, `evaluacion_aprendizaje` | `idx_evaluacion_feedback_case`, `evaluacion_feedback_borra_con_el_caso`, `idx_evaluacion_candidatos_case`, `idx_evaluacion_candidatos_grupo`, `evaluacion_candidatos_borra_con_el_caso` | 4 | Valoraciones de respuestas (el contenido vive en `audit_events`), casos candidatos enmascarados de la cola de revisión y el consentimiento por expediente para aprender de los fallos. Los casos reales ACEPTADOS van a una base privada aparte (`EVALUACION_CASOS_REALES_DB_PATH`, por defecto `evaluacion_casos_reales.sqlite3` junto a esta): cópiala también. |
 | `eventos` | `asistente.nucleo.eventos` | casos | `eventos`, `eventos_cursores`, `eventos_entregas`, `eventos_temporizadores`, `eventos_trabajadores` | `idx_eventos_case`, `idx_entregas_estado`, `idx_entregas_case`, `idx_temporizadores_fecha` | 1 | Bus de eventos. |
 | `correo` | `asistente.capacidades.correo` | casos | `correo_conexiones`, `correo_oauth_estados`, `correo_elementos`, `correo_propuestas`, `correo_contactos` | `idx_correo_elementos_fecha` | 1 | Gmail: token cifrado, estados OAuth, elementos derivados, propuestas, contactos. |
-| `consumo` | `asistente.plataforma.ops` | casos | `llm_usage` | `idx_llm_usage_ts` | 1 | Llamadas al LLM: tokens y coste estimado. |
+| `consumo` | `asistente.plataforma.ops` | casos | `llm_usage` | `idx_llm_usage_ts`, `idx_llm_usage_turn` | 2 | Llamadas al LLM: tokens, coste estimado, esfuerzo, duración y turno. La v2 añade `effort`, `duration_s` y `turn_id`; en un turno del chat o un encargo, `turn_id` es su id (`tur_…`, `enc_…`). |
 | `navegador` | `asistente.capacidades.navegador` | casos | `navegador_tareas`, `navegador_inicios` | `idx_navegador_tareas_case`, `idx_navegador_inicios`, `navegador_borrar_con_caso` | 2 | Tareas del agente con navegador (§1.4). |
 | `plataforma` | `asistente.plataforma` | casos | `plataforma_procesos`, `plataforma_trabajos` | | 1 | Latido de los workers y turnos de las tareas programadas. |
 | `tareas` | `asistente.nucleo.tareas` | casos | `tareas`, `tareas_historial`, `tareas_senales` | `idx_tareas_case`, `idx_tareas_estado`, `idx_tareas_historial`, `idx_tareas_historial_case`, `idx_tareas_senales`, `tareas_borrar_con_caso` | 2 | Tareas de larga duración: plan, pasos, historial (sin valores) y señales del bus. La v2 (disparador) espera a que exista `case_states`. |
@@ -192,6 +192,8 @@ Base `casos` = `DECISION_STATE_DB_PATH`; base `doctrina` = `DOCTRINE_GRAPH_PATH`
 | `recuerdos_hindsight` | `asistente.nucleo.recuerdos` | casos | `recuerdos_pausa` | `recuerdos_pausa_borrar_con_caso`, `recuerdos_pausa_borrar_con_usuario` | 2 | Memoria de conversaciones ([cerebro/memoria.md](cerebro/memoria.md)). Aquí solo está el interruptor «pausar la memoria» de cada usuario; los recuerdos viven en Hindsight, fuera de SQLite (§5). La v1 borra las cinco tablas y los dos disparadores de la memoria anterior y sus filas de `schema_migrations`. Se borra con el caso y con la cuenta (la v2, disparadores, espera a que existan `case_states` y `users`). Depende de `decision` y `auth`. |
 | `repaso` | `asistente.nucleo.repaso` | casos | `repaso_pasadas` | `idx_repaso_pasadas_lote`, `repaso_borrar_con_caso` | 2 | Repaso proactivo del cerebro ([cerebro/repaso.md](cerebro/repaso.md)): una fila por caso y periodo con los puntos priorizados tal como se redactaron, el texto aceptado por la puerta, el aviso que escribió y, mientras hay un lote en curso, su identificador (los `custom_id` son *hashes*, sin datos del caso). Marca de agua de la pasada siguiente. Se borra con el caso (la v2, disparador, espera a que exista `case_states`); se purga a los 120 días salvo la última de cada caso. |
 | `consejo` | `asistente.nucleo.consejo` | casos | `consejo_sesiones` | `idx_consejo_sesiones_caso`, `idx_consejo_sesiones_estado`, `consejo_borrar_con_caso`, `consejo_borrar_con_usuario` | 1 | Consejo del hogar ([consejo/arquitectura.md](consejo/arquitectura.md)): una fila por sesión con su estado, el arriendo del trabajador, la estimación y el tope de coste que aceptó el usuario, el coste gastado y, en JSON, el expediente seudonimizado, las propuestas, las críticas anónimas, los rankings y el dictamen. Se borra con el caso y con la cuenta (disparadores); las terminadas se purgan a los `CONSEJO_RETENCION_DIAS`. Depende de `decision` y `auth`. |
+| `cuenta` | `asistente.plataforma.cuenta` | casos | `cuenta_expedientes`, `cuenta_alias`, `cuenta_fusion_historial`, `cuenta_migraciones`, `cuenta_reglas` | `idx_cuenta_alias_cuenta`, `idx_cuenta_historial`, `cuenta_borrar_con_expediente` | 2 | El expediente de cada cuenta, los casos antiguos fusionados en él (alias), lo que perdió un conflicto al fusionar, cada ejecución de la fusión y las reglas «no volver a preguntar» ([ADR 0010](adr/0010-lo-personal-es-de-la-cuenta.md), §2.3). Se borra con el expediente (la v2, disparador, espera a que exista `gemelo_digital`). Depende de `decision`. |
+| `turnos` | `asistente.plataforma.turnos` | casos | `conversaciones`, `turnos`, `turno_eventos`, `encargos`, `turnos_importaciones` | `idx_conversaciones_actualizada`, `idx_turnos_conversacion`, `idx_turnos_estado`, `idx_encargos_propietario`, `turnos_borrar_con_usuario` | 2 | Turnos duraderos del chat ([adr/0011-turnos-duraderos.md](adr/0011-turnos-duraderos.md)): cada pregunta con su estado, la respuesta en JSON, la duración, el coste y los eventos que emitió (para reanudar con `Last-Event-ID`); las conversaciones de cada propietario (cuenta u `operador`), las importadas una vez del navegador, y las investigaciones lanzadas como encargo con su informe. Se borra con la cuenta (la v2, disparador, espera a que exista `users`). Depende de `auth`. |
 | `doctrina` | `asistente.conocimiento.doctrine` | doctrina | `nodos`, `alias`, `aristas` | `aristas_destino` | 1 | Grafo de doctrina (datos públicos; se reconstruye con `cli.doctrine_graph build`). |
 
 Además, `sqlite_sequence` (de SQLite, por los `AUTOINCREMENT`) y `schema_migrations` (el registro).
@@ -258,6 +260,32 @@ Por tabla:
 
 ---
 
+### 2.3 Fusión de los casos en el expediente de la cuenta
+
+Hasta noviembre de 2026 cada conversación abría su propio caso, y los datos, avisos, acciones pendientes, tareas y
+la conexión de Gmail de una persona quedaban repartidos entre ellos. Ahora cada cuenta tiene un solo expediente
+([ADR 0010](adr/0010-lo-personal-es-de-la-cuenta.md)). La API fusiona los casos antiguos al arrancar, después de
+las migraciones del esquema; para hacerlo antes, o para ver qué haría:
+
+```bash
+uv run python -m asistente.plataforma.cli.plataforma cuentas --dry-run
+uv run python -m asistente.plataforma.cli.plataforma cuentas --destino /var/backups/cerebro
+```
+
+Antes de cambiar nada escribe una copia consistente de la base en `--destino` (por defecto `copias-cuentas/` junto a
+`DECISION_STATE_DB_PATH`), cifrada con `PLATAFORMA_CLAVE_COPIAS` si está definida. Si la copia falla, no toca nada.
+La fusión va en una sola transacción y repetirla no hace nada; cada ejecución queda en `cuenta_migraciones`.
+
+Qué hace con los conflictos: se queda con el caso actualizado más recientemente, que conserva su id. De cada hecho
+repetido gana el de `updated_at` más reciente, y el otro pasa a `cuenta_fusion_historial` y a la auditoría
+(`hecho_sustituido_en_fusion`); cada hecho fiscal se lleva el ejercicio del caso del que viene. En las tablas con una
+fila por caso y clave (una conexión de Gmail, un aviso por clave) se queda la del caso más reciente y la otra va al
+historial sin secretos: el token cifrado de una conexión descartada se borra y esa conexión sigue autorizada en la
+cuenta de Google hasta que la persona la quite allí. Los ids antiguos siguen funcionando en la API (`cuenta_alias`).
+
+Para volver atrás, para la API y el worker, restaura la copia en `DECISION_STATE_DB_PATH` (§5) y arranca con
+`MIGRACION_CUENTAS_AUTOMATICA=false`.
+
 ## 3. Variables de entorno
 
 Todas las que lee el código: `asistente/plataforma/settings.py` y las que leen los módulos al usarse. «Secreto»
@@ -292,6 +320,8 @@ Las rutas relativas lo son al directorio de trabajo del proceso (`WorkingDirecto
 | Variable | Por defecto | Para qué |
 |---|---|---|
 | `MIGRACIONES_AUTOMATICAS` | `true` | Migrar al arrancar la API/worker y al abrir cada almacén (§2). |
+| `MIGRACION_CUENTAS_AUTOMATICA` | `true` | Fusionar al arrancar la API los casos antiguos de cada persona en el expediente de su cuenta, con copia previa (§2.3). |
+| `REGLAS_EN_SEGUNDO_PLANO` | `true` | Las acciones que cubre una regla «no volver a preguntar» se ejecutan en un hilo aparte; `false`, en la misma petición. |
 | `EVENTOS_DESPACHO_EN_API` | `true` | La API reparte eventos en su propio hilo (§1.2). |
 | `PLATAFORMA_TRABAJOS` | vacío (= los de por defecto) | Tareas del worker: `todos`, `ninguno` o lista (§1.1). |
 | `PLATAFORMA_TRABAJOS_DESACTIVADOS` | vacío | Tareas que se quitan de esa lista. |

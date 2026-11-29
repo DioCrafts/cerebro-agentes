@@ -13,6 +13,7 @@ from typing import Any
 from fastapi.testclient import TestClient
 import pytest
 
+from asistente.plataforma import settings
 from asistente.plataforma.api import api as api_mod
 from asistente.plataforma.api import sse
 from asistente.plataforma.api.api import app, get_agent
@@ -179,7 +180,11 @@ def _scope(cuerpo: bytes, spec_version: str) -> dict[str, Any]:
 
 # 2.3 (uvicorn): Starlette cancels the response on ``http.disconnect``; 2.4: the stream notices on its own.
 @pytest.mark.parametrize("spec_version", ["2.3", "2.4"])
-def test_a_client_that_disconnects_cancels_the_turn_and_frees_its_slot(spec_version: str) -> None:
+def test_with_no_margin_a_client_that_disconnects_cancels_the_turn_and_frees_its_slot(
+    spec_version: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The durable turns keep running for TURNO_MARGEN_DESCONEXION_SEGUNDOS (tests/turnos); with 0, as before.
+    monkeypatch.setattr(settings, "TURNO_MARGEN_DESCONEXION_SEGUNDOS", 0.0)
     agente = _AgenteLento()
     app.dependency_overrides[get_agent] = lambda: agente
     cuerpo = json.dumps({"query": "¿Cuánto pago?"}).encode()
@@ -228,7 +233,8 @@ def test_turns_over_the_cap_wait_and_are_refused_after_the_wait(monkeypatch: pyt
     eventos = sse.leer_eventos(respuesta.text)
     assert [e["event"] for e in eventos] == ["cola", "error"]
     assert eventos[-1]["data"]["status"] == 503 and "demasiadas consultas" in eventos[-1]["data"]["detail"]
-    assert [e["id"] for e in eventos] == ["1", "2"]
+    # No turn was created: those frames are not part of any turn's numbered stream.
+    assert [e["id"] for e in eventos] == [None, None]
     assert api_mod._limite_turnos.en_curso == 1  # the refused turn never took a slot
 
 

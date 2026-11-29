@@ -46,7 +46,7 @@ import logging
 from threading import Event
 from typing import Any, Literal
 
-from asistente.nucleo.modulos.acciones import AccionPendiente, describir
+from asistente.nucleo.modulos.acciones import AccionPendiente, OrigenAccion, preparar
 from asistente.nucleo.modulos.contrato import ContextoModulo, Efecto, HerramientaModulo, Modulo, ResultadoHerramienta
 
 logger = logging.getLogger(__name__)
@@ -118,6 +118,16 @@ POLITICA_NAVEGADOR = Politica("navegador", efectos=SIN_ACTUAR, auditoria="module
 POLITICA_DATO_DECLARADO = Politica("dato_declarado", efectos=SOLO_LECTURA)
 # The evaluations (module cases, expected figures): never an acting tool, whatever a case file says.
 POLITICA_EVALUACION = Politica("evaluacion", efectos=SIN_ACTUAR)
+
+# The pending action's ``origen`` for each caller (``AccionPendiente.origen``; the rest are a specialist's).
+_ORIGENES: dict[str, OrigenAccion] = {
+    "tarea_accion": "tarea",
+    "tarea_calculo": "tarea",
+    "cliente_mcp": "cliente_mcp",
+    "usuario": "usuario",
+    "navegador": "navegador",
+    "propuesta_correo": "correo",
+}
 
 
 @dataclass(frozen=True)
@@ -233,12 +243,12 @@ def ejecutar_herramienta(
                 "No se ha hecho nada."
             )
             return terminar(Salida("rechazada", resultado=resultado, motivo_rechazo="sin_expediente", mensaje=mensaje))
-        accion = AccionPendiente(
+        accion = preparar(
             case_id=contexto.case_id,
-            modulo=modulo.clave,
-            herramienta=nombre,
+            modulo=modulo,
+            herramienta=herramienta,
             argumentos=args,
-            resumen=describir(modulo.nombre, herramienta.spec.description, args),
+            origen=_ORIGENES.get(politica.nombre, "especialista"),
         )
         try:
             guardada = bandeja(accion)
