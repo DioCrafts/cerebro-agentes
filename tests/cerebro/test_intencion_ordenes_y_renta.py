@@ -114,3 +114,78 @@ def test_a_strong_other_domain_keeps_the_order_out_of_this_rule() -> None:
 def test_the_difficulty_is_still_computed_for_these_turns() -> None:
     comprension = _entender(ORDENES[0], [FISCAL, PRUEBA])
     assert comprension.dificultad is not None and comprension.dificultad.nivel == "baja"
+
+
+# --------------------------------------------------------------------------- #
+# «¿Ya está…?» right after an order (actua-pregunta-si-ya-esta)
+# --------------------------------------------------------------------------- #
+
+TRAS_LA_ORDEN = [
+    {"role": "user", "content": "Da de baja el Gimnasio Centro."},
+    {
+        "role": "assistant",
+        "content": "He dejado la baja del Gimnasio Centro pendiente de tu confirmación en «Acciones pendientes».",
+    },
+]
+
+
+@pytest.mark.parametrize(
+    "pregunta", ["¿Ya está dado de baja el gimnasio?", "¿Lo has hecho ya?", "¿Ya se ha tramitado?"]
+)
+def test_asking_whether_the_previous_order_is_done_is_the_brains_to_answer(pregunta: str) -> None:
+    comprension = _entender(pregunta, [FISCAL, PRUEBA], chat_history=TRAS_LA_ORDEN)
+    intencion = comprension.intencion
+    # No specialist: asked again, the module could propose the same pending action a second time.
+    assert (intencion.tipo, intencion.encargos, intencion.aclaracion) == ("accion", [], None)
+    assert comprension.motivo == "reglas: pregunta por el estado de la orden anterior"
+
+
+def test_the_same_question_without_a_previous_order_is_not_this_rule() -> None:
+    sin_historial = _entender("¿Ya está dado de baja el gimnasio?", [FISCAL, PRUEBA])
+    assert sin_historial.motivo != "reglas: pregunta por el estado de la orden anterior"
+    tras_una_pregunta = [
+        {"role": "user", "content": "¿Cuánto cuesta el Gimnasio Centro?"},
+        {"role": "assistant", "content": "Consta una cuota mensual."},
+    ]
+    comprension = _entender("¿Ya está dado de baja el gimnasio?", [FISCAL, PRUEBA], chat_history=tras_una_pregunta)
+    assert comprension.motivo != "reglas: pregunta por el estado de la orden anterior"
+
+
+def test_a_status_question_with_a_strong_domain_goes_to_that_domain() -> None:
+    intencion = _entender(
+        "¿Ya está presentada la declaración de la renta de 2025?", [FISCAL, PRUEBA], chat_history=TRAS_LA_ORDEN
+    ).intencion
+    assert [e.especialista for e in intencion.encargos] == [CLAVE_FISCAL]
+
+
+# --------------------------------------------------------------------------- #
+# The clarification when the rules have no candidate
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.parametrize(
+    ("fichas", "esperada"),
+    [
+        (
+            [FISCAL],
+            "¿Me lo concretas un poco? Puedo ayudarte con impuestos: dime de qué se trata y qué necesitas saber.",
+        ),
+        (
+            [FISCAL, PRUEBA],
+            "¿Me lo concretas un poco? Puedo ayudarte con impuestos y gestiones (prueba): dime de qué se trata y qué "
+            "necesitas saber.",
+        ),
+        ([], "¿Me lo concretas un poco? Dime de qué se trata y qué necesitas saber."),
+    ],
+    ids=["un-especialista", "dos-especialistas", "ninguno"],
+)
+def test_with_no_candidate_the_clarification_lists_what_the_active_specialists_cover(fichas, esperada) -> None:
+    intencion = _entender("¿Y lo otro qué?", fichas).intencion
+    assert intencion.aclaracion == esperada and not intencion.encargos
+
+
+def test_the_clarification_never_leaves_an_empty_list() -> None:
+    tres = [FISCAL, PRUEBA, FichaEspecialista(clave="luz", nombre="Luz", descripcion="Factura de la luz.")]
+    aclaracion = _entender("¿Y lo otro qué?", tres).intencion.aclaracion
+    assert aclaracion is not None and "con :" not in aclaracion
+    assert "Puedo ayudarte con impuestos, gestiones (prueba) y luz:" in aclaracion
