@@ -71,31 +71,27 @@ def test_reading_a_ticket_asks_the_documents_capability(pedidos: list[Any]) -> N
     assert "importe" in propuesta.descartados
 
 
-def test_a_scanned_ticket_is_read_twice_and_only_agreement_survives(pedidos: list[Any]) -> None:
+def test_a_scanned_ticket_is_read_once_and_only_what_its_layout_shows_survives(pedidos: list[Any]) -> None:
+    """Since 9ad53ba a scanned ticket is read ONCE with a multimodal layout analysis (transcription, table and
+    bounding boxes) instead of twice with a vote; every value must still appear in what was read."""
     from asistente.ambitos.caducidades.ticket import leer_ticket
 
-    lecturas = iter(
-        [
-            {
-                "transcripcion": "TOTAL 10,00",
-                "campos": [{"campo": "importe", "valor": "10.00", "evidencia": "TOTAL 10,00"}],
-            },
-            {
-                "transcripcion": "TOTAL 18,00",
-                "campos": [{"campo": "importe", "valor": "18.00", "evidencia": "TOTAL 18,00"}],
-            },
-        ]
+    lector = Lector(
+        {
+            "transcripcion": "TOTAL 10,00",
+            "markdown_tabular": "",
+            "bloques_bbox": [{"texto": "TOTAL 10,00"}],
+            "campos": [
+                {"campo": "importe", "valor": "10.00", "evidencia": "TOTAL 10,00"},
+                {"campo": "fecha_compra", "valor": "2026-11-03", "evidencia": "03/11/2026"},  # not on the ticket
+            ],
+        }
     )
-
-    class Doble(Lector):
-        def complete_json(self, **kw: Any) -> dict[str, Any]:
-            self.llamadas.append(kw)
-            return next(lecturas)
-
-    lector = Doble({})
     propuesta = leer_ticket(lector, filename="foto.png", data=b"\x89PNG\r\n\x1a\n" + b"0" * 20, hoy=HOY)
-    assert len(lector.llamadas) == 2 and all(k["attachments"] for k in lector.llamadas)
-    assert propuesta.campos == [] and "importe" in propuesta.descartados
+    assert len(lector.llamadas) == 1 and all(k["attachments"] for k in lector.llamadas)
+    assert lector.llamadas[0]["schema_name"] == "datos_tique_escaneado"
+    assert propuesta.valor("importe") == "10.00"
+    assert propuesta.valor("fecha_compra") is None and "fecha_compra" in propuesta.descartados
 
 
 def test_tax_documents_are_read_by_the_capability_for_the_fiscal_domain(pedidos: list[Any]) -> None:
@@ -236,13 +232,11 @@ def test_the_mail_proposes_to_whichever_domain_declares_the_data() -> None:
 
 
 def test_a_task_step_uses_the_registered_capability_through_pedir(pedidos: list[Any]) -> None:
-    from asistente.nucleo.decision.schemas import CaseState
     from asistente.nucleo.tareas.capacidades import CapacidadCorreo, CapacidadDocumentos, ContextoCapacidad
+    from tests.gemelos import gemelo
 
     ahora = datetime(2026, 11, 12, tzinfo=UTC)
-    caso = CaseState(
-        case_id="c1", user_id="u", jurisdiction="ES", tax_period="2026", created_at=ahora, updated_at=ahora
-    )
+    caso = gemelo("c1", "u", ejercicio=2026, ambito_territorial="ES", creado_el=ahora, actualizado_el=ahora)
     ctx = ContextoCapacidad(case=caso, hoy=HOY, modulos_activos=[], clave="t:p:0", perfil={})
     sin = CapacidadCorreo().ejecutar("resumen", {}, ctx)
     assert not sin.es_error and "no está activado" in sin.resumen

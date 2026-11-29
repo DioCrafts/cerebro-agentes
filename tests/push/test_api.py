@@ -14,7 +14,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 import pytest
 
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.nucleo.proactive import entrega
 from asistente.nucleo.proactive.entrega import ConfiguracionCanalError, EntregaStore, entregar_pendientes
 from asistente.nucleo.proactive.store import Notification, NotificationStore
@@ -107,7 +107,7 @@ class Env:
     client: TestClient
     db_path: str
     auth: AuthStore
-    cases: SQLiteCaseStateStore
+    cases: AlmacenGemelo
     notifications: NotificationStore
 
     def register(self, email: str) -> dict:
@@ -120,9 +120,9 @@ class Env:
         return {k: v for k, v in headers.items() if not k.startswith("_")}
 
     def new_case(self, headers: dict) -> str:
-        response = self.client.post("/cases", json={"user_id": "x", "tax_period": "2025"}, headers=self.h(headers))
+        response = self.client.post("/cases", json={"user_id": "x", "periodo_fiscal": "2025"}, headers=self.h(headers))
         assert response.status_code == 200, response.text
-        return response.json()["case_id"]
+        return response.json()["gemelo_id"]
 
     def filas(self, tabla: str) -> list[tuple]:
         conn = sqlite3.connect(self.db_path)
@@ -143,7 +143,7 @@ def env(tmp_path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Env]:
         client=TestClient(app),
         db_path=db_path,
         auth=AuthStore(db_path),
-        cases=SQLiteCaseStateStore(db_path),
+        cases=AlmacenGemelo(db_path),
         notifications=NotificationStore(db_path),
     )
     overrides = {
@@ -260,7 +260,7 @@ def test_test_message_is_generic_encrypted_and_signed(env: Env, vapid: str, serv
     response = env.client.post("/push/prueba", headers=env.h(user))
     assert response.json() == {"enviadas": 2, "errores": 0, "caducadas": 0}
     assert servicio.recibido(movil) == [
-        {"titulo": TITULO, "cuerpo": TEXTO_PRUEBA, "url": "/?panel=avisos", "etiqueta": "haciendagpt-avisos"}
+        {"titulo": TITULO, "cuerpo": TEXTO_PRUEBA, "url": "/?panel=avisos", "etiqueta": "asistente-avisos"}
     ]
     url, _cuerpo, cabeceras = servicio.peticiones[-1]
     assert cabeceras["Content-Encoding"] == "aes128gcm"

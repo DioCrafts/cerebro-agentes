@@ -94,24 +94,23 @@ def test_text_file_is_read_once_and_checked_against_its_text() -> None:
     assert propuesta.valor("fecha_compra") == "2026-11-08"
 
 
-def test_image_is_read_twice_and_only_agreeing_fields_survive() -> None:
+def test_image_is_read_once_and_only_fields_its_layout_shows_survive() -> None:
+    """Since 9ad53ba an image is read ONCE with a multimodal layout analysis (transcription, table and bounding
+    boxes) instead of twice with a vote; a value that the layout does not show is still discarded."""
     lectura = {
         "transcripcion": TIQUE,
+        "markdown_tabular": "",
+        "bloques_bbox": [{"texto": "TOTAL EUROS 449,00"}],
         "campos": [
             {"campo": "fecha_compra", "valor": "2026-11-08", "evidencia": "Fecha: 08/11/2026"},
-            {"campo": "importe", "valor": "449.00", "evidencia": "TOTAL EUROS 449,00"},
-        ],
-    }
-    otra = {
-        "transcripcion": TIQUE.replace("449,00", "443,00"),
-        "campos": [
-            {"campo": "fecha_compra", "valor": "2026-11-08", "evidencia": "Fecha: 08/11/2026"},
-            {"campo": "importe", "valor": "443.00", "evidencia": "TOTAL EUROS 443,00"},
+            {"campo": "importe", "valor": "443.00", "evidencia": "TOTAL EUROS 443,00"},  # not what it shows
         ],
     }
     png = b"\x89PNG\r\n\x1a\n" + b"0" * 20
-    propuesta = leer_ticket(_Proveedor([lectura, otra]), filename="foto.png", data=png)
+    proveedor = _Proveedor([lectura])
+    propuesta = leer_ticket(proveedor, filename="foto.png", data=png)
+    assert len(proveedor.llamadas) == 1
     assert propuesta.valor("fecha_compra") == "2026-11-08"
-    assert propuesta.valor("importe") is None
+    assert propuesta.valor("importe") is None and propuesta.descartados == ["importe"]
     assert all(c.origen == "imagen" for c in propuesta.campos)
-    assert any("no coinciden" in a for a in propuesta.avisos)
+    assert any("revisa" in a for a in propuesta.avisos)

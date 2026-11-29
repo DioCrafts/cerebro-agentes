@@ -1,11 +1,12 @@
-"""Contract v2 of a domain: the v1 adapter, the registry's checks of declared hooks, and no key special-cases."""
+"""Contract v2 of a domain: the defaults of a module that declares no hooks, the registry's checks of declared
+hooks, and no key special-cases. (The v1 adapter, ``desde_v1``/``es_v2``, was removed on purpose in 0a6d6de.)"""
 
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
 from typing import Any
 
-from asistente.nucleo.decision.schemas import CaseState
+from asistente.nucleo.gemelo import GemeloDigital
 from asistente.nucleo.modulos.contrato import AvisoModulo, ContextoModulo
 from asistente.nucleo.modulos.ganchos import (
     Ganchos,
@@ -14,8 +15,6 @@ from asistente.nucleo.modulos.ganchos import (
     GanchosDocumentos,
     GanchosEventos,
     PuenteAmbito,
-    desde_v1,
-    es_v2,
     escribe_su_bandeja,
     ganchos_de,
     obligatorio,
@@ -23,16 +22,19 @@ from asistente.nucleo.modulos.ganchos import (
     tiene_especialista,
 )
 from asistente.nucleo.modulos.registro import construir_registro, problemas_de
+from tests.gemelos import gemelo
 from tests.modulos_nucleo.fakes import Llamadas, ModuloFalso, agua
 
 HOY = date(2026, 11, 16)
 
 
-def _caso(case_id: str = "c1") -> CaseState:
+def _caso(case_id: str = "c1") -> GemeloDigital:
     ahora = datetime(2026, 11, 12, tzinfo=UTC)
-    return CaseState(
-        case_id=case_id, user_id="u", jurisdiction="ES", tax_period="2026", created_at=ahora, updated_at=ahora
-    )
+    return gemelo(case_id, "u", ejercicio=2026, ambito_territorial="ES", creado_el=ahora, actualizado_el=ahora)
+
+
+def _es_v2(modulo: Any) -> bool:
+    return isinstance(getattr(modulo, "ganchos", None), Ganchos)
 
 
 def _evento() -> Any:
@@ -43,45 +45,14 @@ def _evento() -> Any:
     )
 
 
-class AguaV1(ModuloFalso):
-    hechos_leidos = ("comunidad_autonoma",)
-    herramienta_de_documento = "agua_consumo"
-
-    def leer_documento(self, provider: Any, *, filename: str, data: bytes) -> dict[str, Any]:
-        return {"campos": []}
-
-    def proxima_revision(self, contexto: ContextoModulo) -> date | None:
-        return date(2026, 12, 1)
-
-    def tarea_diaria(self, hoy: date) -> None:
-        return None
-
-
-def test_the_v1_adapter_reads_every_optional_hook() -> None:
+def test_a_module_that_declares_no_hooks_gets_the_defaults() -> None:
+    """Since 0a6d6de nothing reads the v1 attributes (``herramientas_directas``, ``leer_documento``,
+    ``ejecutar_en_bandeja``…): a module without ``ganchos`` gets ``Ganchos()``, whatever else it carries."""
     llamadas = Llamadas()
     v1 = agua(llamadas, herramientas_directas=True)
-    ganchos = ganchos_de(v1)
-    assert ganchos.version == 1 and not es_v2(v1)
-    # Only the read-only tools of a flagged v1 module were ever offered directly.
-    assert ganchos.agente.directas == ("agua_consumo", "agua_roto") and not ganchos.agente.especialista
-    clase = AguaV1(
-        clave="agua", nombre="Agua", descripcion="Agua.", instrucciones="Agua.", eventos=("perfil.cambiado",)
-    )
-    g = desde_v1(clase)
-    assert g.eventos.tipos == ("perfil.cambiado",) and g.eventos.hechos_leidos == ("comunidad_autonoma",)
-    assert g.documentos is not None and g.documentos.herramienta_destino == "agua_consumo"
-    assert g.tarea_diaria is not None and g.borrar_datos_de_caso is not None and g.bandeja is None
-    assert g.agente.especialista and not g.obligatorio
-
-    # A v1 module with its own inbox runner gets the same law-event handling the v1 core gave it.
-    class ConBandeja(ModuloFalso):
-        tipos_en_bandeja = ("contador",)
-
-        def ejecutar_en_bandeja(self, case: CaseState, *, hoy: date, store: Any) -> dict[str, int]:
-            return {"contador": 0}
-
-    propia = desde_v1(ConBandeja(clave="contador", nombre="C", descripcion="C.", instrucciones="C."))
-    assert propia.bandeja is not None and propia.bandeja.tipos == ("contador",) and propia.bandeja.al_evento
+    assert not _es_v2(v1)
+    assert ganchos_de(v1) == Ganchos()
+    assert ganchos_de(v1).agente.directas == () and tiene_especialista(v1) and not obligatorio(v1)
 
 
 def _v2(**ganchos: Any) -> ModuloFalso:
@@ -143,8 +114,8 @@ def test_nothing_is_told_apart_by_key_any_domain_can_be_the_base() -> None:
     """An always-on domain with its own inbox and no specialist, keyed anything: the core treats it like fiscal."""
     creados: list[str] = []
 
-    def ejecutar(case: CaseState, *, hoy: date, store: Any) -> dict[str, int]:
-        creados.append(case.case_id)
+    def ejecutar(case: GemeloDigital, *, hoy: date, store: Any) -> dict[str, int]:
+        creados.append(case.gemelo_id)
         return {"recordatorio": 1}
 
     base = _v2(
@@ -193,14 +164,15 @@ def test_every_current_domain_is_v2_and_declares_its_integrations() -> None:
 
     reg = registro()
     for clave in ("fiscal", "luz", "caducidades", "ayudas", "suscripciones", "hipoteca"):
-        assert es_v2(reg.get(clave)), clave
+        assert _es_v2(reg.get(clave)), clave
         assert ganchos_de(reg.get(clave)).ficheros_legales, clave
     fiscal = ganchos_de(reg.get("fiscal"))
-    assert fiscal.obligatorio and fiscal.bandeja is not None and not fiscal.agente.especialista
+    # Since 0a6d6de the tax module is a peer domain: switchable, consulted through its specialist.
+    assert not fiscal.obligatorio and fiscal.bandeja is not None and fiscal.agente.especialista
     assert fiscal.bandeja.tipos == ("plazo", "fin_de_ejercicio") and fiscal.bandeja.proxima_revision is not None
     assert ganchos_de(reg.get("caducidades")).entradas == {"compra": "herramienta:caducidades_registrar_compra"}
     assert ganchos_de(reg.get("luz")).entradas == {"potencia_contratada": "hecho:luz_potencia_p1_kw"}
     assert [p.destino for p in ganchos_de(reg.get("hipoteca")).puentes] == ["fiscal"]
     assert ganchos_de(reg.get("ayudas")).tarea_diaria is not None
-    # The capabilities' chat fronts stay v1 modules (adapter).
-    assert not es_v2(reg.get("correo")) and not es_v2(reg.get("navegador"))
+    # The capabilities' chat fronts declare no hooks (they get the defaults).
+    assert not _es_v2(reg.get("correo")) and not _es_v2(reg.get("navegador"))

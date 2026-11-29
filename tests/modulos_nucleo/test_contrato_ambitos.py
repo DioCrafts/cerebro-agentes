@@ -16,7 +16,7 @@ import pytest
 from asistente.nucleo.evaluacion.modulos import RAIZ, cargar_casos, evaluar_modulo
 from asistente.nucleo.modulos.contrato import ModuloBase
 from asistente.nucleo.modulos.datos import DatoNoDeclaradoError, pedir_dato, problemas_de_datos
-from asistente.nucleo.modulos.ganchos import Declaracion, declaracion_de, es_v2
+from asistente.nucleo.modulos.ganchos import Declaracion, Ganchos, declaracion_de
 from asistente.nucleo.modulos.registro import PAQUETE, construir_registro, descubrir, problemas_de
 
 AMBITOS = ("ayudas", "caducidades", "fiscal", "hipoteca", "luz", "suscripciones")
@@ -50,7 +50,7 @@ def test_cada_ambito_cumple_el_contrato_completo(ambitos: list[Any]) -> None:
     fallos: dict[str, list[str]] = {}
     for modulo in ambitos:
         problemas = list(problemas_de(modulo, paquete=modulo.clave))
-        if not es_v2(modulo):
+        if not isinstance(getattr(modulo, "ganchos", None), Ganchos):
             problemas.append("no declara ganchos v2")
         declaracion = declaracion_de(modulo)
         if not declaracion.capacidades:
@@ -121,7 +121,7 @@ def test_pedir_dato_solo_entre_ambitos_que_lo_declaran(ambitos: list[Any]) -> No
         pedir_dato(ambitos, "fiscal", "hipoteca", "no_existe", contexto)
 
 
-def test_un_modulo_v1_sigue_cargando_con_declaracion_vacia() -> None:
-    v1 = ModuloBase(clave="antiguo", nombre="Antiguo", descripcion="Un módulo v1.", instrucciones="Responde.")
+def test_un_modulo_sin_ganchos_sigue_cargando_con_declaracion_vacia() -> None:
+    v1 = ModuloBase(clave="antiguo", nombre="Antiguo", descripcion="Un módulo sin ganchos.", instrucciones="Responde.")
     assert declaracion_de(v1) == Declaracion()
     assert problemas_de(v1) == []

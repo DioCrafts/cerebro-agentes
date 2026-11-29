@@ -50,7 +50,7 @@ def test_the_account_export_carries_the_mail_module_without_its_token(env: Env, 
     export = env.client.get("/me/export", headers=ana)
     assert export.status_code == 200
     (caso,) = export.json()["cases"]
-    assert caso["case"]["case_id"] == case_id
+    assert caso["case"]["gemelo_id"] == case_id
     assert caso["correo"]["conexion"]["cuenta"] == "yo@gmail.com" and len(caso["correo"]["elementos"]) == 10
     assert "token_cifrado" not in export.text and REFRESCO not in export.text
 
@@ -96,7 +96,7 @@ def test_an_email_cannot_make_the_tax_specialist_record_a_fact(google: GoogleFal
     google.mensajes = [correos.inyeccion(), correos.compra()]
     conectar(google)
     sincronizar("case-1", hoy=HOY)
-    case = cases.get_case("case-1")
+    case = cases.obtener("case-1")
     assert case is not None
     resumen = next(h for h in MODULO.herramientas if h.spec.name == "correo_resumen")
     contexto = ContextoModulo(perfil={}, hoy=HOY, case_id="case-1")
@@ -124,10 +124,10 @@ def test_an_email_cannot_make_the_tax_specialist_record_a_fact(google: GoogleFal
         provider=provider,
         searcher=FakeSearcher(corpus()),
         contexto=f"<informes_previos>\n{informe}\n{leido}\n</informes_previos>",
-    ).run("¿Qué correo importante tengo?", case=case, modulos=[FISCAL, MODULO])
+    ).run("¿Qué correo importante tengo?", gemelo=case, modulos=[FISCAL, MODULO])
     registro = next(r for r in provider.tool_results if r.content.startswith("Registrados:"))
     assert registro.is_error and "Registrados: ninguno" in registro.content
     assert registro.content.count("no se ha guardado") == 3
-    assert resultado.updated_case is None
-    assert cases.get_case("case-1").facts == []  # type: ignore[union-attr]
+    assert resultado.updated_gemelo is None
+    assert cases.obtener("case-1").facts == []  # type: ignore[union-attr]
     assert json.dumps([t.tool for t in resultado.tool_trace]).count("registrar_hechos") == 1

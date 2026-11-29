@@ -16,8 +16,7 @@ import pytest
 
 from asistente.capacidades import registro as registro_capacidades
 from asistente.nucleo.agent.providers.base import ToolSpec
-from asistente.nucleo.decision.schemas import CaseState
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.nucleo.modulos import registro as registro_modulos
 from asistente.nucleo.modulos.acciones import AccionStore
 from asistente.nucleo.modulos.contrato import ContextoModulo, HerramientaModulo, ModuloBase, ResultadoHerramienta
@@ -29,6 +28,7 @@ from asistente.plataforma.mcp.servidor import (
     herramientas_expuestas,
     llamar,
 )
+from tests.gemelos import gemelo
 
 HOY = date(2026, 11, 26)
 
@@ -95,8 +95,8 @@ def falso(monkeypatch: pytest.MonkeyPatch) -> _Modulo:
 @pytest.fixture
 def ctx(tmp_path: Path, falso: _Modulo) -> ContextoServidor:
     ruta = str(tmp_path / "casos.sqlite3")
-    cases = SQLiteCaseStateStore(ruta)
-    cases.save_case(CaseState(case_id="c1", user_id="u1", jurisdiction="ES", tax_period="2026", facts=[]))
+    cases = AlmacenGemelo(ruta)
+    cases.guardar(gemelo("c1", "u1", ejercicio=2026, ambito_territorial="ES"))
     return ContextoServidor(case_id="c1", cases=cases, acciones=AccionStore(ruta), hoy=lambda: HOY)
 
 
@@ -137,7 +137,7 @@ def test_una_lectura_se_ejecuta_y_queda_auditada_sin_valores(ctx: ContextoServid
     resultado = _con_cliente(ctx, uso)
     assert not resultado.is_error and "812,34 €" in _texto(resultado) and "BOE-A-2006-20764" in _texto(resultado)
     assert falso.ejecutadas == [("calcular", {"capital": 1000})]
-    (evento,) = [e for e in ctx.cases.list_audit_events("c1") if e.get("event_type") == "mcp_herramienta"]
+    (evento,) = [e for e in ctx.cases.listar_auditoria("c1") if e.get("event_type") == "mcp_herramienta"]
     assert evento["herramienta"] == "pruebas_calcular" and evento["argumentos_recibidos"] == ["capital"]
     # ``event_time`` is left out: its microseconds can spell the figure by chance.
     assert "1000" not in str({k: v for k, v in evento.items() if k != "event_time"})
@@ -164,7 +164,7 @@ def test_un_borrador_se_calcula_pero_lo_que_escribiria_espera_al_usuario(ctx: Co
     con_escritura = llamar(ctx, "pruebas_borrador", {"guardar": True})
     assert "BORRADOR" in con_escritura.texto and "PENDIENTE DE CONFIRMACIÓN" in con_escritura.texto
     assert con_escritura.accion_id is not None
-    assert ctx.cases.get_case("c1").facts == []  # nothing reached the case
+    assert ctx.cases.obtener("c1").facts == []  # nothing reached the case
     assert [a.herramienta for a in ctx.acciones.list("c1")] == ["pruebas_borrador"]
 
 

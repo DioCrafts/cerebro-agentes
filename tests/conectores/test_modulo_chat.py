@@ -51,9 +51,9 @@ def _ctx() -> ContextoModulo:
 def _caja(modulo: ModuloBase, monkeypatch: pytest.MonkeyPatch) -> tuple[_Caja, Any]:
     from asistente.nucleo.cerebro.colaboracion import modulos as colaboracion
 
-    monkeypatch.setattr(colaboracion, "perfil_de", lambda case: {})
+    monkeypatch.setattr(colaboracion, "perfil_de", lambda gemelo: {})
     turno = SimpleNamespace(
-        expediente=SimpleNamespace(case=SimpleNamespace(case_id="c1"), actualizar=lambda f: None),
+        expediente=SimpleNamespace(gemelo=SimpleNamespace(gemelo_id="c1"), actualizar=lambda f: None),
         hoy=HOY,
         acciones=AccionesDelTurno(),
         ledger=EvidenceLedger(),
@@ -171,7 +171,7 @@ def test_lo_leido_por_un_especialista_retiene_la_lectura_de_otro(
     from asistente.nucleo.cerebro.contrato import ContextoTurno, ExpedienteCompartido
     from tests.proactive import make_case
 
-    monkeypatch.setattr(colaboracion, "perfil_de", lambda case: {})
+    monkeypatch.setattr(colaboracion, "perfil_de", lambda gemelo: {})
     turno = ContextoTurno(
         expediente=ExpedienteCompartido(make_case("c1")),
         ledger=EvidenceLedger(),

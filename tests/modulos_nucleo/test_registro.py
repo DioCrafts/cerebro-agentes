@@ -22,12 +22,22 @@ def _modulo(clave: str = "agua", **kw) -> ModuloBase:
     return ModuloBase(clave=clave, **datos)
 
 
-def test_valid_modules_are_accepted_tax_first() -> None:
+def test_valid_modules_are_accepted_in_key_order() -> None:
+    # Since 0a6d6de the tax module is a peer (not ``obligatorio``): nothing goes first, the order is by key.
     llamadas = Llamadas()
     reg = construir_registro([("seguros", seguros(llamadas)), ("agua", agua(llamadas)), ("fiscal", FISCAL)])
-    assert list(reg.modulos) == ["fiscal", "agua", "seguros"] and reg.errores == {}
+    assert list(reg.modulos) == ["agua", "fiscal", "seguros"] and reg.errores == {}
     # Shared facts a module declares are not its own: the core keeps their definition.
-    assert set(reg.hechos()) == {"agua_compania", "agua_lecturas", "agua_personas", "agua_bonificada", "seguros_poliza"}
+    hechos = reg.hechos()
+    assert {n for n, (m, _h) in hechos.items() if m.clave != "fiscal"} == {
+        "agua_compania",
+        "agua_lecturas",
+        "agua_personas",
+        "agua_bonificada",
+        "seguros_poliza",
+    }
+    # Since 0a6d6de the tax module owns its vocabulary (``HECHOS_FISCALES``) like any other domain.
+    assert hechos["retenciones"][0].clave == "fiscal" and "comunidad_autonoma" not in hechos
     assert reg.herramienta("agua_consumo")[0].clave == "agua"
     assert reg.herramienta("calcular_irpf")[0].clave == "fiscal"
 
@@ -109,7 +119,7 @@ def test_discovery_imports_packages_and_survives_broken_ones(tmp_path: Path, mon
 
 def test_the_real_registry_always_has_the_tax_module() -> None:
     reg = registro_mod.registro()
-    assert next(iter(reg)).clave == "fiscal"
+    assert reg.get("fiscal") is FISCAL and "fiscal" not in reg.errores
     assert registro_mod.registro() is reg  # discovered once
 
 
@@ -117,8 +127,8 @@ def test_operator_switch(monkeypatch) -> None:
     llamadas = Llamadas()
     reg = construir_registro([("fiscal", FISCAL), ("agua", agua(llamadas)), ("seguros", seguros(llamadas))])
     monkeypatch.setattr(settings, "MODULOS_DESACTIVADOS", "seguros, fiscal")
-    # The tax module cannot be switched off: the advisor's own tools are the tax tools.
-    assert [m.clave for m in reg.activos()] == ["fiscal", "agua"]
+    # Since 0a6d6de the tax module is a peer domain (not ``obligatorio``): the operator can switch it off too.
+    assert [m.clave for m in reg.activos()] == ["agua"]
 
 
 def test_tool_spec_must_be_an_object_schema() -> None:

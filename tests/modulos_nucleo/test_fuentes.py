@@ -76,8 +76,8 @@ def test_params_check_reports_the_module_laws(tmp_path, monkeypatch) -> None:
 def test_modulos_command_lists_the_registry() -> None:
     instalar(agua(Llamadas()))
     salida = json.loads(CliRunner().invoke(cli_module.cli, ["modulos"]).output)
-    assert [m["clave"] for m in salida["modulos"]] == ["fiscal", "agua"]
-    assert salida["modulos"][1]["herramientas"]["agua_cambiar_tarifa"] == "actua"
+    assert [m["clave"] for m in salida["modulos"]] == ["agua", "fiscal"]  # by key since 0a6d6de
+    assert salida["modulos"][0]["herramientas"]["agua_cambiar_tarifa"] == "actua"
 
 
 def test_a_domain_that_watches_its_own_laws_is_left_out_by_declaration_not_by_key() -> None:

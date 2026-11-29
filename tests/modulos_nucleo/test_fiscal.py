@@ -2,41 +2,25 @@
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
+from datetime import date
 
 from asistente.ambitos.fiscal import MODULO
+from asistente.ambitos.fiscal.avisos import ejecutar_para_caso
 from asistente.nucleo.agent.evidence import EvidenceLedger
 from asistente.nucleo.agent.providers.base import ToolCall
 from asistente.nucleo.agent.tools import Toolbox
-from asistente.nucleo.decision.schemas import CaseState, Fact, FactValueType
+from asistente.nucleo.gemelo import GemeloDigital
 from asistente.nucleo.modulos.contrato import ContextoModulo, Modulo
-from asistente.nucleo.proactive.jobs import ejecutar_para_caso
 from asistente.nucleo.proactive.store import NotificationStore
+from tests.gemelos import gemelo, hecho
 
 PERFIL = {"rendimiento_trabajo_bruto": 30000.0, "retenciones": 4000.0, "comunidad_autonoma": "Madrid"}
 NOV = date(2026, 11, 12)
 
 
-def _case() -> CaseState:
-    now = datetime.now(UTC)
-    return CaseState(
-        case_id="c-fiscal",
-        user_id="u",
-        jurisdiction="ES",
-        tax_period="2026",
-        created_at=now,
-        updated_at=now,
-        facts=[
-            Fact(
-                fact_id=f"fact_{k}",
-                name=k,
-                value=v,
-                value_type=FactValueType.STRING if isinstance(v, str) else FactValueType.NUMBER,
-                source="t",
-                confidence=1.0,
-            )
-            for k, v in PERFIL.items()
-        ],
+def _case() -> GemeloDigital:
+    return gemelo(
+        "c-fiscal", "u", ejercicio=2026, ambito_territorial="ES", facts=[hecho(k, v) for k, v in PERFIL.items()]
     )
 
 
@@ -50,14 +34,20 @@ def test_it_satisfies_the_contract_and_keeps_its_tool_names() -> None:
     assert any(f.identificador == "BOE-A-2006-20764" for f in MODULO.fuentes)
 
 
-def test_a_tool_through_the_contract_says_what_the_toolbox_says() -> None:
+def test_a_tool_through_the_contract_says_what_the_engine_says() -> None:
+    """Since 0a6d6de the tax module declares no direct tools (``directas = ()``): the central toolbox no longer
+    offers ``calcular_irpf`` and the tool runs through the contract, as the tax engine on the twin computes it."""
+    from asistente.ambitos.fiscal.herramientas import EjecucionFiscal
+
     herramienta = next(h for h in MODULO.herramientas if h.spec.name == "calcular_irpf")
     resultado = herramienta.ejecutar({"ejercicio": 2026}, ContextoModulo(perfil=PERFIL, hoy=NOV, case_id="c-fiscal"))
-    directo = Toolbox(searcher=None, ledger=EvidenceLedger(), case=_case()).execute(  # type: ignore[arg-type]
+    motor = EjecucionFiscal(ledger=EvidenceLedger(), gemelo=_case()).manejadores()["calcular_irpf"]({"ejercicio": 2026})
+    assert not resultado.es_error and not motor.es_error
+    assert resultado.contenido == motor.contenido.replace("[F1] ", "")
+    fuera = Toolbox(searcher=None, ledger=EvidenceLedger(), gemelo=_case()).execute(  # type: ignore[arg-type]
         ToolCall(id="1", name="calcular_irpf", arguments={"ejercicio": 2026})
     )
-    assert not resultado.es_error
-    assert resultado.contenido == directo.content.replace("[F1] ", "")
+    assert fuera.content == "Herramienta no disponible: calcular_irpf."
 
 
 def test_its_notices_are_the_jobs_notices(tmp_path) -> None:
@@ -80,7 +70,7 @@ def test_la_retencion_de_profesionales_tiene_herramienta_y_sus_cifras_se_leen_bi
     from asistente.ambitos.fiscal.herramientas import EjecucionFiscal
     from asistente.nucleo.cerebro.colaboracion.cifras import numeros_de
 
-    ejecucion = EjecucionFiscal(ledger=EvidenceLedger(), case=None)
+    ejecucion = EjecucionFiscal(ledger=EvidenceLedger(), gemelo=None)
     general = ejecucion.manejadores()["calcular_retencion_profesional"]({"ejercicio": 2025})
     inicio = ejecucion.manejadores()["calcular_retencion_profesional"]({"ejercicio": 2025, "inicio_actividad": True})
     assert not general.es_error and not inicio.es_error, general.contenido
@@ -94,7 +84,7 @@ def test_la_retencion_de_profesionales_tiene_herramienta_y_sus_cifras_se_leen_bi
 def test_las_calculadoras_fiscales_declaran_sus_cifras() -> None:
     from asistente.ambitos.fiscal.herramientas import EjecucionFiscal
 
-    ejecucion = EjecucionFiscal(ledger=EvidenceLedger(), case=None)
+    ejecucion = EjecucionFiscal(ledger=EvidenceLedger(), gemelo=None)
     resultado = ejecucion.manejadores()["calcular_rendimiento_actividad"](
         {"ejercicio": 2025, "ingresos_integros": 40000, "suministros": 1200}
     )
@@ -105,36 +95,46 @@ def test_las_calculadoras_fiscales_declaran_sus_cifras() -> None:
 
 def test_el_ahorro_entre_escenarios_del_irpf_es_una_cifra_del_calculo_y_pasa_la_puerta() -> None:
     """«¿Cuánto ahorro si aporto 1.500 € al plan?»: calcular_irpf compara dos escenarios. La diferencia entra en el
-    fragmento del escenario y se declara, así que el informe del especialista fiscal la lleva como cifra suya y la
-    puerta no la toma por una resta hecha por el modelo."""
+    resultado y se declara, así que el informe del especialista fiscal la lleva como cifra suya y la puerta no la toma
+    por una resta hecha por el modelo.
+
+    Desde 0a6d6de el especialista fiscal es un ámbito más (``EspecialistaDeModulo``, ``colaboracion/modulos.py``) y
+    ``cerebro/fiscal.py`` (con su ``LedgerAnotado``, un fragmento por escenario) se retiró: la herramienta corre por
+    el contrato, su resultado es UN fragmento y sus cifras se leen de ese texto (``_Caja._registrar``)."""
     from asistente.ambitos.fiscal.herramientas import EjecucionFiscal
     from asistente.nucleo.cerebro.colaboracion import revisar_cifras
+    from asistente.nucleo.cerebro.colaboracion.cifras import extraer_cifras
+    from asistente.nucleo.cerebro.colaboracion.modulos import renderizar_resultado
     from asistente.nucleo.cerebro.contrato import InformeEspecialista
-    from asistente.nucleo.cerebro.fiscal import LedgerAnotado, cifras_de
 
-    ledger = LedgerAnotado(EvidenceLedger())
-    resultado = EjecucionFiscal(ledger=ledger, case=None).manejadores()["calcular_irpf"](
-        {
-            "ejercicio": 2025,
-            "datos": {"rendimiento_trabajo_bruto": 40000, "cotizaciones_seguridad_social": 2540},
-            "escenarios": [
-                {"nombre": "sin plan", "cambios": {}},
-                {"nombre": "con plan", "cambios": {"aportacion_plan_pensiones": 1500}},
-            ],
-        }
-    )
+    argumentos = {
+        "ejercicio": 2025,
+        "datos": {"rendimiento_trabajo_bruto": 40000, "cotizaciones_seguridad_social": 2540},
+        "escenarios": [
+            {"nombre": "sin plan", "cambios": {}},
+            {"nombre": "con plan", "cambios": {"aportacion_plan_pensiones": 1500}},
+        ],
+    }
+    # The engine declares the saving as a figure of the calculation.
+    motor = EjecucionFiscal(ledger=EvidenceLedger(), gemelo=None).manejadores()["calcular_irpf"](dict(argumentos))
+    assert not motor.es_error, motor.contenido
+    (ahorro,) = [c for c in motor.cifras if "frente a" in c.concepto]
+    assert ahorro.valor > 0 and ahorro.unidad == "EUR" and ahorro.literal in motor.contenido
+
+    # What the tax specialist registers: the tool through the contract, one fragment, its figures read from it.
+    herramienta = next(h for h in MODULO.herramientas if h.spec.name == "calcular_irpf")
+    resultado = herramienta.ejecutar(argumentos, ContextoModulo(perfil={}, hoy=NOV, case_id="c-fiscal"))
     assert not resultado.es_error, resultado.contenido
-    base, con_plan = ledger.propios()
-    fragmento = ledger.get(con_plan)
-    assert fragmento is not None and "Frente a «sin plan»: ahorra" in fragmento.text
-    (ahorro,) = [c for c in ledger.declaradas(con_plan) if "frente a" in c.concepto]
-    assert ahorro.valor > 0 and ahorro.unidad == "EUR" and ahorro.literal in fragmento.text
-    assert ahorro in resultado.cifras
+    texto = renderizar_resultado(resultado)
+    assert f"Frente a «sin plan»: ahorra {ahorro.literal}" in texto
+    ledger = EvidenceLedger()
+    fid = ledger.register(
+        text=texto, metadata={"title": "Impuestos · calcular_irpf", "source": "modulo://f"}
+    ).fragment_id
+    cifras = extraer_cifras(texto, especialista="fiscal", fragment_id=fid, herramienta="calcular_irpf")
+    assert ahorro.valor in [c.valor for c in cifras]
 
-    respuesta = f"Si aportas 1.500 € al plan, tu IRPF baja {ahorro.literal} [{con_plan}]."
-    cifras = cifras_de(respuesta, ledger, especialista="fiscal", propios=[base, con_plan])
-    del_ahorro = [c for c in cifras if c.valor == ahorro.valor]
-    assert del_ahorro and del_ahorro[0].concepto == ahorro.concepto and del_ahorro[0].fragment_id == con_plan
+    respuesta = f"Si aportas 1.500 € al plan, tu IRPF baja {ahorro.literal} [{fid}]."
     informe = InformeEspecialista(
         encargo_id="e1",
         especialista="fiscal",
@@ -142,8 +142,8 @@ def test_el_ahorro_entre_escenarios_del_irpf_es_una_cifra_del_calculo_y_pasa_la_
         estado="ok",
         texto=respuesta,
         cifras=cifras,
-        fragment_ids=[base, con_plan],
+        fragment_ids=[fid],
     )
     usuario = ["Gano 40.000 € brutos; ¿cuánto ahorro si aporto 1.500 € al plan de pensiones?"]
-    sintesis = f"Según Impuestos, aportando 1.500 € al plan pagas {ahorro.literal} menos de IRPF [{con_plan}]."
+    sintesis = f"Según Impuestos, aportando 1.500 € al plan pagas {ahorro.literal} menos de IRPF [{fid}]."
     assert revisar_cifras(sintesis, [informe], ledger=ledger, textos_usuario=usuario).violaciones == []

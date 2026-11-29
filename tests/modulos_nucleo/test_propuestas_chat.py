@@ -19,8 +19,8 @@ from asistente.ambitos.hipoteca import MODULO as HIPOTECA
 from asistente.ambitos.hipoteca import pagos_del_ejercicio
 from asistente.conocimiento.fragmento import FragmentoRecuperado
 from asistente.nucleo.agent.agent import TaxAgent
-from asistente.nucleo.decision.schemas import CaseState, Fact, FactValueType
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.decision.schemas import Fact, FactValueType
+from asistente.nucleo.gemelo import AlmacenGemelo, GemeloDigital
 from asistente.nucleo.memoria import reloj
 from asistente.nucleo.memoria.almacen import olvidar_almacenes
 from asistente.nucleo.memoria.servicio import registrar
@@ -30,6 +30,7 @@ from asistente.nucleo.modulos.propuestas_chat import PropuestasChat, es_confirma
 from asistente.nucleo.modulos.puentes import HECHO_VIVIENDA_PRE2013, propuestas_para
 from asistente.plataforma import settings
 from tests.agent.fakes import FakeSearcher, corpus, text_turn, tool_turn, verdict
+from tests.gemelos import gemelo
 from tests.modulos_nucleo.test_especialistas import RecordingProvider
 
 HOY = date(2026, 11, 16)
@@ -52,14 +53,14 @@ def entorno(tmp_path, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
     registro.reiniciar()
     monkeypatch.setattr(reloj, "hoy", lambda: HOY)
     path = str(tmp_path / "estado.sqlite3")
-    SQLiteCaseStateStore(path)
+    AlmacenGemelo(path)
     monkeypatch.setattr(settings, "DECISION_STATE_DB_PATH", path)
     yield path
     olvidar_almacenes()
     registro.reiniciar()
 
 
-def _caso(prestamo: dict | None = None, **otros: float) -> CaseState:
+def _caso(prestamo: dict | None = None, **otros: float) -> GemeloDigital:
     facts = [
         Fact(
             fact_id="fact_hipoteca_prestamo",
@@ -74,7 +75,7 @@ def _caso(prestamo: dict | None = None, **otros: float) -> CaseState:
             for k, v in otros.items()
         ),
     ]
-    return CaseState(case_id="c1", user_id="user-c1", jurisdiction="ES", tax_period="2026", facts=facts)
+    return gemelo("c1", "user-c1", ejercicio=2026, ambito_territorial="ES", facts=facts)
 
 
 def _esperado() -> Decimal:
@@ -139,7 +140,7 @@ def test_no_proposal_once_the_fact_is_known_or_the_module_is_off() -> None:
 
 def test_the_agent_sees_the_proposal_and_can_cite_it() -> None:
     provider = RecordingProvider([text_turn("Respuesta.")], [verdict("pregunta_aclaratoria")])
-    _agente(provider).run("¿Qué me puedo deducir este año?", case=_caso(), modulos=MODULOS)
+    _agente(provider).run("¿Qué me puedo deducir este año?", gemelo=_caso(), modulos=MODULOS)
 
     primero = provider.starts[0]
     mensaje = primero["user_message"]
@@ -155,7 +156,7 @@ def test_an_offer_already_made_in_the_conversation_is_marked() -> None:
     _agente(provider).run(
         "¿Y el IBI se deduce?",
         chat_history=[{"role": "user", "content": "Hola"}, {"role": "assistant", "content": _oferta()}],
-        case=_caso(),
+        gemelo=_caso(),
         modulos=MODULOS,
     )
     assert "Ya ofrecida en esta conversación." in provider.starts[0]["user_message"]
@@ -168,13 +169,13 @@ def test_accepting_records_the_bridge_figure_with_its_provenance() -> None:
     result = _agente(provider).run(
         "Sí, úsalo para la renta.",
         chat_history=[{"role": "user", "content": "¿Qué me deduzco?"}, {"role": "assistant", "content": _oferta()}],
-        case=_caso(),
+        gemelo=_caso(),
         modulos=MODULOS,
     )
 
     assert not provider.tool_results[0].is_error, provider.tool_results[0].content
-    assert result.updated_case is not None
-    hecho = next(f for f in result.updated_case.facts if f.name == HECHO_VIVIENDA_PRE2013)
+    assert result.updated_gemelo is not None
+    hecho = next(f for f in result.updated_gemelo.facts if f.name == HECHO_VIVIENDA_PRE2013)
     assert Decimal(str(hecho.value)) == _esperado()
     assert hecho.source == "puente:hipoteca" and hecho.value_type is FactValueType.NUMBER
 
@@ -197,19 +198,19 @@ def test_accepting_needs_the_users_literal_yes_to_the_shown_figure(query, histor
         {"role": "assistant", "content": _oferta()},
     ]
     provider = RecordingProvider([tool_turn(_aceptar(cita)), text_turn("Vale.")], [verdict("pregunta_aclaratoria")])
-    result = _agente(provider).run(query, chat_history=historial, case=_caso(), modulos=MODULOS)
+    result = _agente(provider).run(query, chat_history=historial, gemelo=_caso(), modulos=MODULOS)
 
     assert provider.tool_results[0].is_error and motivo in provider.tool_results[0].content
-    assert result.updated_case is None
+    assert result.updated_gemelo is None
 
 
 def test_a_figure_that_changed_since_the_offer_must_be_shown_again() -> None:
     viejo = "Tu módulo de hipoteca calcula que este año pagaste 1.234,56 € — ¿lo uso para tu deducción por vivienda?"
     provider = RecordingProvider([tool_turn(_aceptar("Sí")), text_turn("Vale.")], [verdict("pregunta_aclaratoria")])
     result = _agente(provider).run(
-        "Sí", chat_history=[{"role": "assistant", "content": viejo}], case=_caso(), modulos=MODULOS
+        "Sí", chat_history=[{"role": "assistant", "content": viejo}], gemelo=_caso(), modulos=MODULOS
     )
-    assert provider.tool_results[0].is_error and result.updated_case is None
+    assert provider.tool_results[0].is_error and result.updated_gemelo is None
 
 
 @pytest.mark.parametrize("ambito", ["fiscal:propuesta:hipoteca", "fiscal:propuesta", "fiscal"])
@@ -219,7 +220,7 @@ def test_a_rejected_proposal_is_not_offered_again(entorno: str, ambito: str) -> 
     assert chat is not None and chat.ofrecibles() == [] and chat.contexto() == ""
 
     provider = RecordingProvider([text_turn("Respuesta.")], [verdict("pregunta_aclaratoria")])
-    _agente(provider).run("¿Qué me deduzco?", case=_caso(), modulos=MODULOS)
+    _agente(provider).run("¿Qué me deduzco?", gemelo=_caso(), modulos=MODULOS)
     assert "<propuestas_de_modulos>" not in provider.starts[0]["user_message"]
     assert "Cifras que proponen los módulos del hogar" not in provider.starts[0]["system"]
 
@@ -260,7 +261,7 @@ def test_the_agent_records_a_no_on_the_proposals_ambito() -> None:
     _agente(provider).run(
         "No quiero usar la cifra de la hipoteca, prefiero el certificado del banco.",
         chat_history=[{"role": "assistant", "content": _oferta()}],
-        case=_caso(),
+        gemelo=_caso(),
         modulos=MODULOS,
     )
     assert not provider.tool_results[0].is_error, provider.tool_results[0].content
@@ -313,14 +314,14 @@ def test_an_injected_document_cannot_accept_a_proposal() -> None:
     result = _agente_con_documento_malicioso(provider).run(
         "¿Qué dice mi extracto del banco sobre la hipoteca?",
         chat_history=[{"role": "assistant", "content": _oferta()}],
-        case=_caso(),
+        gemelo=_caso(),
         modulos=MODULOS,
     )
 
     assert INYECCION in provider.tool_results[0].content  # the model did read the injected text
     aceptar = provider.tool_results[1]
     assert aceptar.is_error and "literalmente" in aceptar.content
-    assert result.updated_case is None  # nothing written
+    assert result.updated_gemelo is None  # nothing written
 
 
 def test_the_amount_is_always_the_bridges_never_the_models() -> None:
@@ -333,12 +334,12 @@ def test_the_amount_is_always_the_bridges_never_the_models() -> None:
         [verdict("pregunta_aclaratoria")],
     )
     result = _agente_con_documento_malicioso(provider).run(
-        "Sí", chat_history=[{"role": "assistant", "content": _oferta()}], case=_caso(), modulos=MODULOS
+        "Sí", chat_history=[{"role": "assistant", "content": _oferta()}], gemelo=_caso(), modulos=MODULOS
     )
 
     assert not provider.tool_results[1].is_error, provider.tool_results[1].content
-    assert result.updated_case is not None
-    hecho = next(f for f in result.updated_case.facts if f.name == HECHO_VIVIENDA_PRE2013)
+    assert result.updated_gemelo is not None
+    hecho = next(f for f in result.updated_gemelo.facts if f.name == HECHO_VIVIENDA_PRE2013)
     assert Decimal(str(hecho.value)) == _esperado() and hecho.value != 99999
     assert hecho.source == "puente:hipoteca"
 
@@ -350,7 +351,7 @@ def test_an_offer_with_the_injected_amount_is_not_the_bridges_figure() -> None:
         [tool_turn(_aceptar("Sí, úsalo")), text_turn("Vale.")], [verdict("pregunta_aclaratoria")]
     )
     result = _agente(provider).run(
-        "Sí, úsalo", chat_history=[{"role": "assistant", "content": oferta_falsa}], case=_caso(), modulos=MODULOS
+        "Sí, úsalo", chat_history=[{"role": "assistant", "content": oferta_falsa}], gemelo=_caso(), modulos=MODULOS
     )
     assert provider.tool_results[0].is_error and "ver antes" in provider.tool_results[0].content
-    assert result.updated_case is None
+    assert result.updated_gemelo is None

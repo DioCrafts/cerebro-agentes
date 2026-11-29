@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from asistente.capacidades.correo import almacen
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.nucleo.modulos import registro
 from asistente.nucleo.proactive.store import NotificationStore
 from asistente.plataforma import settings
@@ -31,7 +31,7 @@ CONSENTS = {"tratamiento_datos": True, "envio_documentos_a_proveedor_llm": False
 @dataclass
 class Env:
     client: TestClient
-    cases: SQLiteCaseStateStore
+    cases: AlmacenGemelo
     db_path: str
 
     def register(self, email: str) -> dict[str, str]:
@@ -40,9 +40,9 @@ class Env:
         return {"Authorization": f"Bearer {r.json()['token']}"}
 
     def new_case(self, headers: dict[str, str]) -> str:
-        r = self.client.post("/cases", json={"user_id": "x", "tax_period": "2026"}, headers=headers)
+        r = self.client.post("/cases", json={"user_id": "x", "periodo_fiscal": "2026"}, headers=headers)
         assert r.status_code == 200, r.text
-        return str(r.json()["case_id"])
+        return str(r.json()["gemelo_id"])
 
     def activar(self, headers: dict[str, str], *claves: str) -> None:
         for clave in claves:
@@ -55,7 +55,7 @@ def env(db_path: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[Env]:
     monkeypatch.setattr(settings, "AUTH_SCRYPT_N", 2**8)
     monkeypatch.delenv("HACIENDA_API_KEY", raising=False)
     registro.reiniciar()
-    cases = SQLiteCaseStateStore(db_path)
+    cases = AlmacenGemelo(db_path)
     auth, avisos = AuthStore(db_path), NotificationStore(db_path)
     overrides = {
         get_auth_store: lambda: auth,
@@ -115,7 +115,7 @@ def test_flujo_completo(env: Env, google: GoogleFalso) -> None:
     assert r.status_code == 200 and r.json()["estado"] == "confirmada", r.text
     assert env.client.post(f"/correo/propuestas/{compra['id']}/confirmar", headers=ana).status_code == 409
     assert env.client.post(f"/correo/propuestas/{luz['id']}/confirmar", headers=ana).status_code == 200
-    case = env.cases.get_case(case_id)
+    case = env.cases.obtener(case_id)
     hechos = {f.name: f for f in case.facts}  # type: ignore[union-attr]
     compras = json.loads(str(hechos["caducidades_compras"].value))
     assert compras[0]["importe"] in ("129.99", 129.99) and compras[0]["modalidad"] == "distancia"
