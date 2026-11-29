@@ -80,9 +80,9 @@ _MARCA_NO_CONFIABLE = re.compile(r"<datos_[a-z_]*no_confiables\b")
 def contiene_no_confiable(texto: str | None) -> bool:
     """Whether ``texto`` carries third-party data wrapped by one of the project's untrusted-data marks.
 
-    Once a turn has read such data, a module tool that would write facts no longer writes them, and one whose
-    arguments leave the machine no longer runs: both wait as a pending action the user confirms (the gates of
-    ``nucleo/modulos/puertas.py``). A model steered by an e-mail or a web page cannot change the case."""
+    Once a turn has read such data, a ``prepara`` tool that would write facts no longer writes them: the write
+    waits as a pending action the user confirms (``nucleo/cerebro/colaboracion/modulos.py``,
+    ``nucleo/agent/especialistas.py``). A model steered by an e-mail or a web page cannot change the case."""
     return bool(texto) and _MARCA_NO_CONFIABLE.search(texto or "") is not None
 
 

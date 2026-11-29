@@ -27,7 +27,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from asistente.nucleo.modulos.contrato import ContextoModulo, HerramientaModulo, ResultadoHerramienta
 from asistente.nucleo.modulos.ganchos import declaracion_de
-from asistente.nucleo.modulos.puertas import POLITICA_EVALUACION, ejecutar_herramienta
 
 RAIZ = Path(__file__).resolve().parents[3]
 AVISOS = "avisos"
@@ -131,13 +130,7 @@ def ejecutar_caso(modulo: Any, caso: CasoModulo) -> ResultadoCaso:
             herramienta = _herramienta(modulo, caso.herramienta)
             if herramienta is None:
                 return ResultadoCaso(caso, False, (f"el módulo no tiene la herramienta {caso.herramienta!r}",))
-            salida = ejecutar_herramienta(modulo, herramienta, caso.argumentos, contexto, politica=POLITICA_EVALUACION)
-            if salida.excepcion is not None:
-                exc = salida.excepcion
-                return ResultadoCaso(caso, False, (f"excepción {type(exc).__name__}: {exc}",))
-            if salida.resultado is None:
-                return ResultadoCaso(caso, False, (salida.mensaje,))
-            resultado = salida.resultado
+            resultado = herramienta.ejecutar(dict(caso.argumentos), contexto)
     except Exception as exc:  # a crash is a failed case, never a passed abstention
         return ResultadoCaso(caso, False, (f"excepción {type(exc).__name__}: {exc}",))
     texto = _normal(resultado.contenido)

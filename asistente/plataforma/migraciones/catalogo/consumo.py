@@ -2,10 +2,6 @@
 
 Baseline copied byte for byte from ``ops/consumo.py``, including its «ALTER if missing» of the four columns
 added after the first release, in the same order (SQLite appends each to the stored ``CREATE`` text).
-
-Version 2 adds what a slow or expensive turn needs to be explained: the requested effort and the duration of each
-call, and the turn it belongs to (``turn_id``, indexed). Also «ALTER if missing», so a database whose store added
-them with the migrations off is adopted as it is.
 """
 
 from __future__ import annotations
@@ -38,28 +34,11 @@ COLUMNAS_NUEVAS: tuple[tuple[str, str], ...] = (
 )
 
 
-COLUMNAS_DEL_TURNO: tuple[tuple[str, str], ...] = (
-    ("effort", "TEXT"),
-    ("duration_s", "REAL"),
-    ("turn_id", "TEXT"),
-)
-INDICE_TURNO = "CREATE INDEX IF NOT EXISTS idx_llm_usage_turn ON llm_usage(turn_id)"
-
-
-def _anadir_si_faltan(conn: sqlite3.Connection, columnas: tuple[tuple[str, str], ...]) -> None:
+def _columnas_si_faltan(conn: sqlite3.Connection) -> None:
     existentes = {fila[1] for fila in conn.execute("PRAGMA table_info(llm_usage)")}
-    for columna, tipo in columnas:
+    for columna, tipo in COLUMNAS_NUEVAS:
         if columna not in existentes:
             conn.execute(f"ALTER TABLE llm_usage ADD COLUMN {columna} {tipo}")
-
-
-def _columnas_si_faltan(conn: sqlite3.Connection) -> None:
-    _anadir_si_faltan(conn, COLUMNAS_NUEVAS)
-
-
-def _columnas_del_turno_si_faltan(conn: sqlite3.Connection) -> None:
-    _anadir_si_faltan(conn, COLUMNAS_DEL_TURNO)
-    conn.execute(INDICE_TURNO)
 
 
 PROPIETARIO = Propietario(
@@ -67,7 +46,7 @@ PROPIETARIO = Propietario(
     paquete="asistente.plataforma.ops",
     descripcion="Registro de llamadas al LLM: tokens y coste estimado (anonimizado al borrar la cuenta).",
     tablas=("llm_usage",),
-    otros_objetos=("idx_llm_usage_ts", "idx_llm_usage_turn"),
+    otros_objetos=("idx_llm_usage_ts",),
     migraciones=(
         Migracion(
             1,
@@ -75,6 +54,5 @@ PROPIETARIO = Propietario(
             (LLM_USAGE, "CREATE INDEX IF NOT EXISTS idx_llm_usage_ts ON llm_usage(ts)"),
             funcion=_columnas_si_faltan,
         ),
-        Migracion(2, "duracion_esfuerzo_y_turno", funcion=_columnas_del_turno_si_faltan),
     ),
 )

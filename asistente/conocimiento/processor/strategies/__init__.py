@@ -87,7 +87,7 @@ def install_default_strategies() -> None:
     # Import inside the function so this module stays importable when a
     # subset of strategy deps (lxml, mlx, ...) is missing — useful for
     # tooling that only needs the protocol/registry.
-    from asistente.conocimiento.processor.strategies.boe import BoeConsolidadoStrategy
+    from asistente.conocimiento.processor.strategies.boe import BoeConsolidadoTableStrategy
     from asistente.conocimiento.processor.strategies.boe_bloques import BoeBloquesStrategy
     from asistente.conocimiento.processor.strategies.default import DefaultDoclingStrategy
 
@@ -97,8 +97,8 @@ def install_default_strategies() -> None:
         # only catches what nobody else claimed.
         if BoeBloquesStrategy.strategy_id not in present:
             register(BoeBloquesStrategy())
-        if BoeConsolidadoStrategy.strategy_id not in present:
-            register(BoeConsolidadoStrategy())
+        if BoeConsolidadoTableStrategy.strategy_id not in present:
+            register(BoeConsolidadoTableStrategy())
         if DefaultDoclingStrategy.strategy_id not in present:
             register(DefaultDoclingStrategy())
 

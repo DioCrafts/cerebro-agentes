@@ -95,11 +95,9 @@ duplicado, nunca un bloqueo). La prueba `test_crossed_waits_never_deadlock` mont
 `EspecialistaDeModulo(modulo)` es el especialista que `Coordinador.consultar` ejecuta para una tarea larga, rehecho
 para especialistas en paralelo: sub-agente acotado con las herramientas del ámbito + `leer_expediente` (+ `pedir_dato`
 si la pizarra aún puede responder), propósito `especialista:<clave>`, instrucciones del ámbito, memoria de
-decisiones solo de ese ámbito, `previos` como datos en el primer mensaje. Cada herramienta pasa por las puertas de
-efecto (`modulos/puertas.py`, `POLITICA_ESPECIALISTA`) con la marca de terceros del turno: `actua` → acción
-pendiente de confirmación en `ContextoTurno.acciones`; tras datos de terceros, también la lectura de un conector y
-cualquier escritura; `prepara` → borrador etiquetado; datos solo los declarados, escritos de forma atómica en el
-`ExpedienteCompartido`. Cada resultado se registra en el ledger compartido (`CALCULADORA`) y
+decisiones solo de ese ámbito, `previos` como datos en el primer mensaje. Herramientas `actua` → acción pendiente
+de confirmación en `ContextoTurno.acciones`; `prepara` → borrador etiquetado; datos solo los declarados, escritos
+de forma atómica en el `ExpedienteCompartido`. Cada resultado se registra en el ledger compartido (`CALCULADORA`) y
 sus cifras pasan a `Cifra` del especialista: las que el ámbito declara en `ResultadoHerramienta.cifras`
 (`CifraHerramienta`, exactas) o, si no declara ninguna, las que se leen del texto.
 

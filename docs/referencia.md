@@ -2265,31 +2265,15 @@ fi
 
 ## 📏 5) Evaluación
 
-La suite del asistente central se maneja con `asistente.plataforma.cli.evaluacion`. Estas dos órdenes no llaman a
-ningún modelo:
-
 ```bash
-uv run python -m asistente.plataforma.cli.evaluacion validar
-uv run python -m asistente.plataforma.cli.evaluacion run --reproduccion
+uv run python -m asistente.plataforma.cli.eval --output ./eval_results.json
 ```
 
-`validar` revisa el esquema de cada caso y vuelve a ejecutar las calculadoras de las cifras esperadas. `run
---reproduccion` pasa los guiones de referencia por el agente real y sale con error si falla algún caso.
+La evaluación genera:
 
-Con modelo, `run` pregunta antes de gastar (salvo con `--yes`) y escribe un informe JSON; sin `--out`, en
-`reports/evaluacion/<variante>-<fecha>.json`:
-
-```bash
-uv run python -m asistente.plataforma.cli.evaluacion run --out reports/evaluacion/base.json --presupuesto-usd 5
-```
-
-El informe trae la tasa de aprobados, total y por categoría, el coste en USD, el número de llamadas al modelo y la
-latencia media y en el percentil 95. Cada caso lleva sus fallos y sus llamadas al modelo una a una (propósito,
-modelo, esfuerzo, duración, tokens y coste), leídas de `llm_usage`. Con `--baseline informe.json` se compara con
-una pasada anterior y se listan regresiones y mejoras; `promote --config candidata.json` solo activa la variante
-candidata si mejora la base. La cola de casos reales y el resto de órdenes están en
-[`docs/operacion.md`](operacion.md#evaluación-continua), y el diseño de la puerta en
-[`docs/cerebro/aprendizaje.md`](cerebro/aprendizaje.md).
+- score global promedio
+- métricas por dimensión (`keyword_score`, `citation_score`, `grounding_score`)
+- detalle por pregunta
 
 ### Comparar configuraciones de la búsqueda
 

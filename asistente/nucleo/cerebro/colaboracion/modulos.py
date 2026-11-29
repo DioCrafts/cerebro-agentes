@@ -13,10 +13,9 @@ question, rebuilt for parallel, collaborating specialists:
 * ``leer_expediente`` shows the shared facts and this module's, never another module's
   (``perfil.hechos_para_modulo``); a tool writes only the facts its module declared, validated, through the turn's
   ``ExpedienteCompartido`` (atomic under its lock: specialists run in parallel);
-* every module tool runs through the effect gates (``modulos/puertas.py``, ``POLITICA_ESPECIALISTA``) with the turn's
-  shared third-party mark: ``efecto="actua"`` never runs and becomes a pending action in ``ContextoTurno.acciones``;
-  after third-party data, a read whose arguments leave the machine waits too, and so does whatever a tool would write;
-  a ``prepara`` result is labelled as a draft; a tool that raises is reported to the model as an error;
+* a tool with ``efecto="actua"`` never runs: it becomes a pending action in ``ContextoTurno.acciones`` that waits for
+  the user's confirmation; a ``prepara`` tool runs and its result is labelled as a draft; a tool that raises is
+  reported to the model as an error;
 * every tool result is registered in the turn's (thread-safe) ledger as a citable ``CALCULADORA`` fragment, and its
   figures become ``Cifra`` of this specialist tied to that fragment and tool: the module's structured
   ``ResultadoHerramienta.cifras`` when it declares them (exact), else ``cifras.extraer_cifras`` over the text;
@@ -30,11 +29,14 @@ Once the dispatcher gives up on the encargo (its time ran out) nothing more is w
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 import json
 import logging
 from typing import Any
 
+from asistente.capacidades.peticion import contiene_no_confiable
 from asistente.nucleo.agent.especialistas import READ_PROFILE_TOOL
+from asistente.nucleo.agent.especialistas import _render as renderizar_resultado
 from asistente.nucleo.agent.procedencia import ProcedenciaCifras
 from asistente.nucleo.agent.providers.base import ToolCall, ToolSpec
 from asistente.nucleo.agent.team import run_subagent
@@ -56,7 +58,7 @@ from asistente.nucleo.cerebro.contrato import (
     RespuestaPeticion,
 )
 from asistente.nucleo.evaluacion.variantes import prompt_activo
-from asistente.nucleo.modulos.acciones import AccionPendiente
+from asistente.nucleo.modulos.acciones import AccionPendiente, describir
 from asistente.nucleo.modulos.contrato import (
     CifraHerramienta,
     ContextoModulo,
@@ -69,14 +71,6 @@ from asistente.nucleo.modulos.perfil import (
     hechos_para_modulo,
     perfil_de,
     registrar_hechos_de_modulo,
-)
-from asistente.nucleo.modulos.puertas import (
-    POLITICA_ESPECIALISTA,
-    AccionNoAdmitidaError,
-    aviso_pendiente,
-    ejecutar_herramienta,
-    error_para_modelo,
-    renderizar,
 )
 from asistente.plataforma import settings
 
@@ -217,25 +211,31 @@ class _Caja:
         herramienta = self._herramientas.get(call.name)
         if herramienta is None:
             return _error(f"Herramienta no disponible: {call.name}.")
-        salida = ejecutar_herramienta(
-            self._modulo,
-            herramienta,
-            call.arguments,
-            self._contexto_modulo(),
-            politica=POLITICA_ESPECIALISTA,
-            terceros=self._turno.marca_terceros,
-            bandeja=self._bandeja,
-        )
-        if salida.desenlace == "pendiente" and salida.accion is not None:
-            self.acciones.append(salida.accion.id)
-            return ToolOutcome(
-                content=aviso_pendiente(salida.accion),
-                summary=f"acción pendiente de confirmación: {herramienta.spec.name}",
-            )
-        error = error_para_modelo(salida, call.name)
-        if error is not None or salida.resultado is None:
-            return _error(error or f"La herramienta {call.name} no devolvió un resultado válido.")
-        resultado = salida.resultado
+        if herramienta.efecto == "actua":
+            return self._proponer_accion(herramienta, call.arguments)
+        # A read whose arguments leave this machine waits for the owner once the turn has read third-party
+        # text: otherwise an e-mail or a web page could steer the model into putting the case's data in them.
+        if herramienta.sale_del_equipo and self._turno.leyo_no_confiable:
+            return self._proponer_accion(herramienta, call.arguments)
+        # After third-party data, a draft may still be computed but its writes are only captured here: they
+        # become a pending action the user confirms (nothing an e-mail asks for reaches the case on its own).
+        retenidos: list[Mapping[str, Any]] = []
+        contexto = self._contexto_modulo()
+        if herramienta.efecto == "prepara" and self._turno.leyo_no_confiable and contexto.registrar is not None:
+            contexto = replace(contexto, registrar=retenidos.append)
+        try:
+            resultado = herramienta.ejecutar(call.arguments, contexto)
+        except Exception as exc:  # a module bug is reported to the model, never crashes the turn
+            logger.exception("module tool %s failed", call.name)
+            return _error(f"La herramienta {call.name} falló: {type(exc).__name__}: {exc}")
+        if not isinstance(resultado, ResultadoHerramienta):
+            return _error(f"La herramienta {call.name} no devolvió un resultado válido.")
+        if contiene_no_confiable(resultado.contenido):
+            self._turno.leyo_no_confiable = True
+        if resultado.es_error:
+            return _error(resultado.contenido or resultado.resumen or f"La herramienta {call.name} devolvió un error.")
+        if retenidos:
+            return self._proponer_accion(herramienta, call.arguments)
         return self._registrar(call.name, herramienta, resultado)
 
     # ------------------------------------------------------------------ tools
@@ -272,14 +272,37 @@ class _Caja:
             summary=f"{len(perfil)} datos del hogar",
         )
 
-    def _bandeja(self, accion: AccionPendiente) -> AccionPendiente:
+    def _proponer_accion(self, herramienta: HerramientaModulo, argumentos: Mapping[str, Any]) -> ToolOutcome:
+        case = self._turno.expediente.case
+        if case is None:
+            return _error(
+                "Esta herramienta actúa fuera de la aplicación y solo puede quedar pendiente de confirmación en un "
+                "expediente; esta conversación no tiene expediente. No se ha hecho nada."
+            )
         if self._cancelado():
-            raise AccionNoAdmitidaError("La consulta se ha cancelado: no se ha propuesto nada.")
+            return _error("La consulta se ha cancelado: no se ha propuesto nada.")
+        accion = AccionPendiente(
+            case_id=case.case_id,
+            modulo=self._modulo.clave,
+            herramienta=herramienta.spec.name,
+            argumentos=dict(argumentos),
+            resumen=describir(self._modulo.nombre, herramienta.spec.description, argumentos),
+        )
         self._turno.acciones.anadir(accion)
-        return accion
+        self.acciones.append(accion.id)
+        return ToolOutcome(
+            content=(
+                "ACCIÓN PENDIENTE DE CONFIRMACIÓN — NO se ha ejecutado. Queda en «Acciones pendientes» del usuario, "
+                f"que puede confirmarla o rechazarla: {accion.resumen} Di que está pendiente de su confirmación; no "
+                "digas que se ha hecho."
+            ),
+            summary=f"acción pendiente de confirmación: {herramienta.spec.name}",
+        )
 
     def _registrar(self, nombre: str, herramienta: HerramientaModulo, resultado: ResultadoHerramienta) -> ToolOutcome:
-        texto = renderizar(resultado, herramienta)
+        texto = renderizar_resultado(resultado)
+        if herramienta.efecto == "prepara":
+            texto = "BORRADOR (no se ha enviado, firmado ni contratado nada):\n" + texto
         self._registros += 1
         clave = self._modulo.clave
         fragmento = self._turno.ledger.register(

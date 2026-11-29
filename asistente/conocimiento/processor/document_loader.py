@@ -164,11 +164,10 @@ def descubrir_ficheros(root: Path) -> list[str]:
     the BOE renders (``<ID>.html``) and as the API's text by blocks (``<ID>.boe.xml``). The blocks win: the page
     of the same norm in the same folder is left out, so the law is indexed once, by article.
     """
-    from asistente.conocimiento.boe.cargar import SUFIJO_BLOQUES
-    from asistente.conocimiento.processor.strategies.boe_bloques import es_fichero_de_bloques
+    from asistente.conocimiento.processor.strategies.boe_bloques import SUFIJO, es_fichero_de_bloques
 
     rutas = [p for p in sorted(root.rglob("*")) if p.is_file()]
-    por_bloques = {str(p)[: -len(SUFIJO_BLOQUES)] for p in rutas if es_fichero_de_bloques(p)}
+    por_bloques = {str(p)[: -len(SUFIJO)] for p in rutas if es_fichero_de_bloques(p)}
     ficheros = []
     for ruta in rutas:
         if es_fichero_de_bloques(ruta):
@@ -312,7 +311,13 @@ def iter_docling_chunks(
 
 
 def _docling_parse_paths(file_paths: list[str]) -> list[FragmentoRecuperado]:
-    """Run the per-worker Docling+HybridChunker over a list of paths (the default strategy's parser).
+    """Run the per-worker Docling+HybridChunker over a list of paths.
+
+    Shared helper between the default ingest strategy (one parent file
+    in, one batch of chunks out) and the BOE consolidado strategy
+    (parent split into N temp sub-files; this helper chunks all N with one
+    converter, which is faster than N separate calls because Docling reuses
+    its converter state).
 
     Reuses ``_WORKER_CHUNKER`` from the pool initialiser — does not
     reload the tokenizer per call. Chunks are returned with Docling's
@@ -413,7 +418,8 @@ def _process_one_file(file_path: str) -> tuple[str, list[FragmentoRecuperado]]:
     # Merge the crawler-written JSON sidecar (source_authority, jurisdiction,
     # covered_tributos, vinculante, …) onto every chunk so the metadata the
     # crawlers extracted is available downstream (retrieval filtering, richer
-    # citations) instead of being discarded.
+    # citations) instead of being discarded. Keyed on the parent ``file_path``
+    # so split documents (BOE consolidado) still resolve the right sidecar.
     # Reserved Docling/loader keys are preserved, so citation behaviour is
     # unchanged by this step.
     sidecar = _load_sidecar(file_path)

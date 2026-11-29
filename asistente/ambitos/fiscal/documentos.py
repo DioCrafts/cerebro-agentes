@@ -12,6 +12,9 @@ literal passage it was read from, and a proposal whose passage does not appear i
 Scanned PDFs and photos have no text to check against, so the model reads the pages itself and the safeguard
 changes: the document is read TWICE, independently, and only the facts on which both readings agree are
 proposed — flagged as read from an image, for the user to check against the paper.
+
+(Moved from ``tax/documentos.py``; the old path ``hacienda_gpt.tax.documentos`` is an alias of this module in
+the compatibility package ``hacienda_gpt``.)
 """
 
 from __future__ import annotations

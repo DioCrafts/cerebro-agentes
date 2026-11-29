@@ -28,25 +28,18 @@
      applied on the case date and its text must say it (literally, or by the small judge). The synthesis may
      restate a legal rule, and a restated rule must still say what its source says.
 
-   A failing draft goes back with a precise list of problems, at most ``CEREBRO_MAX_REVISIONES`` times. When the
-   verifier rejects it and a routing profile is active, that revision runs one difficulty level up
-   (``enrutado.escalar``) in a new conversation, since a conversation is bound to its model and effort; at the top
-   level, or with no profile, it stays in the same conversation. If it still fails, the brain never shows a
-   confident wrong figure or claim: the offending figures and the claims that do not stand are withdrawn from the
-   text (with a warning; each claim keeps its reason in the report), or — when the draft as a whole cannot be
-   backed — the specialists' own reports are shown as they are. The final mode is never better than the worst
-   specialist's.
+   A failing draft goes back with a precise list of problems, at most ``CEREBRO_MAX_REVISIONES`` times. If it still
+   fails, the brain never shows a confident wrong figure or claim: the offending figures and the claims that do not
+   stand are withdrawn from the text (with a warning; each claim keeps its reason in the report), or — when the draft as a whole cannot be backed — the specialists' own reports are shown as they
+   are. The final mode is never better than the worst specialist's.
 
 Every model call goes through a metered provider with its purpose; worker threads (the runtime's) copy the
-context. After the understanding step the turn runs inside ``enrutado.en_turno`` at the difficulty it computed: with a
-routing profile the providers requested inside are routed for that level; with none, nothing changes. A failing
-optional part (memory, the intent model, a store) degrades; it never fails the turn.
+context. A failing optional part (memory, the intent model, a store) degrades; it never fails the turn.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import date
 import logging
@@ -88,7 +81,6 @@ from asistente.nucleo.cerebro.contrato import (
     ContextoEncargo,
     ContextoTurno,
     Encargo,
-    EscaladaTurno,
     Especialista,
     ExpedienteCompartido,
     InformeCerebro,
@@ -413,17 +405,6 @@ class _Turno:
     cifras_propias: list[Cifra] = field(default_factory=list)
     # The final draft was cut by max_tokens: the answer is capped at partially verified and says so.
     truncada: bool = False
-    # The level the turn runs at now: the understanding step's, or the last escalation's. While a routing profile is
-    # active it routes every provider requested inside the turn (enrutado.en_turno); with none it changes nothing.
-    dificultad: enrutado.Dificultad | None = None
-    escaladas: list[EscaladaTurno] = field(default_factory=list)
-    # Holds the turn's level until the turn ends (an escalation stacks the new level on top of the first).
-    niveles: ExitStack = field(default_factory=ExitStack)
-
-    def a_nivel(self, dificultad: enrutado.Dificultad | None) -> None:
-        """Run the rest of the turn at ``dificultad``: providers requested from now on are routed for it."""
-        self.niveles.enter_context(enrutado.en_turno(dificultad))
-        self.dificultad = dificultad
 
     def textos_usuario(self) -> list[str]:
         """The user's own words for the figures gate: this conversation's messages and, from the conversation memory,
@@ -516,8 +497,7 @@ class Cerebro:
 
     def modelos_del_turno(self, resultado: AgentResult) -> dict[str, str]:
         """The model serving each purpose this turn used (for the audit trail and the evaluation), read from the
-        brain's own providers routed for the turn's level: the understanding step's, and for the synthesis the level
-        the turn ended at (after any escalation). The understanding itself runs before the level exists.
+        brain's own providers (the same routing the turn just ran on; an escalation retry is not reflected).
 
         Purposes: ``cerebro:intencion`` when the small model wrote the plan, ``cerebro`` when the brain wrote with a
         model, ``agente`` + ``verificador`` when the tax specialist ran, ``especialista:<clave>`` per household
@@ -535,13 +515,10 @@ class Cerebro:
         if CLAVE_FISCAL in claves:
             propositos.append(PROPOSITO_FISCAL)
         propositos += [f"especialista:{c}" for c in claves if c not in (CLAVE_FISCAL, CLAVE_CEREBRO)]
-        inicial, final = informe.nivel_inicial(), informe.nivel_final()
         modelos: dict[str, str] = {}
         for proposito in propositos:
-            nivel = None if proposito == "cerebro:intencion" else final if proposito == "cerebro" else inicial
             try:
-                with enrutado.en_turno(enrutado.Dificultad(nivel) if nivel is not None else None):
-                    modelo = getattr(self._para(proposito), "model", None)
+                modelo = getattr(self._para(proposito), "model", None)
             except Exception:  # a broken routing setting: the audit simply lacks this line
                 continue
             if isinstance(modelo, str) and modelo:
@@ -630,23 +607,9 @@ class Cerebro:
             inicio=inicio,
             conversacion_id=conversacion_id,
         )
-        dificultad = comprension.dificultad
-        emit(
-            EVENTO_PLAN,
-            intencion=comprension.intencion.model_dump(mode="json"),
-            dificultad=dificultad.como_dict() if dificultad is not None else None,
-        )
-        # The understanding step ran outside the turn's level (it is what computes it). Everything after it runs
-        # inside: the specialists, the synthesis and the verifier's judge are routed for the turn's difficulty.
-        with turno.niveles:
-            turno.a_nivel(dificultad)
-            return self._atender(turno)
+        intencion = comprension.intencion
+        emit(EVENTO_PLAN, intencion=intencion.model_dump(mode="json"))
 
-    # -- pieces ------------------------------------------------------------------------------------------------
-
-    def _atender(self, turno: _Turno) -> AgentResult:
-        """The turn after the understanding step: a direct answer, the paso directo, or the encargos and a synthesis."""
-        comprension, intencion, especialistas = turno.comprension, turno.intencion, turno.especialistas
         if comprension.senales.mueve_dinero:
             return self._directa(turno, NEGATIVA_DINERO, AgentMode.ABSTAINED)
         if intencion.aclaracion:
@@ -656,10 +619,12 @@ class Cerebro:
         if es_paso_directo(intencion) and CLAVE_FISCAL in especialistas:
             return self._paso_directo(turno)
         if intencion.encargos:
-            turno.despachador = _despachador(especialistas, max_paralelo=self._max_paralelo, emit=turno.contexto.emit)
-            turno.informes = list(turno.despachador.ejecutar(list(intencion.encargos), turno.contexto))
+            turno.despachador = _despachador(especialistas, max_paralelo=self._max_paralelo, emit=emit)
+            turno.informes = list(turno.despachador.ejecutar(list(intencion.encargos), contexto))
             self._sin_presupuesto(turno.informes, getattr(turno.despachador, "presupuesto_agotado", None))
         return self._sintesis(turno)
+
+    # -- pieces ------------------------------------------------------------------------------------------------
 
     def _recuperar(
         self, case: CaseState | None, consulta: str, conversacion_id: str | None, user_id: str | None = None
@@ -736,7 +701,6 @@ class Cerebro:
         for peticion in getattr(turno.despachador, "peticiones", None) or []:
             if isinstance(peticion, PeticionDato):
                 peticiones.setdefault(peticion.id, peticion)
-        dificultad = turno.comprension.dificultad
         return InformeCerebro(
             intencion=turno.intencion,
             ruta=ruta,
@@ -747,8 +711,6 @@ class Cerebro:
             conversacion_id=turno.conversacion_id,
             revisiones_sintesis=revisiones,
             duracion_ms=int((time.monotonic() - turno.inicio) * 1000),
-            dificultad=dificultad.como_dict() if dificultad is not None else None,
-            escaladas=list(turno.escaladas),
         )
 
     def _recuerdos_usados(self, turno: _Turno, respuesta: str) -> list[str]:
@@ -903,14 +865,12 @@ class Cerebro:
         if turno.informes:
             emit(EVENTO_SINTESIS, especialistas=[i.especialista for i in turno.informes])
         proveedor = self._para("cerebro")
-        sistema = self._sistema(turno, "" if charla else herramientas.addendum)
-        mensaje = self._mensaje(turno, herramientas.contexto)
         try:
             conversacion = proveedor.start(
-                system=sistema,
+                system=self._sistema(turno, "" if charla else herramientas.addendum),
                 tools=specs,
                 history=turno.historial,  # normalised by the provider
-                user_message=mensaje,
+                user_message=self._mensaje(turno, herramientas.contexto),
             )
         except ProviderError as exc:
             return self._sin_sintesis(turno, exc, proveedor)
@@ -1031,69 +991,11 @@ class Cerebro:
                 revisiones += 1
                 emit("revising", problems=len(problemas) + len(doctrina))
                 presupuesto = pasos + _PASOS_POR_REVISION
-                revision = _revision(puerta, invalidos, problemas, doctrina)
-                superior = self._escalar(turno, proveedor, motivo=_motivo_de_rechazo(problemas, doctrina))
-                if superior is None:
-                    conversacion.add_user_message(revision)
-                    continue
-                # The revision runs one level up. A conversation is bound to its model and effort (Claude replays
-                # the thinking blocks its own model signed), so the stronger one starts a new conversation that
-                # holds the rejected draft as a plain assistant turn, followed by the same precise revision.
-                proveedor = superior
-                try:
-                    conversacion = proveedor.start(
-                        system=sistema,
-                        tools=specs,
-                        history=[
-                            *turno.historial,
-                            {"role": "user", "content": mensaje},
-                            {"role": "assistant", "content": respuesta},
-                        ],
-                        user_message=revision,
-                    )
-                except ProviderError as exc:
-                    return self._sin_sintesis(turno, exc, proveedor, pasos=pasos, revisiones=revisiones)
+                conversacion.add_user_message(_revision(puerta, invalidos, problemas, doctrina))
                 continue
             return self._veredicto(
                 turno, ruta, respuesta, proveedor, pasos, revisiones, puerta, informe_verificador, fragmentos, invalidos
             )
-
-    def _escalar(self, turno: _Turno, proveedor: LLMProvider, *, motivo: str) -> LLMProvider | None:
-        """The synthesis provider one level up after the verifier rejected a draft, or None to revise in place.
-
-        ``enrutado.escalar`` gives the next level on which the synthesis runs on another model or effort; it gives
-        None with no routing profile (the default: nothing changes), at ``LLM_DIFICULTAD_TOPE`` or with
-        ``LLM_ESCALATION`` off. A provider that cannot switch model (an explicit one) is not escalated either. On an
-        escalation the rest of the turn runs at the new level and the turn's report records it.
-        """
-        actual = turno.dificultad
-        if actual is None:
-            return None
-        try:
-            siguiente = enrutado.escalar(
-                actual,
-                proposito="cerebro",
-                proveedor=self._proveedor.name,
-                quien="verificador",
-                motivo=motivo,
-                modelo_base=self._proveedor.model,
-            )
-        except ValueError:  # an invalid LLM_DIFICULTAD_TOPE: the draft is revised in place, loudly
-            logger.exception("turn escalation not computed")
-            return None
-        if siguiente is None:
-            return None
-        with enrutado.en_turno(siguiente):
-            superior = self._para("cerebro")
-        if (superior.model, getattr(superior, "effort", None)) == (proveedor.model, getattr(proveedor, "effort", None)):
-            return None
-        turno.a_nivel(siguiente)
-        turno.escaladas.append(
-            EscaladaTurno(
-                proposito="cerebro", quien="verificador", desde=actual.nivel, hasta=siguiente.nivel, motivo=motivo
-            )
-        )
-        return superior
 
     def _veredicto(
         self,
@@ -1342,20 +1244,6 @@ class Cerebro:
             else "El modelo no respondió al redactar la respuesta conjunta."
         )
         return self._por_partes(turno, "sintesis", proveedor, pasos, revisiones, None, motivo)
-
-
-def _motivo_de_rechazo(problemas: Sequence[ClaimCheck], doctrina: Sequence[str]) -> str:
-    """Why the verifier rejected a draft, in one line for the turn's trace."""
-    partes: list[str] = []
-    if problemas:
-        partes.append(
-            "1 afirmación no pasa la verificación"
-            if len(problemas) == 1
-            else f"{len(problemas)} afirmaciones no pasan la verificación"
-        )
-    if doctrina:
-        partes.append("se apoya en doctrina superada o discutida sin decirlo")
-    return "; ".join(partes)
 
 
 def _revision(

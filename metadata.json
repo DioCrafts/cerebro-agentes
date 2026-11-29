@@ -1,0 +1,5 @@
+{
+  "name": "HaciendaGPT — Cerebro personal fiable",
+  "description": "Asistente fiscal y del hogar que responde con fuentes del BOE, calcula IRPF, autónomos (modelos 130 y 303), plazos y gestiona módulos del hogar.",
+  "requestFramePermissions": []
+}

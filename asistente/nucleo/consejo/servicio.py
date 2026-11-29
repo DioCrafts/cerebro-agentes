@@ -198,13 +198,8 @@ class _ConsumoDeSesion(ConsumoStore):
         user_id: str | None = None,
         case_id: str | None = None,
         ts: datetime | None = None,
-        turn_id: str | None = None,
-        effort: str | None = None,
-        duration_s: float | None = None,
     ) -> Decimal | None:
-        coste = super().registrar(
-            usage, user_id=user_id, case_id=case_id, ts=ts, turn_id=turn_id, effort=effort, duration_s=duration_s
-        )
+        coste = super().registrar(usage, user_id=user_id, case_id=case_id, ts=ts)
         if coste is None:
             # An unpriced model counts at the dearest price of the table against the hard cap.
             from asistente.plataforma.ops.consumo import coste_prudente

@@ -29,7 +29,7 @@ from typing import Any
 
 from asistente.capacidades.correo.almacen import CampoGuardado, Elemento, OrigenPropuesta, Propuesta
 from asistente.nucleo.decision.schemas import CaseState
-from asistente.nucleo.modulos.contrato import ContextoModulo, Modulo
+from asistente.nucleo.modulos.contrato import ContextoModulo, Modulo, ResultadoHerramienta
 
 # Kinds of data the mail proposes; the destination is whichever domain declares it in ``Ganchos.entradas``.
 ENTRADA_COMPRA = "compra"
@@ -226,10 +226,8 @@ def aplicar(
         except ValueError as exc:
             return Aplicacion(f"No se pudo guardar: {exc}", True, None)
         return Aplicacion(f"Guardado en {destino.nombre}.", False, nuevo)
-    from asistente.nucleo.modulos.puertas import POLITICA_PROPUESTA_CORREO, ejecutar_herramienta
-
     herramienta = next((h for h in destino.herramientas if h.spec.name == propuesta.herramienta), None)
-    if herramienta is None:
+    if herramienta is None or herramienta.efecto == "actua":
         return Aplicacion(f"{destino.nombre} ya no ofrece esa herramienta. No se ha hecho nada.", True, None)
     escrito: dict[str, Any] = {"case": case, "cambiado": False}
 
@@ -237,21 +235,14 @@ def aplicar(
         escrito["case"] = registrar_hechos(escrito["case"], destino, valores)
         escrito["cambiado"] = True
 
-    salida = ejecutar_herramienta(
-        destino,
-        herramienta,
-        propuesta.argumentos,
-        ContextoModulo(perfil=perfil, hoy=hoy, case_id=case.case_id, registrar=registrar),
-        politica=POLITICA_PROPUESTA_CORREO,
-    )
-    if salida.motivo_rechazo == "efecto":
-        return Aplicacion(f"{destino.nombre} ya no ofrece esa herramienta. No se ha hecho nada.", True, None)
-    if isinstance(salida.excepcion, ValueError):
-        return Aplicacion(f"No se pudo guardar: {salida.excepcion}", True, None)
-    if salida.excepcion is not None:
-        raise salida.excepcion
-    resultado = salida.resultado
-    if resultado is None:
+    try:
+        resultado = herramienta.ejecutar(
+            dict(propuesta.argumentos),
+            ContextoModulo(perfil=perfil, hoy=hoy, case_id=case.case_id, registrar=registrar),
+        )
+    except ValueError as exc:
+        return Aplicacion(f"No se pudo guardar: {exc}", True, None)
+    if not isinstance(resultado, ResultadoHerramienta):
         return Aplicacion("La herramienta del módulo no devolvió un resultado válido.", True, None)
     if resultado.es_error:
         return Aplicacion(resultado.contenido, True, None)

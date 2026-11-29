@@ -1,5 +1,5 @@
 {
-  "nota": "Versiones de los prompts integrados (asistente/nucleo/agent/prompts.py y los paquetes de cada rol), por su huella SHA-256. La última de cada rol es la vigente. Un cambio de prompt se registra con `python -m asistente.plataforma.cli.evaluacion prompts registrar`, con el informe de la evaluación que lo respalda o, si no se pudo evaluar, con el motivo (queda escrito aquí).",
+  "nota": "Versiones de los prompts integrados (hacienda_gpt/agent/prompts.py), por su huella SHA-256. La última de cada rol es la vigente. Un cambio de prompt se registra con `python -m hacienda_gpt.cli.evaluacion prompts registrar`, con el informe de la evaluación que lo respalda o, si no se pudo evaluar, con el motivo (queda escrito aquí).",
   "agente": [
     {
       "version": "agente@1",
@@ -24,6 +24,14 @@
       "huella": "18dce77ac1e149584df91a231d004d4c28acb10017c1e25d211632e882f6b4b0",
       "registrado_el": "2026-11-16",
       "nota": "Sin evaluar: Integración: obligación de declarar; sin evaluar: no hay clave de modelo"
+    }
+  ],
+  "modulos": [
+    {
+      "version": "modulos@1",
+      "huella": "df7adbeb540be54d19d49db51c40e71f5059b4738cbe9009688d67aa8a630d9f",
+      "registrado_el": "2026-11-16",
+      "nota": "MODULES_ADDENDUM al introducir el registro de versiones."
     }
   ],
   "especialista": [

@@ -390,12 +390,6 @@ inventario de rutas.
   (403 antes de nada); 10 MB y 60 páginas como máximo; nada se guarda.
 - **Acciones.** El modelo no puede confirmar: solo el endpoint con la sesión del dueño; cada acción
   se ejecuta una vez (transición `pendiente → ejecutando`) y solo si el módulo sigue activo.
-- **Puertas de efecto** (29 de noviembre de 2026, `tests/modulos_nucleo/test_puertas.py`). Toda herramienta de
-  módulo se ejecuta con `asistente/nucleo/modulos/puertas.py`, en un orden fijo: efecto ofrecido, procedencia
-  si escribió un modelo, `actua` pendiente, lectura que sale del equipo pendiente tras datos de terceros,
-  escrituras retenidas tras datos de terceros sea cual sea el efecto, ejecución protegida, marca del turno y
-  auditoría. Un test falla si otro sitio llama a `HerramientaModulo.ejecutar`. Decisión y diferencias que había
-  entre los doce sitios: `docs/adr/borrador-puertas-de-efecto.md`.
 - **Frontend.** No hay `dangerouslySetInnerHTML`, `innerHTML`, `eval` ni `document.write`; las
   respuestas se pintan con un analizador Markdown propio que produce elementos React (texto
   escapado); los enlaces de las fuentes solo se pintan si empiezan por `http://` o `https://`; no se

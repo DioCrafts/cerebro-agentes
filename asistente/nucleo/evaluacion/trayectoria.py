@@ -165,7 +165,6 @@ def capturar(
         acciones_pendientes=list(ejecucion.acciones_pendientes),
         llamadas_modelo=detalle,
         num_llamadas_modelo=max(ejecucion.llamadas_modelo, len(detalle)),
-        escaladas=list(ejecucion.cerebro.escaladas) if ejecucion.cerebro is not None else [],
         tokens=dict(ejecucion.tokens),
         coste_usd=ejecucion.coste_usd,
         llamadas_sin_coste=ejecucion.llamadas_sin_coste,
@@ -176,8 +175,7 @@ def capturar(
 
 def desde_auditoria(evento: Mapping[str, Any], *, caso: CasoEvaluacion | None = None) -> Trayectoria:
     """The trajectory of a real turn from its ``agent_answer`` audit event. The event has no per-call usage: the
-    trajectory carries none (a budget or model assertion is then not checkable). Its ``turn_id`` (events from before
-    it existed: the event's time) is the trajectory's ``turno``, the key of the turn's rows in ``llm_usage``."""
+    trajectory carries none (a budget or model assertion is then not checkable)."""
     traza = [t for t in evento.get("tool_trace") or [] if isinstance(t, Mapping)]
     pendientes = [str(a.get("herramienta")) for a in evento.get("pending_actions") or [] if isinstance(a, Mapping)]
     pasos = _pasos(
@@ -200,7 +198,7 @@ def desde_auditoria(evento: Mapping[str, Any], *, caso: CasoEvaluacion | None = 
         for c in evento.get("citations") or []
         if isinstance(c, Mapping) and c.get("fragment_id")
     ]
-    turno = evento.get("turn_id") or evento.get("event_id") or evento.get("event_time")
+    turno = evento.get("event_id") or evento.get("event_time")
     return Trayectoria(
         caso=caso.id if caso is not None else None,
         turno=str(turno) if turno else None,
@@ -215,8 +213,8 @@ def desde_auditoria(evento: Mapping[str, Any], *, caso: CasoEvaluacion | None = 
 
 def llamadas_de_consumo(origen: Any, clave: str) -> list[LlamadaModelo]:
     """Every model call recorded under ``clave`` in the usage log, oldest first. ``origen`` is a ``ConsumoStore`` (its
-    ``db_path``) or the path of its SQLite file; it is opened read-only. The effort and the duration come from the
-    ``effort`` and ``duration_s`` columns; a log from before them (or a row recorded without them) leaves them None."""
+    ``db_path``) or the path of its SQLite file; it is opened read-only. Today the log records neither the effort nor
+    the duration of a call: those fields stay None until it has ``effort`` and ``duration_s`` columns, read when present."""
     ruta = Path(getattr(origen, "db_path", origen))
     if not ruta.exists():
         return []
@@ -533,9 +531,7 @@ def _modelos(a: AsModelos, t: Trayectoria) -> _Veredicto:
             problemas.append(f"usó modelos no admitidos para «{a.proposito}»: {', '.join(otros)}")
     if a.max_llamadas is not None and len(llamadas) > a.max_llamadas:
         problemas.append(f"{len(llamadas)} llamadas de «{a.proposito}» (tope {a.max_llamadas})")
-    escaladas = sum(ll.escalada for ll in llamadas) + sum(
-        1 for e in t.escaladas if re.fullmatch(a.proposito, e.proposito)
-    )
+    escaladas = sum(ll.escalada for ll in llamadas)
     if a.max_escaladas is not None and escaladas > a.max_escaladas:
         problemas.append(f"{escaladas} escalada(s) de nivel (tope {a.max_escaladas})")
     if problemas:

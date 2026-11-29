@@ -683,15 +683,13 @@ def _finish_agent_turn(
     store: SQLiteCaseStateStore,
     acciones: AccionStore | None = None,
     agent: Any = None,
-    turno_id: str | None = None,
 ) -> AgentResponse:
     """Persist what the agent changed on the case, audit the turn, build the response.
 
     The audit event holds the conversation's record for this case (the question, the answer, the tool trace, the
     verified claims), under the case's rules: exported with the account, erased with the case or the account. With
     the brain it also carries its full report (capped), the prompt variant in use and the model of each purpose,
-    which the evaluation reads when the user says an answer was wrong. ``turn_id`` is the turn's id in the usage log
-    (``llm_usage.turn_id``): what each model call of the turn cost and how long it took."""
+    which the evaluation reads when the user says an answer was wrong."""
     case_updated = False
     pendientes: list[AccionPendiente] = []
     if payload.case_id is not None:
@@ -708,7 +706,6 @@ def _finish_agent_turn(
             pendientes = _guardar_acciones(result, acciones)
         event: dict[str, Any] = {
             "event_type": "agent_answer",
-            "turn_id": turno_id,
             "input": payload.query,
             "mode": result.mode.value,
             "provider": result.provider,
@@ -776,7 +773,7 @@ def post_agent(
         with contexto_consumo(
             user_id=access.user.id if access.user is not None else (case.user_id if case is not None else None),
             case_id=payload.case_id,
-        ) as consumo:
+        ):
             result = agent.run(
                 payload.query,
                 chat_history=recortar_historial(payload.chat_history),
@@ -788,7 +785,7 @@ def post_agent(
         raise HTTPException(status_code=429, detail=str(exc)) from exc
     except ProviderError as exc:
         raise _no_disponible(_PROVEEDOR_NO_RESPONDE, exc) from exc
-    response = _finish_agent_turn(payload, case, result, store, acciones, agent, turno_id=consumo.turno_id)
+    response = _finish_agent_turn(payload, case, result, store, acciones, agent)
     # After the response is sent: the memory may summarise, the user does not wait for it.
     tareas_de_fondo.add_task(_registrar_en_memoria, agent, payload, case, result, access)
     return response
@@ -864,9 +861,7 @@ async def post_agent_stream(
             publicar({"event": "progress", "data": event})
 
         try:
-            with contexto_consumo(
-                user_id=_consumidor(access, case), case_id=payload.case_id, cancelacion=cancelacion
-            ) as consumo:
+            with contexto_consumo(user_id=_consumidor(access, case), case_id=payload.case_id, cancelacion=cancelacion):
                 result = agent.run(
                     payload.query,
                     chat_history=historial,
@@ -875,7 +870,7 @@ async def post_agent_stream(
                     modulos=modulos,
                     **del_cerebro,
                 )
-            response = _finish_agent_turn(payload, case, result, store, acciones, agent, turno_id=consumo.turno_id)
+            response = _finish_agent_turn(payload, case, result, store, acciones, agent)
             publicar({"event": "result", "data": response.model_dump(mode="json")})
             # The user already has the answer: the memory may take its time.
             _registrar_en_memoria(agent, payload, case, result, access)
