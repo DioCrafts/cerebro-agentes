@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -80,11 +80,25 @@ describe("RepasoCard", () => {
     render(<RepasoCard {...props} />);
     const grupo = await screen.findByRole("group", { name: "Responder a la propuesta: Cambiar ahora" });
     await user.click(within(grupo).getByRole("button", { name: "Cambiar ahora" }));
-    const dialogo = await screen.findByRole("alertdialog", { name: "¿Lo hago ahora?" });
+    const dialogo = await screen.findByRole("alertdialog", { name: "¿Ejecutar esta acción ahora?" });
+    expect(dialogo).toHaveTextContent("Cambiar a la tarifa nocturna");
+    expect(within(dialogo).getByRole("button", { name: "Cancelar" })).toHaveFocus();
     expect(confirmarAccion).not.toHaveBeenCalled();
-    await user.click(within(dialogo).getByRole("button", { name: "Sí, confirmar" }));
+    await user.click(within(dialogo).getByRole("button", { name: "Sí, ejecutarla ahora" }));
     expect(confirmarAccion).toHaveBeenCalledWith("acc_1");
     expect(await screen.findByRole("status")).toHaveTextContent("Confirmada");
+  });
+
+  it("Enter on the dialog cancels: the action stays pending", async () => {
+    const user = userEvent.setup();
+    render(<RepasoCard {...props} />);
+    const grupo = await screen.findByRole("group", { name: "Responder a la propuesta: Cambiar ahora" });
+    await user.click(within(grupo).getByRole("button", { name: "Cambiar ahora" }));
+    await screen.findByRole("alertdialog", { name: "¿Ejecutar esta acción ahora?" });
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(confirmarAccion).not.toHaveBeenCalled();
+    expect(within(grupo).getByRole("button", { name: "Cambiar ahora" })).toBeEnabled();
   });
 
   it("falls back to the notice's text without a structured digest", async () => {

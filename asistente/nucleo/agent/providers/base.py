@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+import json
 import logging
 from typing import Any, Literal, Protocol, runtime_checkable
 
@@ -241,6 +242,15 @@ class LLMProvider(Protocol):
         to read (it needs a vision-capable model).
         """
         ...
+
+
+def schema_in_prompt(system: str, schema: dict[str, Any]) -> str:
+    """``system`` followed by the JSON Schema the answer must match, for a request that cannot use the provider's
+    structured output; the caller validates the object it gets back."""
+    return (
+        f"{system}\n\nResponde ÚNICAMENTE con un objeto JSON válido que cumpla este JSON Schema, "
+        f"sin texto adicional:\n{json.dumps(schema, ensure_ascii=False)}"
+    )
 
 
 def normalize_history(history: list[dict[str, Any]] | None) -> list[dict[str, str]]:

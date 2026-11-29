@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 from collections.abc import Sequence
 import json
+import re
 from typing import Any
 
 from asistente.nucleo.agent.providers.base import (
@@ -22,13 +23,15 @@ from asistente.nucleo.agent.providers.base import (
     UsageCallback,
     normalize_history,
     report_usage,
+    schema_in_prompt,
     token_count,
 )
 
-# Non-streaming requests: 16k keeps a full answer + thinking comfortably under
-# the SDK's HTTP timeout. Streamed requests have no such ceiling, so they get
-# room to finish a long answer instead of being cut off mid-thought.
-_MAX_TOKENS = 16000
+# Every call is streamed (``_create`` and ``_stream``), so the HTTP timeout does not bound the length of an answer
+# and there is one ceiling for all of them. Adaptive thinking counts against ``max_tokens``: a tight ceiling cuts a
+# long reasoning step before its answer, and the retry pays for that thinking again. Batch requests
+# (``peticion_json``) are not streamed, and they have no client waiting on them either.
+_MAX_TOKENS = 64000
 
 # HTTP retries of the SDK on a failed call: each one may wait up to the timeout again.
 _REINTENTOS = 1
@@ -47,8 +50,6 @@ def limites_cliente() -> tuple[float, int]:
     return max(10.0, encargo / (_REINTENTOS + 1) - 5.0), _REINTENTOS
 
 
-_MAX_TOKENS_STREAMING = 64000
-
 # Models whose safety classifiers can decline a request with
 # ``stop_reason="refusal"``; for these we opt into the server-side fallback so a
 # false positive on a tax question is re-run on another model inside the same
@@ -62,6 +63,101 @@ _FALLBACK_BETA = "server-side-fallback-2026-07-01"
 # system prompt is a wasted breakpoint and is not sent.
 _CACHE_MIN_CARACTERES = 2048
 CACHE_TTLS = ("5m", "1h")
+
+# What ``output_config.format`` takes of JSON Schema, from Anthropic's documentation of structured outputs
+# ("JSON Schema limitations", read on 2026-11-28). A schema with anything else gets a 400.
+#
+# Constraints the grammar does not enforce: numerical, on the length of a string, and on an array beyond
+# ``minItems`` 0 or 1 (handled apart). They can go, because the caller checks the answer against its full schema.
+_RESTRICCIONES_NO_ADMITIDAS = frozenset(
+    {
+        "minimum",
+        "maximum",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
+        "multipleOf",
+        "minLength",
+        "maxLength",
+        "maxItems",
+        "uniqueItems",
+    }
+)
+# Keywords that say nothing about the shape of the answer.
+_ANOTACIONES = frozenset({"$schema", "$id", "$comment", "examples", "deprecated", "readOnly", "writeOnly"})
+# Keywords sent as they are (``default``, ``enum`` and ``const`` hold data, not schemas: nothing inside is touched).
+_TAL_CUAL = frozenset({"type", "required", "enum", "const", "default", "description", "title", "pattern", "$ref"})
+_FORMATOS_ADMITIDOS = frozenset(
+    {"date-time", "time", "date", "duration", "email", "hostname", "uri", "ipv4", "ipv6", "uuid"}
+)
+
+
+class _NoExpresableError(ValueError):
+    """The schema asks for something the structured-output grammar cannot produce."""
+
+
+def _es_objeto(nodo: dict[str, Any]) -> bool:
+    tipo = nodo.get("type")
+    return tipo == "object" or (isinstance(tipo, list) and "object" in tipo) or "properties" in nodo
+
+
+def _adaptar(nodo: Any) -> dict[str, Any]:
+    if not isinstance(nodo, dict):
+        raise _NoExpresableError("esquema booleano")
+    if "oneOf" in nodo and "anyOf" in nodo:
+        raise _NoExpresableError("oneOf junto a anyOf")
+    salida: dict[str, Any] = {}
+    for clave, valor in nodo.items():
+        if clave in _RESTRICCIONES_NO_ADMITIDAS or clave in _ANOTACIONES:
+            continue
+        if clave in _TAL_CUAL:
+            salida[clave] = valor
+        elif clave == "minItems":
+            if valor in (0, 1):
+                salida[clave] = valor
+        elif clave == "format":
+            if valor in _FORMATOS_ADMITIDOS:
+                salida[clave] = valor
+        elif clave in ("properties", "$defs", "definitions"):
+            salida[clave] = {nombre: _adaptar(sub) for nombre, sub in valor.items()}
+        elif clave == "items":
+            salida[clave] = _adaptar(valor)
+        elif clave in ("anyOf", "allOf", "oneOf"):
+            # ``oneOf`` is not accepted and the documentation says to send ``anyOf`` in its place.
+            salida["anyOf" if clave == "oneOf" else clave] = [_adaptar(sub) for sub in valor]
+        elif clave == "additionalProperties":
+            if valor is not False:
+                raise _NoExpresableError("objeto con claves libres")
+        else:
+            # ``not``, ``if``/``then``, ``patternProperties``, ``prefixItems``…: they change which answers are valid
+            # and the grammar has no equivalent.
+            raise _NoExpresableError(clave)
+    if _es_objeto(nodo):
+        if not nodo.get("properties") and nodo.get("additionalProperties") is not False:
+            raise _NoExpresableError("objeto sin propiedades declaradas")
+        salida["additionalProperties"] = False
+    elif not salida.keys() & {"type", "enum", "const", "anyOf", "allOf", "$ref"}:
+        raise _NoExpresableError("esquema sin tipo")
+    return salida
+
+
+def esquema_para_claude(schema: dict[str, Any]) -> dict[str, Any] | None:
+    """``schema`` as ``output_config.format`` accepts it, or None when structured output cannot express it.
+
+    A copy without the constraints the API rejects (``maxItems``, ``maxLength``, ``minimum``…, an unsupported
+    ``format``, ``minItems`` above 1) and with every object closed (``additionalProperties: false``), which the API
+    demands. The answer loses nothing by it: ``enrutado.fallo_de_esquema`` and each caller's own gate still check
+    it against the full schema.
+
+    None for a schema with an object whose keys are not declared (``{"type": "object"}``, or one that allows
+    additional properties), with a value of any type, or with a keyword the grammar has no equivalent for. Closing
+    such an object would be accepted, and then the model could only answer ``{}`` for it; the caller sends those
+    schemas in the prompt instead (``_json_kwargs``).
+    """
+    try:
+        return _adaptar(schema)
+    except _NoExpresableError:
+        return None
+
 
 _STOP_REASONS: dict[str, StopReason] = {
     "end_turn": "end",
@@ -255,7 +351,7 @@ class AnthropicProvider:
         import anthropic
 
         client = self._ensure_client()
-        params = self._params(kwargs, max_tokens=_MAX_TOKENS_STREAMING)
+        params = self._params(kwargs, max_tokens=_MAX_TOKENS)
         try:
             if self._refusal_fallback:
                 manager = client.beta.messages.stream(betas=[_FALLBACK_BETA], fallbacks="default", **params)
@@ -304,10 +400,16 @@ class AnthropicProvider:
                 for item in attachments
             ]
             content.append({"type": "text", "text": user})
+        messages = [{"role": "user", "content": content}]
+        adaptado = esquema_para_claude(schema)
+        if adaptado is None:
+            # Nothing structured output could enforce (see ``esquema_para_claude``): the schema travels in the
+            # prompt and the answer is plain text holding the JSON, which the caller validates as always.
+            return {"system": self._system(schema_in_prompt(system, schema)), "messages": messages}
         return {
             "system": self._system(system),
-            "messages": [{"role": "user", "content": content}],
-            "output_config": {"format": {"type": "json_schema", "schema": schema}},
+            "messages": messages,
+            "output_config": {"format": {"type": "json_schema", "schema": adaptado}},
         }
 
     def complete_json(
@@ -406,6 +508,9 @@ class AnthropicProvider:
         return ResultadoLote(custom_id=custom_id, error=f"Claude (lote): petición {tipo}", reintentable=True)
 
 
+_OBJETO_JSON = re.compile(r"\{.*\}", re.DOTALL)
+
+
 def _leer_json(response: Any) -> dict[str, Any]:
     """The JSON object of a structured-output response; ProviderError when there is none."""
     if response.stop_reason == "refusal":
@@ -416,7 +521,15 @@ def _leer_json(response: Any) -> dict[str, Any]:
     try:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
-        raise ProviderError(f"Claude devolvió JSON no válido: {text[:200]}", salida_invalida=True) from exc
+        # Without structured output (a schema sent in the prompt) the object may come inside a code fence or
+        # after a sentence: take what lies between the first and the last brace.
+        objeto = _OBJETO_JSON.search(text)
+        try:
+            data = json.loads(objeto.group(0)) if objeto else None
+        except json.JSONDecodeError:
+            data = None
+        if data is None:
+            raise ProviderError(f"Claude devolvió JSON no válido: {text[:200]}", salida_invalida=True) from exc
     if not isinstance(data, dict):
         raise ProviderError("Claude devolvió JSON que no es un objeto.", salida_invalida=True)
     return data

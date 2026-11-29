@@ -686,20 +686,6 @@ docker compose -f docs/despliegue/docker-compose.yml exec worker python -m asist
   `api` y `worker` arrancarían cada uno su propio demonio embebido, con los datos dentro del contenedor, y se
   perderían al reconstruirlo. Si no vas a montar ese servidor, deja `MEMORIA_CONVERSACIONES=false`.
 
-### Actualizar desde `hacienda_gpt` (paquete renombrado a `asistente`)
-
-- Las unidades de systemd, el `Dockerfile` y `docker-compose.yml` de `docs/despliegue/` ya usan
-  `asistente.plataforma.…`: vuelve a copiarlos (`cp docs/despliegue/systemd/* /etc/systemd/system/ &&
-  systemctl daemon-reload`) y `ReadWritePaths` apunta ahora a `asistente/ambitos/hipoteca/data`.
-- Las líneas de cron y los scripts con `python -m hacienda_gpt.…` siguen funcionando durante una versión (el
-  paquete de compatibilidad `hacienda_gpt` las redirige y avisa en stderr con la ruta nueva); cámbialas antes
-  de la siguiente.
-- Nada de lo guardado cambia: ni las bases de datos (las sumas de las migraciones ya aplicadas son las mismas),
-  ni los nombres de los ficheros legales en el registro de lecturas y en el estado de la recodificación
-  (`modulos/<ámbito>/data/…`), ni los consumidores del bus. Una variante promovida en
-  `hacienda_gpt/evaluacion/variante_activa.json` se sigue leyendo mientras no exista la nueva
-  (`asistente/nucleo/evaluacion/variante_activa.json`).
-
 ---
 
 ## 9. App instalable (PWA) y avisos en el móvil

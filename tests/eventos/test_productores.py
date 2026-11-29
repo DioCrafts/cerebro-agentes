@@ -44,9 +44,10 @@ def test_a_fact_change_emits_names_only_in_the_same_transaction(tmp_path) -> Non
     assert [(t, c) for t, c, _ in eventos] == [(PERFIL_CAMBIADO, "c1"), (PERFIL_CAMBIADO, "c1")]
     assert eventos[0][2] == {"hechos": ["agua_personas", "comunidad_autonoma"], "borrados": []}
     assert eventos[1][2] == {"hechos": ["agua_personas"], "borrados": []}
-    # Values never travel with the event.
+    # Values never travel with the event. Only the payload is read: ``created_at`` carries microseconds, and
+    # one run in a hundred they happen to spell "4.0".
     with sqlite3.connect(db) as conn:
-        volcado = str(conn.execute("SELECT * FROM eventos").fetchall())
+        volcado = str(conn.execute("SELECT payload_json FROM eventos").fetchall())
     assert "Madrid" not in volcado and "4.0" not in volcado
 
 

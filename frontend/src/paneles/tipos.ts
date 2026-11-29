@@ -112,11 +112,10 @@ export interface DefinicionPanel {
    * How the shell shows it (docs/ui/sistema-de-diseno.md, «Página o diálogo»):
    *   "pagina"  — in the main column, instead of the conversation, under its tab; for work that takes a while.
    *   "dialogo" — a side sheet over the conversation (HojaLateral); for a quick look or a quick change.
-   *   absent    — a panel not yet migrated: it draws its own overlay, as before.
-   * A migrated panel's component renders only its content: the shell puts the title, icon and frame.
+   * The panel's component renders only its content: the shell puts the title, icon and frame.
    */
-  presentacion?: "pagina" | "dialogo";
-  /** Subtitle of the sheet or description of the page (migrated panels). */
+  presentacion: "pagina" | "dialogo";
+  /** Subtitle of the sheet or description of the page. */
   descripcion?: string;
   /** Width of the side sheet ("dialogo"): 480px by default. */
   ancho?: "medium" | "large" | "xlarge";

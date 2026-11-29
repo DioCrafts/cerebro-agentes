@@ -139,7 +139,8 @@ def test_una_lectura_se_ejecuta_y_queda_auditada_sin_valores(ctx: ContextoServid
     assert falso.ejecutadas == [("calcular", {"capital": 1000})]
     (evento,) = [e for e in ctx.cases.list_audit_events("c1") if e.get("event_type") == "mcp_herramienta"]
     assert evento["herramienta"] == "pruebas_calcular" and evento["argumentos_recibidos"] == ["capital"]
-    assert "1000" not in str(evento)
+    # ``event_time`` is left out: its microseconds can spell the figure by chance.
+    assert "1000" not in str({k: v for k, v in evento.items() if k != "event_time"})
 
 
 def test_una_herramienta_que_actua_nunca_se_ejecuta(ctx: ContextoServidor, falso: _Modulo) -> None:

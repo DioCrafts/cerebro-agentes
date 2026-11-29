@@ -1,8 +1,11 @@
 import os
 import socket
+import sys
 import tempfile
 
 import pytest
+
+from tests.aislamiento import DATA, diferencias, huella
 
 # The format watch (asistente/conocimiento/formatos.py) records every real read under ./data by default.
 # Switched off through the environment, before ``settings`` is first imported, so that it also holds
@@ -19,6 +22,12 @@ os.environ["FORMAT_DIR"] = os.path.join(tempfile.gettempdir(), "hacienda-tests-f
 # Same for the baseline of the household modules' BOE sources (params-check).
 os.environ["MODULOS_FUENTES_STATE_PATH"] = os.path.join(
     tempfile.gettempdir(), "hacienda-tests-formatos", "_modulos_fuentes.json"
+)
+# The cases' database: the default is ./data/decision_state.sqlite3, the one ``make dev`` works on. Every test gets
+# its own below (``_sin_claves_ni_estado_real``); this covers what runs outside a test function (imports, and
+# module- or session-scoped fixtures), which would otherwise still see the default.
+os.environ["DECISION_STATE_DB_PATH"] = os.path.join(
+    tempfile.mkdtemp(prefix="cerebro-tests-estado-"), "decision_state.sqlite3"
 )
 
 
@@ -65,6 +74,56 @@ def _sin_claves_ni_estado_real(monkeypatch, tmp_path):
     ruta = str(tmp_path / "decision_state.sqlite3")
     monkeypatch.setenv("DECISION_STATE_DB_PATH", ruta)
     monkeypatch.setattr(settings, "DECISION_STATE_DB_PATH", ruta, raising=False)
+
+
+# Process-wide stores keyed by database path: ``(module, attribute)``. A module that was never imported is skipped.
+_ALMACENES_POR_RUTA = (
+    ("asistente.plataforma.api.api", "_accion_stores"),
+    ("asistente.plataforma.auth.deps", "_stores"),
+    ("asistente.plataforma.api.routers.evaluacion", "_stores"),
+    ("asistente.plataforma.api.routers.push", "_stores"),
+)
+
+
+@pytest.fixture(autouse=True)
+def _sin_almacenes_de_otro_test():
+    """The API keeps one store per database file for the whole process. Each test has its own file, so the stores
+    of the test that just finished are forgotten: none outlives its ``tmp_path`` and the caches do not grow with
+    the suite."""
+    yield
+    api = sys.modules.get("asistente.plataforma.api.api")
+    if api is not None:
+        api._build_case_store.cache_clear()
+        api._build_notification_store.cache_clear()
+    for modulo, atributo in _ALMACENES_POR_RUTA:
+        cargado = sys.modules.get(modulo)
+        if cargado is not None:
+            getattr(cargado, atributo).clear()
+
+
+_huella_de_data = [huella(DATA)]
+
+
+@pytest.fixture(autouse=True)
+def _data_intacto():
+    """No test creates, modifies or deletes anything under ./data (the databases and state of ``make dev``): the
+    directory is photographed after every test and whatever changed fails the test that was running.
+
+    With the application running against the same checkout, ./data changes on its own and this would blame the
+    tests: ``TESTS_SIN_VIGILAR_DATA=1`` switches the watch off for that run."""
+    yield
+    if os.environ.get("TESTS_SIN_VIGILAR_DATA"):
+        return
+    despues = huella(DATA)
+    cambios = diferencias(_huella_de_data[0], despues)
+    _huella_de_data[0] = despues
+    if cambios:
+        pytest.fail(
+            "El test ha tocado ./data, el directorio de la aplicación real: "
+            + "; ".join(cambios)
+            + ". Dale su ruta en tmp_path (o TESTS_SIN_VIGILAR_DATA=1 si la aplicación está en marcha).",
+            pytrace=False,
+        )
 
 
 @pytest.fixture(autouse=True)

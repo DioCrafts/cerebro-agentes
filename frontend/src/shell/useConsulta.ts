@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CaseState, ProgressEvent } from "../api";
 import { createCase, deleteCaseFact, streamAgent, updateCaseFact } from "../api";
 import type { TurnoConCerebro } from "../components/ProcedenciaRespuesta";
+import { useConfirmar } from "../components/useConfirmar";
 import { conversacionDeVuelta } from "../lib/correo";
 import { newId } from "../lib/id";
 import { activityRows, sourceAnchorId } from "../lib/presentation";
@@ -61,6 +62,7 @@ export function useConsulta({
   // two submits fired before the next render would both see it as null.
   const busyRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
+  const confirmar = useConfirmar();
   const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const lastTurnRef = useRef<HTMLElement | null>(null);
@@ -254,9 +256,11 @@ export function useConsulta({
     setComposerSeed((seed) => ({ id: seed.id + 1, text: "" }));
   }
 
-  function remove(id: string) {
+  async function remove(id: string) {
     const target = conversations.find((c) => c.id === id);
-    if (!target || !window.confirm(`¿Eliminar la consulta «${target.title}»? No se puede deshacer.`)) return;
+    if (!target) return;
+    const si = await confirmar("¿Eliminar la conversación?", `«${target.title}» se borra de este navegador. No se puede deshacer.`, "Eliminar");
+    if (!si) return;
     if (id === activeId) switchTo(newId());
     setConversations((prev) => prev.filter((c) => c.id !== id));
   }

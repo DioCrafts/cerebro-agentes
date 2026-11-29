@@ -68,6 +68,32 @@ def _thread_safe_singleton[T](factory: Callable[[], T]) -> Callable[[], T]:
     return wrapper
 
 
+def _uno_por_ruta[T](fabrica: Callable[[str], T]) -> Callable[[], T]:
+    """One store per database file, with ``settings.DECISION_STATE_DB_PATH`` read on every call.
+
+    The path used to be imported by value and the store kept for the whole process, so whoever pointed the
+    setting somewhere else after the first request (the test suite does, once per test) kept getting the store
+    of the first path, and the tests wrote into ``./data``. Keyed by path, like ``auth.deps.get_auth_store``:
+    the schema DDL still runs once per file, not once per request. ``cache_clear()`` forgets every store.
+    """
+    lock = threading.Lock()
+    por_ruta: dict[str, T] = {}
+
+    def wrapper() -> T:
+        ruta = str(settings.DECISION_STATE_DB_PATH)
+        with lock:
+            if ruta not in por_ruta:
+                por_ruta[ruta] = fabrica(ruta)
+            return por_ruta[ruta]
+
+    def cache_clear() -> None:
+        with lock:
+            por_ruta.clear()
+
+    wrapper.cache_clear = cache_clear  # ty: ignore[missing-attribute]  # same as above
+    return wrapper
+
+
 from asistente.ambitos.fiscal.calculo.calendario import Vencimiento, aviso_festivos, proximos_vencimientos
 from asistente.ambitos.fiscal.calculo.optimizador import PlanOptimo, Restricciones, detalle_a_texto
 from asistente.ambitos.fiscal.calculo.params import EjercicioNoDisponibleError, ejercicios_disponibles
@@ -109,6 +135,7 @@ from asistente.nucleo.modulos.preferencias import modulos_activos_para_caso
 from asistente.nucleo.proactive.bandeja import avisos_de_modulos, kind_de
 from asistente.nucleo.proactive.jobs import ejecutar_bandejas_propias, hoy_en_espana
 from asistente.nucleo.proactive.store import Notification, NotificationStore
+from asistente.plataforma import settings
 from asistente.plataforma.api import sse
 from asistente.plataforma.api.observability import ApiMetrics, observability_middleware
 from asistente.plataforma.api.routers import auth as auth_router
@@ -155,7 +182,6 @@ from asistente.plataforma.settings import (
     AGENT_MAX_TURNOS_SIMULTANEOS,
     AGENT_STREAM_ESPERA_SEGUNDOS,
     API_RATE_LIMIT_PER_MIN,
-    DECISION_STATE_DB_PATH,
 )
 
 _logger = logging.getLogger(__name__)
@@ -256,12 +282,11 @@ app.add_middleware(BodySizeLimitMiddleware)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts_permitidos())
 
 
-@_thread_safe_singleton
-def _build_case_store() -> SQLiteCaseStateStore:
-    # Single configurable store (DECISION_STATE_DB_PATH).
-    # Cached so the schema DDL and the SQLite connection are set up once,
-    # not rebuilt on every request (mirrors _build_agent).
-    return SQLiteCaseStateStore(DECISION_STATE_DB_PATH)
+@_uno_por_ruta
+def _build_case_store(ruta: str) -> SQLiteCaseStateStore:
+    # The store of the configured file (DECISION_STATE_DB_PATH), cached so the schema DDL runs once per file
+    # and not on every request.
+    return SQLiteCaseStateStore(ruta)
 
 
 def get_case_store() -> SQLiteCaseStateStore:
@@ -269,10 +294,10 @@ def get_case_store() -> SQLiteCaseStateStore:
     return _build_case_store()
 
 
-@_thread_safe_singleton
-def _build_notification_store() -> NotificationStore:
+@_uno_por_ruta
+def _build_notification_store(ruta: str) -> NotificationStore:
     # Same SQLite file as the cases, so one backup covers both.
-    return NotificationStore(DECISION_STATE_DB_PATH)
+    return NotificationStore(ruta)
 
 
 def get_notification_store() -> NotificationStore:
@@ -1291,7 +1316,6 @@ class DocumentRequest(BaseModel):
 @_thread_safe_singleton
 def _build_document_provider() -> LLMProvider:
     from asistente.nucleo.agent.providers import create_provider
-    from asistente.plataforma import settings
 
     # Locating labelled figures in a document is a constrained task: low effort.
     return medir(create_provider(effort=settings.DECISION_EXTRACTOR_EFFORT), "documentos")

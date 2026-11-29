@@ -7,7 +7,7 @@
 //
 // Design system: like every notice it is a row of the inbox's Box (no box of its own). The points are a numbered Box
 // list; «¿Por qué?» is a Details; a proposal is a small Box with its buttons, and an action with effects outside the
-// app asks again in a ConfirmationDialog (useConfirm).
+// app asks again in the confirmation dialog every pending action shares (useConfirmarAccion).
 
 import { useEffect, useState } from "react";
 
@@ -17,9 +17,10 @@ import { confirmarAccion, rechazarAccion } from "../apiModulos";
 import { cancelarTarea, confirmarPaso, crearTarea, operarTarea } from "../apiTareas";
 import { errorMessage } from "../lib/memoria";
 import { formatDate, relativeTime } from "../lib/presentation";
-import { Button, Caja, CargandoTexto, CounterLabel, Details, Flash, Label, useConfirm } from "../ui";
+import { Button, Caja, CargandoTexto, CounterLabel, Details, Flash, Label } from "../ui";
 import { CalendarIcon, CheckIcon, ChevronRightIcon, CommentDiscussionIcon, ShieldCheckIcon, TasklistIcon, XIcon } from "../ui/iconos";
 import { RichText } from "./RichText";
+import { useConfirmarAccion } from "./useConfirmar";
 
 interface RepasoCardProps {
   notification: AdvisorNotification;
@@ -169,7 +170,7 @@ function Propuesta({ propuesta: p, caseId, onChanged }: { propuesta: PropuestaRe
   const [mensaje, setMensaje] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tareaCreada, setTareaCreada] = useState<string | null>(null);
-  const confirmar = useConfirm();
+  const preguntarAntesDeEjecutar = useConfirmarAccion();
 
   async function ejecutar(accion: () => Promise<unknown>, exito: string, siguiente: Paso = "hecho") {
     setPaso("enviando");
@@ -188,13 +189,7 @@ function Propuesta({ propuesta: p, caseId, onChanged }: { propuesta: PropuestaRe
   }
 
   async function confirmarYEjecutar() {
-    const si = await confirmar({
-      title: "¿Lo hago ahora?",
-      content: `${p.resumen}. Esto tiene efectos fuera de la app.`,
-      confirmButtonContent: "Sí, confirmar",
-      cancelButtonContent: "Cancelar",
-      confirmButtonType: "primary",
-    });
+    const si = await preguntarAntesDeEjecutar(p.resumen);
     if (si) await ejecutar(() => confirmarAccion(p.ref), "Confirmada: se ha ejecutado la acción. Mira el resultado en «Acciones pendientes».");
   }
 

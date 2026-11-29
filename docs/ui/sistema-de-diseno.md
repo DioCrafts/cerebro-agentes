@@ -57,9 +57,8 @@ Cada panel del registro (`src/paneles/registro.ts`) declara cómo se muestra con
 
 - `"pagina"`: ocupa el contenido, bajo su pestaña, en lugar de la conversación, con un `PageHeader` (icono, título y descripción). Es para trabajo que lleva un rato y se consulta a pantalla completa: simulador, autónomos, optimizador, planificador, tareas, investigar, revisión, Áreas o Tus datos.
 - `"dialogo"`: hoja lateral sobre la conversación (`ui/HojaLateral`), para echar un vistazo o hacer un cambio rápido sin perder el hilo: avisos, preferencias, lo que sé de ti, avisos en el móvil.
-- sin `presentacion`: panel todavía sin migrar. Dibuja su propia capa, como antes.
 
-En los dos primeros casos el componente del panel pinta solo su contenido; el shell pone el marco, el título (`titulo`), el subtítulo (`descripcion`) y el icono. Los dos marcos siguen montados al cerrarse, así que lo que el usuario escribió sigue ahí al volver. La hoja admite `ancho: "medium" | "large" | "xlarge"` (480, 640 o 960 px; en móvil ocupa toda la pantalla).
+En los dos casos el componente del panel pinta solo su contenido; el shell pone el marco, el título (`titulo`), el subtítulo (`descripcion`) y el icono. Los dos marcos siguen montados al cerrarse, así que lo que el usuario escribió sigue ahí al volver. La hoja admite `ancho: "medium" | "large" | "xlarge"` (480, 640 o 960 px; en móvil ocupa toda la pantalla).
 
 Si un panel necesita acciones propias (actualizar, abrir otra cosa), van en una fila de botones `size="small"` al principio del contenido, alineada a la derecha, como en el panel de avisos.
 
@@ -77,7 +76,7 @@ Todo se importa de `src/ui` (componentes) y de `src/ui/iconos` (Octicons).
 | Botones | `Button` (`variant="primary"` para la acción principal, una por vista; `"danger"` para borrar; `"invisible"` para acciones secundarias), `IconButton` con `aria-label` |
 | Etiquetas de estado o importes | `Label` (`accent`, `success`, `attention`, `danger`, `done`, `secondary`), `StateLabel`, `CounterLabel` |
 | Formularios | `FormControl` con `FormControl.Label`, `FormControl.Caption` y `FormControl.Validation`; `TextInput`, `Textarea`, `Select`, `Checkbox`, `Radio`, `ToggleSwitch` |
-| Una confirmación | `useConfirm()` o `ConfirmationDialog`, nunca `window.confirm` en código migrado |
+| Una confirmación | `useConfirmar()` (`src/components/useConfirmar.tsx`); para una acción pendiente, `useConfirmarAccion()`, que enseña su resumen. Nunca `window.confirm` |
 | Menús | `ActionMenu` con `ActionList` |
 | Navegación dentro de un panel | `SegmentedControl` (2 a 5 vistas de lo mismo) o `NavList` |
 | Un texto de la app en Markdown (respuestas, avisos) | `RichText` (pinta `.markdown-body` y las citas `[F2]`) |
@@ -150,7 +149,7 @@ Antes y después, en código:
 
 - Las hojas laterales (`HojaLateral`) son `role="dialog"` con `aria-modal`, nombre (el título) y descripción (el subtítulo). Atrapan el foco mientras están abiertas, se cierran con Escape y, al cerrarse, el shell devuelve el foco a lo que las abrió. La prueba `PanelHost.test.tsx` lo cubre.
 - Una página que se abre recibe el foco en su sección, nombrada con su título.
-- Los paneles heredados conservan su trampa de foco (`FocoEnDialogo` en `PanelHost`).
+- Una confirmación (`useConfirmar`, `useConfirmarAccion`) se abre con el foco en «Cancelar»: pulsar Intro sin mirar cierra el diálogo y no ejecuta nada.
 - Hay enlace para saltar al contenido, un único `h1` (las migas de la cabecera) y `h2` y `h3` por debajo.
 - Los iconos decorativos no llevan etiqueta (los Octicons son `aria-hidden` por defecto); todo `IconButton` lleva `aria-label`.
 - No uses el color como único indicador: «Urgente» es una etiqueta con texto, no solo un borde rojo.

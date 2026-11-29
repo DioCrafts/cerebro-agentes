@@ -164,7 +164,11 @@ body {
   margin: 0;
   background: var(--bgColor-default);
   color: var(--fgColor-default);
-  /* Primer's body text: 14px / 1.5, system font stack. */
+}
+/* Primer's body text (14px / 1.5, system font stack) goes on `body` only. Primer sizes type and spacing in `rem`:
+   with the shorthand on `html` too, the root dropped to 14px, the body text came out at 12.25px and the small
+   text at 10.5px. The root keeps the browser's 16px (or whatever the user chose). */
+body {
   font: var(--text-body-shorthand-medium);
   font-family: var(--fontStack-sansSerif);
   -webkit-font-smoothing: antialiased;

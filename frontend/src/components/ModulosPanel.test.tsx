@@ -114,9 +114,23 @@ describe("ModulosPanel", () => {
     const pendientes = screen.getByRole("region", { name: "Pendiente de tu confirmación" });
     await user.click(within(pendientes).getByRole("button", { name: "Confirmar" }));
     const dialogo = await screen.findByRole("alertdialog", { name: "¿Ejecutar esta acción ahora?" });
+    expect(dialogo).toHaveTextContent(accion.resumen);
     expect(props.onDecide).not.toHaveBeenCalled();
     await user.click(within(dialogo).getByRole("button", { name: "Sí, ejecutarla ahora" }));
     await waitFor(() => expect(props.onDecide).toHaveBeenCalledWith("a1", true));
+  });
+
+  it("the confirmation opens with the focus on cancel, so Enter twice runs nothing", async () => {
+    const user = userEvent.setup();
+    const props = montar({ acciones: [accion] });
+    const pendientes = screen.getByRole("region", { name: "Pendiente de tu confirmación" });
+    within(pendientes).getByRole("button", { name: "Confirmar" }).focus();
+    await user.keyboard("{Enter}");
+    const dialogo = await screen.findByRole("alertdialog", { name: "¿Ejecutar esta acción ahora?" });
+    expect(within(dialogo).getByRole("button", { name: "Cancelar" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(props.onDecide).not.toHaveBeenCalled();
   });
 
   it("the module's danger zone deactivates it after confirming", async () => {
