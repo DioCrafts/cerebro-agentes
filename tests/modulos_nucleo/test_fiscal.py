@@ -104,8 +104,8 @@ def test_el_ahorro_entre_escenarios_del_irpf_es_una_cifra_del_calculo_y_pasa_la_
     from asistente.ambitos.fiscal.herramientas import EjecucionFiscal
     from asistente.nucleo.cerebro.colaboracion import revisar_cifras
     from asistente.nucleo.cerebro.colaboracion.cifras import extraer_cifras
-    from asistente.nucleo.cerebro.colaboracion.modulos import renderizar_resultado
     from asistente.nucleo.cerebro.contrato import InformeEspecialista
+    from asistente.nucleo.modulos.puertas import renderizar
 
     argumentos = {
         "ejercicio": 2025,
@@ -125,7 +125,7 @@ def test_el_ahorro_entre_escenarios_del_irpf_es_una_cifra_del_calculo_y_pasa_la_
     herramienta = next(h for h in MODULO.herramientas if h.spec.name == "calcular_irpf")
     resultado = herramienta.ejecutar(argumentos, ContextoModulo(perfil={}, hoy=NOV, case_id="c-fiscal"))
     assert not resultado.es_error, resultado.contenido
-    texto = renderizar_resultado(resultado)
+    texto = renderizar(resultado, herramienta)
     assert f"Frente a «sin plan»: ahorra {ahorro.literal}" in texto
     ledger = EvidenceLedger()
     fid = ledger.register(

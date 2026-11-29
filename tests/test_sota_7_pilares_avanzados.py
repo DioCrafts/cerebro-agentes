@@ -583,7 +583,7 @@ class TestSota7PilaresAvanzados(unittest.TestCase):
                                 "estrategia": "regla_explicita_unidades_clinicas_y_energia",
                                 "instruccion_sistema": (
                                     "Clasifica con precisión estricta: biomarcadores en ng/mL o mmol/L van a 'salud'; "
-                                    "potencia en kW o tramos 2.0TD van a 'luz'.\nCatálogo:\n{especialistas}"
+                                    "potencia en kW o tramos 2.0TD van a 'luz'.\nEspecialista: {nombre}\nCatálogo:\n{instrucciones}"
                                 ),
                             }
                         ]
@@ -604,13 +604,13 @@ class TestSota7PilaresAvanzados(unittest.TestCase):
                 id="cal_1",
                 entrada="Mi ferritina está en 15 ng/mL",
                 esperado={"ambito": "salud", "requiere_calculo": True},
-                variables_plantilla={"especialistas": "salud, luz, inmobiliario"},
+                variables_plantilla={"nombre": "Hogar", "instrucciones": "salud, luz, inmobiliario"},
             ),
             EjemploCalibracion(
                 id="cal_2",
                 entrada="Optimiza mi tarifa 2.0TD en horario punta",
                 esperado={"ambito": "luz", "requiere_calculo": True},
-                variables_plantilla={"especialistas": "salud, luz, inmobiliario"},
+                variables_plantilla={"nombre": "Hogar", "instrucciones": "salud, luz, inmobiliario"},
             ),
         ]
 
@@ -622,15 +622,16 @@ class TestSota7PilaresAvanzados(unittest.TestCase):
             usar_dspy_nativo=False,
         )
         compilado = compilador.compilar(
-            rol="modulos",
+            rol="especialista",
             trainset=trainset,
-            prompt_inicial="Clasifica la consulta del usuario.\nEspecialistas:\n{especialistas}",
+            prompt_inicial="Eres {nombre}. Clasifica la consulta del usuario.\nEspecialistas:\n{instrucciones}",
         )
         self.assertLess(compilado.puntuacion_base, 1.0)
         self.assertEqual(compilado.puntuacion_compilada, 1.0)
         self.assertGreater(compilado.mejora_absoluta, 0.0)
-        # Validated Variante renders cleanly via `variantes.texto_prompt` with mandatory `{especialistas}` placeholder intact
-        renderizado = texto_prompt(compilado.variante, "modulos").format(especialistas="salud, luz")
+        # Validated Variante renders cleanly via `variantes.texto_prompt` with the role's mandatory placeholders intact
+        # (the «modulos» role was retired in 7be68d7; «especialista» takes {nombre} and {instrucciones}).
+        renderizado = texto_prompt(compilado.variante, "especialista").format(nombre="Hogar", instrucciones="salud, luz")
         self.assertIn("salud, luz", renderizado)
 
     def test_invariante_global_cero_codigo_legacy_en_repositorio(self) -> None:

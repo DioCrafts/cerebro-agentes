@@ -482,6 +482,12 @@ OTROS_EJECUTAR: dict[tuple[str, str], str] = {
     ("asistente/capacidades/investigacion/tareas.py", "super()"): "a capability's operation runner",
     ("asistente/capacidades/navegador/tareas.py", "ejecutor"): "a browser script runner",
     ("asistente/capacidades/peticion.py", "op"): "a capability operation, inside pedir()'s own gates",
+    ("asistente/capacidades/ordenador_local/modulo.py", "ops[operacion]"): (
+        "a capability operation, inside the module tool that the gates already run"
+    ),
+    ("asistente/capacidades/ordenador_local/modulo.py", "ops['preparar_edicion']"): (
+        "a capability operation, inside the module tool that the gates already run"
+    ),
     ("asistente/capacidades/registro.py", "op"): "a capability operation (registry validation)",
     ("asistente/nucleo/cerebro/cerebro.py", "turno.despachador"): "the brain's dispatcher",
     ("asistente/nucleo/consejo/expediente.py", "despachador"): "the council's dispatcher",
