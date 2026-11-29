@@ -93,7 +93,7 @@ def _sin_almacenes_de_otro_test():
     yield
     api = sys.modules.get("asistente.plataforma.api.api")
     if api is not None:
-        api._build_case_store.cache_clear()
+        api._build_gemelo_store.cache_clear()
         api._build_notification_store.cache_clear()
     for modulo, atributo in _ALMACENES_POR_RUTA:
         cargado = sys.modules.get(modulo)
@@ -171,6 +171,11 @@ def hindsight():
     """Every test's conversation memory talks to an in-memory Hindsight (``tests/recuerdos/falso.py``), never to the
     embedded daemon. Tests that check what was retained or recalled take this fixture and inspect it."""
     from asistente.nucleo.recuerdos import servicio
+
+    if not hasattr(servicio, "configurar_hindsight"):
+        # 9ad53ba replaced the Hindsight client with the in-process bitemporal memory: nothing to fake.
+        yield None
+        return
     from tests.recuerdos.falso import HindsightFalso
 
     falso = HindsightFalso()

@@ -130,7 +130,8 @@ from asistente.nucleo.decision.schemas import (
     parse_fiscal_year,
 )
 from asistente.nucleo.decision.turn_service import process_turn
-from asistente.nucleo.gemelo.modelo import ConflictoVersionGemeloError, GemeloDigital
+from asistente.nucleo.gemelo.almacen import ConflictoVersionGemeloError
+from asistente.nucleo.gemelo.modelo import GemeloDigital
 from asistente.nucleo.modulos.acciones import AccionPendiente, AccionStore
 from asistente.nucleo.modulos.contrato import Modulo
 from asistente.nucleo.modulos.perfil import TIPO_DE_HECHO, HechoInvalidoError, hecho_de_modulo, normalizar_valor
