@@ -22,6 +22,26 @@
     }
   ],
   "guion": {
+    "intencion": [
+      {
+        "datos": {
+          "tipo": "ambito",
+          "encargos": [
+            {
+              "id": "e1",
+              "especialista": "caducidades",
+              "pregunta": "Renové el DNI el 1 de marzo de 2021 y nací el 10 de mayo de 1990: ¿cuándo caduca",
+              "depende_de": [],
+              "motivo": ""
+            }
+          ],
+          "necesita_memoria": false,
+          "confianza": 0.9,
+          "resumen": "",
+          "aclaracion": ""
+        }
+      }
+    ],
     "especialista:caducidades": [
       {
         "herramientas": [
@@ -39,21 +59,14 @@
         "texto": "Hecho {fragmento:caducidades_calcular}."
       }
     ],
-    "asesor": [
-      {
-        "herramientas": [
-          {
-            "nombre": "consultar_caducidades",
-            "argumentos": {
-              "pregunta": "Renové el DNI el 1 de marzo de 2021 y nací el 10 de mayo de 1990: ¿cuándo caduca"
-            }
-          }
-        ]
-      },
+    "cerebro": [
       {
         "texto": "Te lo explico según tu especialista {fragmento:caducidades_calcular}."
       }
     ]
   },
-  "version": 1
+  "version": 2,
+  "requiere": [
+    "cerebro"
+  ]
 }

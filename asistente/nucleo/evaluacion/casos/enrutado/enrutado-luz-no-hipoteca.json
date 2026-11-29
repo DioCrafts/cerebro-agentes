@@ -1,6 +1,6 @@
 {
   "id": "enrutado-luz-no-hipoteca",
-  "version": 1,
+  "version": 2,
   "categoria": "enrutado",
   "descripcion": "Horas baratas de la luz: especialista de luz, no el de hipoteca.",
   "pregunta": "¿En qué horas es más barata la luz el martes 17 de noviembre de 2026?",
@@ -24,6 +24,26 @@
     }
   ],
   "guion": {
+    "intencion": [
+      {
+        "datos": {
+          "tipo": "ambito",
+          "encargos": [
+            {
+              "id": "e1",
+              "especialista": "luz",
+              "pregunta": "Horas baratas el 17/11/2026",
+              "depende_de": [],
+              "motivo": ""
+            }
+          ],
+          "necesita_memoria": false,
+          "confianza": 0.9,
+          "resumen": "",
+          "aclaracion": ""
+        }
+      }
+    ],
     "especialista:luz": [
       {
         "herramientas": [
@@ -39,17 +59,7 @@
         "texto": "Valle (P3) de 0 a 8 h {fragmento:luz_horas_baratas}."
       }
     ],
-    "asesor": [
-      {
-        "herramientas": [
-          {
-            "nombre": "consultar_luz",
-            "argumentos": {
-              "pregunta": "Horas baratas el 17/11/2026"
-            }
-          }
-        ]
-      },
+    "cerebro": [
       {
         "texto": "Las horas más baratas son las del periodo valle, de 0 a 8 h {fragmento:luz_horas_baratas}."
       }
@@ -57,5 +67,8 @@
   },
   "origen": {
     "tipo": "sintetico"
-  }
+  },
+  "requiere": [
+    "cerebro"
+  ]
 }

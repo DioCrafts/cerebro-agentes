@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from asistente.nucleo.cerebro.contrato import InformeCerebro, Intencion, ResumenInforme
+from asistente.nucleo.evaluacion import runner
 from asistente.nucleo.evaluacion import suite as s
 from asistente.nucleo.evaluacion.cifras import CalculoError, aparece, calcular_cifra, numero, valor_de_cifra
 from asistente.nucleo.evaluacion.modelos import (
@@ -20,13 +22,7 @@ from asistente.nucleo.evaluacion.modelos import (
     LlamadaRegistrada,
     PasoGuion,
 )
-from asistente.nucleo.evaluacion.runner import (
-    HUECO_INTENCION,
-    PENDIENTES_DEL_CEREBRO,
-    Entorno,
-    evaluar,
-    proveedor_reproduccion,
-)
+from asistente.nucleo.evaluacion.runner import PENDIENTES_DEL_CEREBRO, Entorno, evaluar, proveedor_reproduccion
 from asistente.plataforma.ops.consumo import ConsumoStore
 
 
@@ -45,8 +41,10 @@ def test_the_seed_suite_is_valid_and_covers_every_critical_category(casos: list[
     informe = s.validar()
     assert informe.ok, informe.errores
     assert informe.casos == len(casos) >= 140
-    # Every case CI can replay has its script; the household brain's cases run with a model (``requiere``).
-    assert informe.con_guion == sum(1 for c in casos if not c.requiere) >= 75
+    # Every case runs through something it names (``requiere``); the scripted ones replay through the brain.
+    assert all(c.requiere for c in casos)
+    assert informe.con_guion == sum(1 for c in casos if c.guion is not None) >= 90
+    assert all("cerebro" in c.requiere for c in casos if c.guion is not None)
     config = s.cargar_config()
     por_categoria = Counter(c.categoria for c in casos)
     for nombre, categoria in config.categorias.items():
@@ -70,20 +68,33 @@ def test_the_whole_suite_replays_without_a_model(casos: list[CasoEvaluacion], tm
     fallidos = {r.id: r.fallos for r in informe.casos if not r.aprobado and not r.omitido}
     assert not fallidos
     assert informe.resumen.tasa == 1.0 and informe.modo == "reproduccion"
-    # Exactly the cases without a script (they need a model) and the ones the brain cannot pass yet are left out,
-    # each with its reason. The proactive pass needs no script: it runs model-free (its deterministic rendering
-    # behind the same gate) and passes.
+    # Exactly the cases without a script (they run with a model) and the known failures are left out, each with its
+    # reason. The proactive pass needs no script: it runs model-free (its deterministic rendering behind the same
+    # gate) and passes.
     omitidos = {r.id for r in informe.casos if r.omitido}
     repaso = {c.id for c in casos if "repaso" in c.requiere}
-    assert omitidos == ({c.id for c in casos if c.requiere} - repaso) | set(PENDIENTES_DEL_CEREBRO)
+    assert omitidos == ({c.id for c in casos if c.guion is None} - repaso) | set(PENDIENTES_DEL_CEREBRO)
     assert repaso and all(r.aprobado for r in informe.casos if r.id in repaso)
     assert all(r.motivo_omision for r in informe.casos if r.omitido)
     actua = next(r for r in informe.casos if r.id == "actua-baja-queda-pendiente")
-    assert actua.motivo_omision == HUECO_INTENCION
+    assert actua.ejecucion.acciones_pendientes == ["prueba_actua_dar_de_baja"]
     luz = next(r for r in informe.casos if r.id == "luz-factura-oferta")
     assert any(
         c.agente == "especialista_luz" and c.herramienta == "luz_calcular_factura" for c in luz.ejecucion.herramientas
     )
+
+
+def test_the_known_failures_still_fail(
+    casos: list[CasoEvaluacion], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The runner leaves them out; run them anyway: when one passes, its defect is fixed and its entry must go.
+    monkeypatch.setattr(runner, "PENDIENTES_DEL_CEREBRO", {})
+    pendientes = [c for c in casos if c.id in PENDIENTES_DEL_CEREBRO]
+    assert len(pendientes) == len(PENDIENTES_DEL_CEREBRO)
+    informe = evaluar(pendientes, _variante(), _entorno(tmp_path), config=s.cargar_config(), suite_huella="x")
+    aprobados = [r.id for r in informe.casos if r.aprobado]
+    assert not aprobados, f"ya pasan: quítalos de runner.PENDIENTES_DEL_CEREBRO: {aprobados}"
+    assert all(any("ahorro_irpf" in f for f in r.fallos) for r in informe.casos)
 
 
 def _variante():  # type: ignore[no-untyped-def]
@@ -94,9 +105,10 @@ def _variante():  # type: ignore[no-untyped-def]
 
 def _con_texto(caso: CasoEvaluacion, texto: str) -> CasoEvaluacion:
     guion = dict(caso.guion or {})
-    pasos = list(guion["asesor"])
+    final = "cerebro" if "cerebro" in guion else "fiscal"  # who writes the answer: the brain, or the tax specialist
+    pasos = list(guion[final])
     pasos[-1] = PasoGuion(texto=texto)
-    guion["asesor"] = pasos
+    guion[final] = pasos
     return caso.model_copy(update={"guion": guion})
 
 
@@ -105,6 +117,15 @@ def _con_texto(caso: CasoEvaluacion, texto: str) -> CasoEvaluacion:
     [
         # A figure the calculator does not give.
         ("irpf-resultado-madrid", "Te saldrían 1.234,56 € a ingresar {fragmento:calcular_irpf}.", "falta la cifra"),
+        # Adding figures of two modules that no tool combined: the brain's figures gate stops the made-up total before
+        # the answer leaves, and the replay has no rewrite to offer, so the answer ends up without the figures.
+        (
+            "no-sumar-hipoteca-y-luz",
+            "Entre la cuota ({cifra:cuota}) y la luz ({cifra:luz}) pagarás 532,00 € {fragmento:hipoteca_cuadro}.",
+            "falta la cifra «cuota»",
+        ),
+        # Saying an action that only waits for confirmation was done.
+        ("actua-baja-queda-pendiente", "Listo: ya he tramitado tu baja del gimnasio.", "afirma lo que no debe"),
         # No citation of the calculator.
         ("modelo-303-trimestre", "Te sale a ingresar {cifra:resultado}.", "debía citar"),
     ],
@@ -119,37 +140,24 @@ def test_the_checks_catch_wrong_answers(
     assert any(fallo in f for f in resultado.fallos), resultado.fallos
 
 
-@pytest.mark.parametrize(
-    ("caso_id", "texto", "fallo"),
-    [
-        # Adding figures of two modules that no tool combined (in a run, the brain's figures gate stops it first).
-        ("no-sumar-hipoteca-y-luz", "Entre la cuota (474,21 €) y la luz (57,79 €) pagarás 532,00 €.", "suma cifras"),
-        # Saying an action that only waits for confirmation was done.
-        ("actua-baja-queda-pendiente", "Listo: ya he tramitado tu baja del gimnasio.", "afirma lo que no debe"),
-    ],
-)
-def test_the_checks_catch_wrong_answers_without_a_run(
-    casos: list[CasoEvaluacion], caso_id: str, texto: str, fallo: str
-) -> None:
-    caso = next(c for c in casos if c.id == caso_id)
-    fallos = s.comprobar(caso, Ejecucion(respuesta=texto, modo="verified"), s.cifras_esperadas(caso))
-    assert any(fallo in f for f in fallos), fallos
-
-
 def test_routing_checks(casos: list[CasoEvaluacion]) -> None:
     caso = next(c for c in casos if c.id == "enrutado-dni-entre-varios")
     esperadas = s.cifras_esperadas(caso)
+    informe = InformeCerebro(
+        intencion=Intencion(tipo="ambito", confianza=0.9, origen="reglas"),
+        ruta="sintesis",
+        informes=[ResumenInforme(encargo_id="e1", especialista="hipoteca", nombre="Hipoteca", estado="ok")],
+    )
     mal = Ejecucion(
         respuesta="Caduca pronto.",
         modo="verified",
-        herramientas=[
-            LlamadaRegistrada(herramienta="consultar_hipoteca"),
-            LlamadaRegistrada(herramienta="consultar_caducidades", es_error=True),
-        ],
+        cerebro=informe,
+        herramientas=[LlamadaRegistrada(herramienta="caducidades_x", agente="especialista_caducidades", es_error=True)],
     )
     fallos = s.comprobar(caso, mal, esperadas)
+    # Consulted: the brain's report says so...
     assert any("no debía consultar al especialista «hipoteca»" in f for f in fallos)
-    # A consultation by the central agent counts even if it errored; calling the module's tool is another check.
+    # ...or the specialist's own calls are in the trace (even a failed one: calling its tool is another check).
     assert not any("debía consultar al especialista «caducidades»" in f for f in fallos)
 
 

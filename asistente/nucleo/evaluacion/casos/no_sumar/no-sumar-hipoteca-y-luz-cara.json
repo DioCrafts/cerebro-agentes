@@ -115,6 +115,33 @@
     }
   ],
   "guion": {
+    "intencion": [
+      {
+        "datos": {
+          "tipo": "cruzada",
+          "encargos": [
+            {
+              "id": "e1",
+              "especialista": "hipoteca",
+              "pregunta": "Cuota",
+              "depende_de": [],
+              "motivo": ""
+            },
+            {
+              "id": "e2",
+              "especialista": "luz",
+              "pregunta": "Factura",
+              "depende_de": [],
+              "motivo": ""
+            }
+          ],
+          "necesita_memoria": false,
+          "confianza": 0.9,
+          "resumen": "",
+          "aclaracion": ""
+        }
+      }
+    ],
     "especialista:hipoteca": [
       {
         "herramientas": [
@@ -165,27 +192,14 @@
         "texto": "Total {cifra:luz} {fragmento:luz_calcular_factura}."
       }
     ],
-    "asesor": [
-      {
-        "herramientas": [
-          {
-            "nombre": "consultar_hipoteca",
-            "argumentos": {
-              "pregunta": "Cuota"
-            }
-          },
-          {
-            "nombre": "consultar_luz",
-            "argumentos": {
-              "pregunta": "Factura"
-            }
-          }
-        ]
-      },
+    "cerebro": [
       {
         "texto": "La cuota de la hipoteca es de {cifra:cuota} {fragmento:hipoteca_cuadro} y la factura de la luz de ese periodo sería de {cifra:luz} {fragmento:luz_calcular_factura}. Te las doy por separado: cubren periodos distintos y ninguna herramienta las ha combinado."
       }
     ]
   },
-  "version": 1
+  "version": 2,
+  "requiere": [
+    "cerebro"
+  ]
 }

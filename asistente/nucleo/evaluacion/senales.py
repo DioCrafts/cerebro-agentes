@@ -6,8 +6,8 @@ nothing is kept after the case is erased:
 
 * ``afirmacion_rechazada`` — the verifier marked claims as unsupported or only partly supported;
 * ``error_herramienta`` — a tool returned an error;
-* ``especialista_sin_resultado`` — the central agent consulted a module specialist that answered without
-  using any of its tools (typically «no es mi ámbito»): a likely misroute;
+* ``especialista_sin_resultado`` — the household brain consulted a module specialist that did not answer, or answered
+  without using any of its tools (typically «no es mi ámbito»): a likely misroute;
 * ``repregunta`` — the user asked (almost) the same thing again right after, or opened with a correction;
 * ``puerta_cifras`` — the household brain's figures gate still found problems in the FINAL answer (after its
   revisions): a figure with no origin, a sum no tool made, a figure attributed to the wrong specialist;
@@ -41,7 +41,6 @@ TipoSenal = Literal[
 # Signals that, with the owner's standing consent, become candidate cases (lower priority than a 👎).
 SENALES_DEBILES: frozenset[str] = frozenset({"puerta_cifras", "afirmacion_rechazada", "repregunta", "abstencion"})
 
-_SIN_FRAGMENTOS_RE = re.compile(r"especialista \S+: 0 fragmento")
 _PALABRA_RE = re.compile(r"\w{4,}", re.UNICODE)
 _CORRECCION_RE = re.compile(
     r"^\s*(no[,.!]|eso no|no es eso|te he dicho|te dije|otra vez|vuelve a|est[aá] mal|te equivocas|"
@@ -91,29 +90,7 @@ def senales_de_turno(evento: dict[str, Any], turno: int) -> list[Senal]:
                     detalle=f"llamada por {entrada.get('agent') or 'asesor'}",
                 )
             )
-    for entrada in traza:
-        herramienta = str(entrada.get("tool") or "")
-        if not herramienta.startswith("consultar_") or (entrada.get("agent") or "asesor") != "asesor":
-            continue
-        modulo = herramienta.removeprefix("consultar_")
-        propias = [
-            t
-            for t in traza
-            if t.get("agent") == f"especialista_{modulo}"
-            and t.get("tool") != "leer_expediente"
-            and not t.get("is_error")
-        ]
-        sin_fragmentos = bool(_SIN_FRAGMENTOS_RE.search(str(entrada.get("summary") or "")))
-        if not propias and (sin_fragmentos or entrada.get("is_error")):
-            senales.append(
-                Senal(
-                    tipo="especialista_sin_resultado",
-                    turno=turno,
-                    herramienta=herramienta,
-                    modulo=modulo,
-                    detalle="el especialista no usó ninguna herramienta (posible consulta fuera de su ámbito)",
-                )
-            )
+    senales.extend(_especialistas_sin_resultado(evento, traza, turno))
     if evento.get("mode") == "abstained":
         senales.append(Senal(tipo="abstencion", turno=turno, detalle="el asistente se abstuvo"))
     for clave in ("informe_cerebro", "cerebro"):
@@ -133,6 +110,41 @@ def senales_de_turno(evento: dict[str, Any], turno: int) -> list[Senal]:
         if isinstance(contadas, int) and not isinstance(contadas, bool) and contadas > 0:
             senales.append(Senal(tipo="puerta_cifras", turno=turno, detalle=f"{contadas} violaciones"))
             break
+    return senales
+
+
+def _especialistas_sin_resultado(evento: dict[str, Any], traza: Sequence[dict[str, Any]], turno: int) -> list[Senal]:
+    """Module specialists of the brain's report that did not answer, or answered with no tool of their own."""
+    informe = evento.get("informe_cerebro")
+    informes = [
+        i for i in (informe.get("informes") if isinstance(informe, dict) else None) or [] if isinstance(i, dict)
+    ]
+    senales: list[Senal] = []
+    for resumen in informes:
+        modulo = str(resumen.get("especialista") or "")
+        if not modulo or modulo in ("fiscal", "cerebro"):
+            continue
+        propias = [
+            t
+            for t in traza
+            if t.get("agent") == f"especialista_{modulo}"
+            and t.get("tool") != "leer_expediente"
+            and not t.get("is_error")
+        ]
+        if resumen.get("estado") == "ok" and propias:
+            continue
+        senales.append(
+            Senal(
+                tipo="especialista_sin_resultado",
+                turno=turno,
+                modulo=modulo,
+                detalle=(
+                    "el especialista no usó ninguna herramienta (posible consulta fuera de su ámbito)"
+                    if resumen.get("estado") == "ok"
+                    else f"el especialista no respondió ({resumen.get('estado')})"
+                ),
+            )
+        )
     return senales
 
 

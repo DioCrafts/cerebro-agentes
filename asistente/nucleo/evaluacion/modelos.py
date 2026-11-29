@@ -8,6 +8,9 @@ A suite case is a JSON file under ``asistente/nucleo/evaluacion/casos/``. It car
   (computed by re-running a deterministic calculator on the snapshot, never written by hand nor taken
   from a model), which claims must not appear, how many citations are required, which modes are
   acceptable, whether an ``actua`` call must stay pending;
+* optional **trajectory assertions** (``trayectoria``) about HOW the answer was reached — which sources it read,
+  whether it checked the law's validity, used the calculator, left effects pending, stayed within a budget — checked on
+  the turn's :class:`~asistente.nucleo.evaluacion.modelos_trayectoria.Trayectoria` (see :mod:`.modelos_trayectoria`);
 * an optional **rubric** for an LLM judge, gated deterministically (see :mod:`asistente.nucleo.evaluacion.juez`);
 * an optional **script** (``guion``) of a reference run, replayed without any model in CI to prove the case
   is satisfiable and the harness, tools and specialists work end to end.
@@ -30,6 +33,7 @@ from asistente.nucleo.cerebro.contrato import (
     TipoViolacion,
 )
 from asistente.nucleo.evaluacion.modelos_consejo import ExpDictamen, ExpInvarianza, FixtureConsejo, SalidaConsejo
+from asistente.nucleo.evaluacion.modelos_trayectoria import AsercionTrayectoria, LlamadaModelo, clave_de
 
 
 class _Modelo(BaseModel):
@@ -83,7 +87,7 @@ class CalculoEsperado(_Modelo):
 class ExpHerramientaLlamada(_Modelo):
     tipo: Literal["herramienta_llamada"]
     herramienta: str = Field(min_length=1)
-    # "asesor" (the central agent) or "especialista_<clave>"; None = anyone.
+    # "asesor" (the tax specialist's label in the trace), "especialista_<clave>" or "cerebro"; None = anyone.
     agente: str | None = None
     min_veces: int = Field(default=1, ge=1)
 
@@ -325,20 +329,27 @@ class LlamadaGuion(_Modelo):
 
 
 class PasoGuion(_Modelo):
-    """One model turn of a reference run: tool calls, or the final text.
+    """One model turn of a reference run: tool calls, the final text, or a structured answer (``datos``: the JSON a
+    model would return, e.g. the brain's plan in the ``intencion`` conversation).
 
     The text may use ``{cifra:<nombre>}`` (the figure computed for that expectation) and
-    ``{fragmento:<herramienta>}`` (the id of the latest fragment that tool produced in this conversation).
+    ``{fragmento:<herramienta>}`` (the id of the latest fragment that tool produced in this turn).
     """
 
     herramientas: list[LlamadaGuion] = Field(default_factory=list)
     texto: str | None = None
+    datos: dict[str, Any] | None = None
 
     @model_validator(mode="after")
     def _uno(self) -> PasoGuion:
-        if bool(self.herramientas) == (self.texto is not None):
-            raise ValueError("cada paso del guion lleva «herramientas» o «texto», no ambos ni ninguno")
+        if sum((bool(self.herramientas), self.texto is not None, self.datos is not None)) != 1:
+            raise ValueError("cada paso del guion lleva «herramientas», «texto» o «datos», uno solo")
         return self
+
+
+# Conversations of a script, as the household brain opens them: the tax specialist, each module specialist, the
+# brain's own synthesis, and the plan of its intent model (only read when the rules are not confident).
+CONVERSACION_GUION_RE = r"fiscal|cerebro|intencion|especialista:[a-z0-9_]+"
 
 
 class Expediente(_Modelo):
@@ -398,6 +409,8 @@ class CasoEvaluacion(_Modelo):
     modulos: list[str] = Field(default_factory=list)
     expediente: Expediente | None = None
     expectativas: list[Expectativa] = Field(default_factory=list)
+    # Assertions about the path of the turn (tools, arguments, sources, effects, budget), checked on its trajectory.
+    trayectoria: list[AsercionTrayectoria] = Field(default_factory=list)
     rubrica: Rubrica | None = None
     guion: dict[str, list[PasoGuion]] | None = None
     # DGT consulta hidden from retrieval while this case runs (the answer key).
@@ -420,8 +433,11 @@ class CasoEvaluacion(_Modelo):
 
     @model_validator(mode="after")
     def _coherente(self) -> CasoEvaluacion:
-        if not self.expectativas and self.rubrica is None:
-            raise ValueError("un caso necesita al menos una expectativa o una rúbrica")
+        if not self.expectativas and not self.trayectoria and self.rubrica is None:
+            raise ValueError("un caso necesita al menos una expectativa, una aserción de trayectoria o una rúbrica")
+        claves = [clave_de(a) for a in self.trayectoria if a.id is not None]
+        if len(claves) != len(set(claves)):
+            raise ValueError("ids repetidos en las aserciones de «trayectoria»")
         if any(isinstance(e, EXPECTATIVAS_DEL_CEREBRO) for e in self.expectativas) and "cerebro" not in self.requiere:
             raise ValueError('las expectativas del cerebro necesitan «requiere»: ["cerebro"]')
         if any(isinstance(e, ExpRepaso) for e in self.expectativas) and (
@@ -454,11 +470,15 @@ class CasoEvaluacion(_Modelo):
         if len(nombres) != len(set(nombres)):
             raise ValueError("los nombres de las cifras esperadas deben ser únicos")
         if self.guion is not None:
-            if "asesor" not in self.guion:
-                raise ValueError("el guion necesita la conversación «asesor»")
-            for clave in self.guion:
-                if clave != "asesor" and not re.fullmatch(r"especialista:[a-z0-9_]+", clave):
-                    raise ValueError(f"conversación de guion desconocida «{clave}» (asesor | especialista:<clave>)")
+            if "cerebro" not in self.requiere:
+                raise ValueError('un caso con guion se reproduce por el cerebro: necesita «requiere»: ["cerebro"]')
+            for clave, pasos in self.guion.items():
+                if not re.fullmatch(CONVERSACION_GUION_RE, clave):
+                    raise ValueError(
+                        f"conversación de guion desconocida «{clave}» (fiscal | cerebro | intencion | especialista:<clave>)"
+                    )
+                if (clave == "intencion") != all(p.datos is not None for p in pasos):
+                    raise ValueError("solo la conversación «intencion» lleva pasos con «datos», y solo «datos»")
         return self
 
     @property
@@ -495,6 +515,10 @@ class LlamadaRegistrada(_Modelo):
 class CitaRegistrada(_Modelo):
     fragment_id: str
     autoridad: str | None = None
+    titulo: str | None = None
+    localizador: str | None = None
+    referencia: str | None = None
+    vigencia: str | None = None
 
 
 class Ejecucion(_Modelo):
@@ -511,6 +535,9 @@ class Ejecucion(_Modelo):
     tokens: dict[str, int] = Field(default_factory=dict)
     coste_usd: Decimal | None = None
     llamadas_sin_coste: int = 0
+    # Every model call of the run (purpose, model, tier, tokens, cost), when the runner attaches it from the usage log
+    # (``trayectoria.llamadas_de_consumo``): the trajectory's per-call detail.
+    llamadas: list[LlamadaModelo] = Field(default_factory=list)
     # What the household brain did (its InformeCerebro), when the case ran through it.
     cerebro: InformeCerebro | None = None
     # The proactive pass's output as the evaluation reads it (``SalidaRepaso``), for «repaso» cases.
@@ -604,6 +631,7 @@ class InformeEvaluacion(_Modelo):
 __all__ = [
     "EXPECTATIVAS_DEL_CEREBRO",
     "EXPECTATIVAS_DEL_CONSEJO",
+    "CONVERSACION_GUION_RE",
     "CalculoEsperado",
     "CasoEvaluacion",
     "CategoriaSuite",

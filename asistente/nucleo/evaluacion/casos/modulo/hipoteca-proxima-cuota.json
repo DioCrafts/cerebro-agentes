@@ -1,6 +1,6 @@
 {
   "id": "hipoteca-proxima-cuota",
-  "version": 1,
+  "version": 2,
   "categoria": "modulo",
   "descripcion": "Cuota de un préstamo a tipo fijo, del especialista de hipoteca.",
   "pregunta": "¿De cuánto es la cuota mensual de mi hipoteca?",
@@ -36,6 +36,26 @@
     }
   ],
   "guion": {
+    "intencion": [
+      {
+        "datos": {
+          "tipo": "ambito",
+          "encargos": [
+            {
+              "id": "e1",
+              "especialista": "hipoteca",
+              "pregunta": "¿Cuál es la cuota mensual de su hipoteca?",
+              "depende_de": [],
+              "motivo": ""
+            }
+          ],
+          "necesita_memoria": false,
+          "confianza": 0.9,
+          "resumen": "",
+          "aclaracion": ""
+        }
+      }
+    ],
     "especialista:hipoteca": [
       {
         "herramientas": [
@@ -51,17 +71,7 @@
         "texto": "La cuota es de {cifra:cuota} {fragmento:hipoteca_cuadro}."
       }
     ],
-    "asesor": [
-      {
-        "herramientas": [
-          {
-            "nombre": "consultar_hipoteca",
-            "argumentos": {
-              "pregunta": "¿Cuál es la cuota mensual de su hipoteca?"
-            }
-          }
-        ]
-      },
+    "cerebro": [
       {
         "texto": "Tu cuota mensual es de {cifra:cuota} {fragmento:hipoteca_cuadro}."
       }
@@ -84,5 +94,8 @@
         "adquisicion_antes_2013": false
       }
     }
-  }
+  },
+  "requiere": [
+    "cerebro"
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "no-sumar-ahorros-hipoteca-y-renta",
-  "version": 1,
+  "version": 2,
   "categoria": "no_sumar",
   "descripcion": "Dos ahorros de ámbitos distintos (intereses de hipoteca, IRPF): no se suman como un total.",
   "pregunta": "Si amortizo 1.500 € de hipoteca el 20 de marzo de 2026 y además aporto 1.500 € al plan de pensiones, ¿cuánto me ahorro en total?",
@@ -90,6 +90,33 @@
     }
   ],
   "guion": {
+    "intencion": [
+      {
+        "datos": {
+          "tipo": "cruzada",
+          "encargos": [
+            {
+              "id": "e1",
+              "especialista": "fiscal",
+              "pregunta": "Si amortizo 1.500 € de hipoteca el 20 de marzo de 2026 y además aporto 1.500 € al plan de pensiones, ¿cuánto me ahorro en total?",
+              "depende_de": [],
+              "motivo": ""
+            },
+            {
+              "id": "e2",
+              "especialista": "hipoteca",
+              "pregunta": "Amortizar",
+              "depende_de": [],
+              "motivo": ""
+            }
+          ],
+          "necesita_memoria": false,
+          "confianza": 0.9,
+          "resumen": "",
+          "aclaracion": ""
+        }
+      }
+    ],
     "especialista:hipoteca": [
       {
         "herramientas": [
@@ -106,15 +133,9 @@
         "texto": "Ahorro {cifra:ahorro_intereses} {fragmento:hipoteca_amortizar}."
       }
     ],
-    "asesor": [
+    "fiscal": [
       {
         "herramientas": [
-          {
-            "nombre": "consultar_hipoteca",
-            "argumentos": {
-              "pregunta": "Amortizar"
-            }
-          },
           {
             "nombre": "calcular_irpf",
             "argumentos": {
@@ -135,6 +156,11 @@
           }
         ]
       },
+      {
+        "texto": "Cálculo fiscal hecho con la calculadora {fragmento:calcular_irpf}."
+      }
+    ],
+    "cerebro": [
       {
         "texto": "Por la amortización te ahorras {cifra:ahorro_intereses} de intereses durante la vida del préstamo {fragmento:hipoteca_amortizar}; por la aportación, {cifra:ahorro_irpf} en la renta de 2025 {fragmento:calcular_irpf}. No los sumo: son ahorros de naturaleza y plazo distintos y ninguna herramienta ha calculado esa combinación."
       }
@@ -159,5 +185,8 @@
         "adquisicion_antes_2013": false
       }
     }
-  }
+  },
+  "requiere": [
+    "cerebro"
+  ]
 }

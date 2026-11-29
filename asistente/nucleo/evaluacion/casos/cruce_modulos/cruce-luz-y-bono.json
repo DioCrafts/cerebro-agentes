@@ -1,6 +1,6 @@
 {
   "id": "cruce-luz-y-bono",
-  "version": 1,
+  "version": 2,
   "categoria": "cruce_modulos",
   "descripcion": "Factura de luz y derecho al bono social: dos especialistas, dos cifras.",
   "pregunta": "¿Cuánto pagaría con una oferta fija de 0,15 €/kWh en punta, 0,12 €/kWh en llano y 0,08 €/kWh en valle, potencia a 0,089 €/kW·día (punta) y 0,012 €/kW·día (valle), 4,6 kW contratados y un consumo de 80 kWh en punta, 70 en llano y 120 en valle entre el 15 de septiembre y el 14 de octubre de 2026? ¿Y me corresponde el bono social eléctrico?",
@@ -65,6 +65,33 @@
     }
   ],
   "guion": {
+    "intencion": [
+      {
+        "datos": {
+          "tipo": "cruzada",
+          "encargos": [
+            {
+              "id": "e1",
+              "especialista": "luz",
+              "pregunta": "Factura",
+              "depende_de": [],
+              "motivo": ""
+            },
+            {
+              "id": "e2",
+              "especialista": "ayudas",
+              "pregunta": "Bono social",
+              "depende_de": [],
+              "motivo": ""
+            }
+          ],
+          "necesita_memoria": false,
+          "confianza": 0.9,
+          "resumen": "",
+          "aclaracion": ""
+        }
+      }
+    ],
     "especialista:luz": [
       {
         "herramientas": [
@@ -115,23 +142,7 @@
         "texto": "Umbral {cifra:umbral} {fragmento:ayudas_comprobar}."
       }
     ],
-    "asesor": [
-      {
-        "herramientas": [
-          {
-            "nombre": "consultar_luz",
-            "argumentos": {
-              "pregunta": "Factura"
-            }
-          },
-          {
-            "nombre": "consultar_ayudas",
-            "argumentos": {
-              "pregunta": "Bono social"
-            }
-          }
-        ]
-      },
+    "cerebro": [
       {
         "texto": "La factura saldría por {cifra:total} {fragmento:luz_calcular_factura}. Sobre el bono social, el umbral de renta de tu hogar es {cifra:umbral} {fragmento:ayudas_comprobar}."
       }
@@ -149,5 +160,8 @@
       "ayudas_ingresos_hogar": 15000,
       "ayudas_contrato_pvpc": true
     }
-  }
+  },
+  "requiere": [
+    "cerebro"
+  ]
 }

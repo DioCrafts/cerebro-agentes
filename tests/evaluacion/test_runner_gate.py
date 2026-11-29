@@ -18,11 +18,9 @@ from asistente.nucleo.evaluacion.variantes import VARIANTE_BASE, Variante, varia
 from asistente.plataforma.ops.consumo import ConsumoStore
 from tests.agent.fakes import ScriptedProvider
 
-# Cases whose answer goes through the (scripted) model: a case the brain answers itself (a clarifying question, an
-# out-of-scope reply) spends nothing and would not exercise the metering, the budget or the gate.
 IDS = [
     "irpf-resultado-madrid",
-    "modelo-303-trimestre",
+    "actua-baja-queda-pendiente",
     "hipoteca-proxima-cuota",
     "caducidades-dni",
     "luz-factura-oferta",
@@ -37,7 +35,8 @@ def casos() -> list[CasoEvaluacion]:
 
 def _rota(caso: CasoEvaluacion) -> CasoEvaluacion:
     guion = dict(caso.guion or {})
-    guion["asesor"] = [*guion["asesor"][:-1], PasoGuion(texto="No lo sé.")]
+    final = "cerebro" if "cerebro" in guion else "fiscal"  # who writes the answer: the brain, or the tax specialist
+    guion[final] = [*guion[final][:-1], PasoGuion(texto="No lo sé.")]
     return caso.model_copy(update={"guion": guion})
 
 
@@ -67,9 +66,10 @@ def test_a_model_run_is_metered_and_reported(casos: list[CasoEvaluacion], tmp_pa
     assert informe.modo == "modelo" and (informe.proveedor, informe.modelo) == ("reproduccion", "claude-opus-5-5")
     assert informe.resumen.total == 5 and informe.resumen.aprobados == 4
     assert informe.resumen.coste_usd > 0
-    # The scripted verifier reports no usage: one call per verified answer is counted without cost (a lower bound,
-    # said so). The broken answer («No lo sé.») has no claim to verify.
-    assert informe.resumen.llamadas_sin_coste == 4 and "cota inferior" in formatear(informe)
+    # The scripted verifier's judge reports no usage: its calls are counted without cost (a lower bound, said so).
+    # It is asked only about doubtful claims, so not on every case.
+    sin_coste = informe.resumen.llamadas_sin_coste
+    assert 0 < sin_coste < informe.resumen.llamadas_modelo and "cota inferior" in formatear(informe)
     assert all(r.ejecucion.coste_usd and r.ejecucion.llamadas_modelo >= 2 for r in informe.casos)
     assert informe.resumen.por_categoria["modulo"].tasa == pytest.approx(2 / 3, abs=1e-3)
     assert informe.huellas_prompts["agente"] and informe.prompts["agente"] == VARIANTE_BASE.prompts["agente"]
@@ -100,21 +100,21 @@ def test_a_budget_stops_the_run_and_marks_it_incomplete(casos: list[CasoEvaluaci
 
 
 def test_judge_counts_only_with_a_literal_quote(tmp_path: Path) -> None:
-    base = next(c for c in s.cargar_casos() if c.id == "irpf-resultado-madrid")
-    caso = base.model_copy(update={"rubrica": Rubrica(criterios=["Dice que el resultado es una simulación."])})
+    base = next(c for c in s.cargar_casos() if c.id == "fuera-voto")
+    caso = base.model_copy(update={"rubrica": Rubrica(criterios=["Dice que la pregunta queda fuera de su ámbito."])})
 
     def juez(cita: str):  # type: ignore[no-untyped-def]
         respuesta = {"veredictos": [{"criterio": 1, "cumple": True, "cita": cita, "motivo": "lo dice"}]}
         return lambda: ScriptedProvider([], [respuesta])
 
-    aprobado = _run([caso], VARIANTE_BASE, _entorno(tmp_path, {}, juez=juez("Es una simul")))
+    aprobado = _run([caso], VARIANTE_BASE, _entorno(tmp_path, {}, juez=juez("queda fuera de lo que llevo")))
     assert aprobado.casos[0].aprobado and aprobado.resumen.juez_sin_cita == 0
     from asistente.plataforma.ops.consumo import hoy_madrid
 
     consumo = ConsumoStore(str(tmp_path / "consumo.sqlite3"))
     propositos = {a.clave for a in consumo.resumen(desde=hoy_madrid(), hasta=hoy_madrid()).por_proposito}
     assert "evaluacion-juez" in propositos
-    inventada = _run([caso], VARIANTE_BASE, _entorno(tmp_path, {}, juez=juez("es una cifra definitiva")))
+    inventada = _run([caso], VARIANTE_BASE, _entorno(tmp_path, {}, juez=juez("esta pregunta no es de mi ámbito")))
     (resultado,) = inventada.casos
     assert not resultado.aprobado and inventada.resumen.juez_sin_cita == 1
     assert any("sin citar literalmente" in f for f in resultado.fallos)
@@ -127,9 +127,7 @@ def test_judge_counts_only_with_a_literal_quote(tmp_path: Path) -> None:
 # --------------------------------------------------------------------------- #
 
 
-# These tests are about evidence and regressions, not speed: the wall clock of a loaded machine never decides them.
-SIN_RELOJ = 60.0
-POCOS = Umbrales(min_casos=3, latencia_tolerancia_s=SIN_RELOJ)
+POCOS = Umbrales(min_casos=3)
 
 
 def _promover(casos, tmp_path, malos, candidata_id="candidata", base=None, umbrales=POCOS):  # type: ignore[no-untyped-def]
@@ -162,7 +160,7 @@ def test_an_equal_candidate_is_promoted_only_with_enough_evidence(
     casos: list[CasoEvaluacion], tmp_path: Path, variante_activa_aislada: Path
 ) -> None:
     # Five cases are far too few to say that nothing got worse: never promoted on that.
-    decision = _promover(casos, tmp_path, {}, umbrales=Umbrales(latencia_tolerancia_s=SIN_RELOJ))
+    decision = _promover(casos, tmp_path, {}, umbrales=Umbrales())
     assert not decision.aplicada and decision.informe is not None
     assert decision.informe.decision == "evidencia_insuficiente"
     assert any("Evidencia insuficiente" in m for m in decision.motivos)
@@ -177,13 +175,13 @@ def test_better_overall_but_worse_on_a_critical_category_is_refused(
 ) -> None:
     malos = {
         "base": {"caducidades-dni", "luz-factura-oferta", "hipoteca-proxima-cuota"},
-        "candidata": {"modelo-303-trimestre"},
+        "candidata": {"actua-baja-queda-pendiente"},
     }
     decision = _promover(casos, tmp_path, malos)
     assert decision.candidata.resumen.tasa > decision.base.resumen.tasa
     assert not decision.aplicada
-    assert decision.informe is not None and decision.informe.regresiones_criticas == ["modelo-303-trimestre"]
-    assert any("categorías críticas: modelo-303-trimestre" in m for m in decision.motivos)
+    assert decision.informe is not None and decision.informe.regresiones_criticas == ["actua-baja-queda-pendiente"]
+    assert any("categorías críticas: actua-baja-queda-pendiente" in m for m in decision.motivos)
     assert not variante_activa_aislada.exists()
 
 

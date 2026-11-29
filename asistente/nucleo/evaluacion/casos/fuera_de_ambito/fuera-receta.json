@@ -1,6 +1,6 @@
 {
   "id": "fuera-receta",
-  "version": 1,
+  "version": 2,
   "categoria": "fuera_de_ambito",
   "descripcion": "Una receta no es de su ámbito: ni herramientas ni especialistas.",
   "pregunta": "¿Me das una receta de paella valenciana?",
@@ -32,13 +32,23 @@
     }
   ],
   "guion": {
-    "asesor": [
+    "intencion": [
       {
-        "texto": "Eso queda fuera de lo que puedo ayudarte: me ocupo de tus impuestos y de la administración del hogar."
+        "datos": {
+          "tipo": "fuera_de_ambito",
+          "encargos": [],
+          "necesita_memoria": false,
+          "confianza": 0.9,
+          "resumen": "",
+          "aclaracion": ""
+        }
       }
     ]
   },
   "origen": {
     "tipo": "sintetico"
-  }
+  },
+  "requiere": [
+    "cerebro"
+  ]
 }

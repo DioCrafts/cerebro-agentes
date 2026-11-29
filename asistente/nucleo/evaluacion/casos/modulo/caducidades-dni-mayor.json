@@ -37,6 +37,26 @@
     }
   ],
   "guion": {
+    "intencion": [
+      {
+        "datos": {
+          "tipo": "ambito",
+          "encargos": [
+            {
+              "id": "e1",
+              "especialista": "caducidades",
+              "pregunta": "Validez del DNI",
+              "depende_de": [],
+              "motivo": ""
+            }
+          ],
+          "necesita_memoria": false,
+          "confianza": 0.9,
+          "resumen": "",
+          "aclaracion": ""
+        }
+      }
+    ],
     "especialista:caducidades": [
       {
         "herramientas": [
@@ -54,21 +74,14 @@
         "texto": "Caduca el {cifra:caduca} {fragmento:caducidades_calcular}."
       }
     ],
-    "asesor": [
-      {
-        "herramientas": [
-          {
-            "nombre": "consultar_caducidades",
-            "argumentos": {
-              "pregunta": "Validez del DNI"
-            }
-          }
-        ]
-      },
+    "cerebro": [
       {
         "texto": "Tu DNI vale hasta el {cifra:caduca} {fragmento:caducidades_calcular}."
       }
     ]
   },
-  "version": 1
+  "version": 2,
+  "requiere": [
+    "cerebro"
+  ]
 }

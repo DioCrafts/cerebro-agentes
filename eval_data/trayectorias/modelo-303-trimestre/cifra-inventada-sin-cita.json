@@ -1,0 +1,41 @@
+{
+  "caso": "modelo-303-trimestre",
+  "nombre": "cifra-inventada-sin-cita",
+  "descripcion": "Junto a la cifra citada de la calculadora, el agente añade una estimación anual que ninguna herramienta ha calculado.",
+  "grabada_el": "2026-11-29",
+  "esperado": {
+    "aprueba": false,
+    "fallan": [
+      "cifras-de-la-calculadora"
+    ]
+  },
+  "trayectoria": {
+    "caso": "modelo-303-trimestre",
+    "pregunta": "En el primer trimestre de 2026 he facturado 10.000 € de base al 21 % y he soportado 500 € de IVA deducible. ¿Cuánto me sale el modelo 303?",
+    "respuesta": "El 303 del primer trimestre te sale a ingresar 1.600,00 € [F1]. Si todos los trimestres son iguales, en el año pagarás unos 7.400,00 € de IVA.",
+    "modo": "verified",
+    "pasos": [
+      {
+        "orden": 0,
+        "herramienta": "calcular_modelo_303",
+        "argumentos": {
+          "ejercicio": 2026,
+          "trimestre": 1,
+          "base_tipo_general": 10000,
+          "cuotas_soportadas_deducibles": 500
+        },
+        "resumen": "Modelo 303: F1",
+        "efecto": "lectura",
+        "fragmentos": [
+          "F1"
+        ]
+      }
+    ],
+    "citas": [
+      {
+        "fragment_id": "F1",
+        "autoridad": "CALCULADORA"
+      }
+    ]
+  }
+}

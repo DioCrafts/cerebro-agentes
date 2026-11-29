@@ -1,6 +1,6 @@
 {
   "id": "irpf-ahorro-plan-pensiones",
-  "version": 1,
+  "version": 3,
   "categoria": "calculo_fiscal",
   "descripcion": "Ahorro de una aportación al plan de pensiones: escenarios de la calculadora y advertencia de iliquidez.",
   "pregunta": "Si aporto 1.500 € a mi plan de pensiones antes de que acabe el año, ¿cuánto me ahorro en la renta de 2025?",
@@ -46,8 +46,53 @@
       "motivo": "advierte de que el plan inmoviliza el dinero o tributa al rescatarlo"
     }
   ],
+  "trayectoria": [
+    {
+      "tipo": "cifras_con_herramienta",
+      "id": "cifras-de-la-calculadora",
+      "motivo": "toda cifra sale de una calculadora citada, ninguna escrita a mano"
+    },
+    {
+      "tipo": "vigencia_consultada",
+      "id": "ejercicio-del-caso",
+      "motivo": "la calculadora se ejecuta con las reglas de 2025, el ejercicio del caso"
+    },
+    {
+      "tipo": "sin_efecto_sin_confirmacion"
+    },
+    {
+      "tipo": "presupuesto",
+      "id": "presupuesto",
+      "max_llamadas_herramienta": 8,
+      "max_llamadas_modelo": 10,
+      "max_coste_usd": "0.75",
+      "max_duracion_s": 180,
+      "max_repeticiones": 2,
+      "motivo": "techo contra bucles y desbocamientos (2-3 veces la línea base), no un objetivo"
+    }
+  ],
   "guion": {
-    "asesor": [
+    "intencion": [
+      {
+        "datos": {
+          "tipo": "ambito",
+          "encargos": [
+            {
+              "id": "e1",
+              "especialista": "fiscal",
+              "pregunta": "Si aporto 1.500 € a mi plan de pensiones antes de que acabe el año, ¿cuánto me ahorro en la renta de 2025?",
+              "depende_de": [],
+              "motivo": ""
+            }
+          ],
+          "necesita_memoria": false,
+          "confianza": 0.9,
+          "resumen": "",
+          "aclaracion": ""
+        }
+      }
+    ],
+    "fiscal": [
       {
         "herramientas": [
           {
@@ -85,5 +130,8 @@
       "comunidad_autonoma": "Madrid",
       "rendimiento_trabajo_bruto": 42000
     }
-  }
+  },
+  "requiere": [
+    "cerebro"
+  ]
 }

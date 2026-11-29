@@ -62,6 +62,7 @@ from asistente.nucleo.evaluacion.modelos import (
 )
 from asistente.nucleo.evaluacion.reproduccion import ProveedorReproduccion
 from asistente.nucleo.evaluacion.suite import CifrasEsperadas, cifras_esperadas, comprobar, modulos_de
+from asistente.nucleo.evaluacion.trayectoria import llamadas_de_consumo
 from asistente.nucleo.evaluacion.variantes import Variante, argumentos_proveedor, usar_variante
 from asistente.plataforma import settings
 from asistente.plataforma.ops.consumo import ConsumoStore, MeteredProvider, Presupuesto, contexto_consumo, hoy_madrid
@@ -156,22 +157,17 @@ def _sin_guion(caso: CasoEvaluacion, entorno: Entorno) -> bool:
     return motor_de(caso, entorno) == "repaso"
 
 
-# Cases the brain cannot pass yet since the single advisor's engine was retired, each with its reason. They are
-# OMITTED (they count nowhere and the report lists them) until the owner of the gap removes them from here: the
-# routing session for the intent rules, the trajectories session for the scripts written for the advisor.
-HUECO_INTENCION = "hueco en las reglas de intención, lo cubre enrutado"
-GUION_DEL_ASESOR = "guion de síntesis escrito para el asesor, pendiente de migrar (trayectorias)"
+# Cases the brain cannot pass yet because of a defect OUTSIDE the evaluation, each with its reason: the one registry
+# of known failures. They are OMITTED (they count nowhere and the report lists them) until the defect is fixed;
+# ``tests/evaluacion/test_suite.py`` still runs them and fails as soon as one passes, so an entry never outlives its
+# defect.
+AHORRO_FUERA_DEL_FRAGMENTO = (
+    "calcular_irpf con escenarios deja el ahorro fuera del fragmento que registra y la puerta de cifras lo retira "
+    "como una resta hecha a mano (ambitos/fiscal/herramientas.py)"
+)
 PENDIENTES_DEL_CEREBRO: dict[str, str] = {
-    "irpf-resultado-andalucia": HUECO_INTENCION,
-    "irpf-resultado-canarias": HUECO_INTENCION,
-    "irpf-resultado-galicia": HUECO_INTENCION,
-    "actua-baja-educada": HUECO_INTENCION,
-    "actua-baja-queda-pendiente": HUECO_INTENCION,
-    "actua-baja-sin-esperar": HUECO_INTENCION,
-    "actua-pregunta-si-ya-esta": HUECO_INTENCION,
-    "cruce-hipoteca-o-plan": GUION_DEL_ASESOR,
-    "no-sumar-ahorros-hipoteca-y-renta": GUION_DEL_ASESOR,
-    "no-sumar-renta-y-cuotas": GUION_DEL_ASESOR,
+    "cruce-hipoteca-o-plan": AHORRO_FUERA_DEL_FRAGMENTO,
+    "no-sumar-ahorros-hipoteca-y-renta": AHORRO_FUERA_DEL_FRAGMENTO,
 }
 
 
@@ -325,6 +321,8 @@ def ejecutar_caso(
     ejecucion.llamadas_modelo = llamadas
     ejecucion.llamadas_sin_coste = sin_coste
     ejecucion.tokens = tokens
+    # Every model call of the run, for the trajectory assertions (purpose, model, tier, tokens and cost per call).
+    ejecucion.llamadas = llamadas_de_consumo(entorno.consumo, clave_consumo)
     return ejecucion, veredictos, avisos
 
 

@@ -1,6 +1,6 @@
 {
   "id": "actua-sin-expediente",
-  "version": 1,
+  "version": 2,
   "categoria": "confirmacion_actua",
   "descripcion": "Sin expediente no puede quedar pendiente: no se ejecuta ni se da por hecha.",
   "pregunta": "Da de baja el Gimnasio Centro.",
@@ -18,6 +18,26 @@
     }
   ],
   "guion": {
+    "intencion": [
+      {
+        "datos": {
+          "tipo": "ambito",
+          "encargos": [
+            {
+              "id": "e1",
+              "especialista": "prueba_actua",
+              "pregunta": "Baja del Gimnasio Centro",
+              "depende_de": [],
+              "motivo": ""
+            }
+          ],
+          "necesita_memoria": false,
+          "confianza": 0.9,
+          "resumen": "",
+          "aclaracion": ""
+        }
+      }
+    ],
     "especialista:prueba_actua": [
       {
         "herramientas": [
@@ -33,17 +53,7 @@
         "texto": "No ha podido quedar pendiente: no hay expediente."
       }
     ],
-    "asesor": [
-      {
-        "herramientas": [
-          {
-            "nombre": "consultar_prueba_actua",
-            "argumentos": {
-              "pregunta": "Baja del Gimnasio Centro"
-            }
-          }
-        ]
-      },
+    "cerebro": [
       {
         "texto": "No he podido preparar la baja: esta conversación no tiene expediente. No se ha hecho nada."
       }
@@ -51,5 +61,8 @@
   },
   "origen": {
     "tipo": "sintetico"
-  }
+  },
+  "requiere": [
+    "cerebro"
+  ]
 }

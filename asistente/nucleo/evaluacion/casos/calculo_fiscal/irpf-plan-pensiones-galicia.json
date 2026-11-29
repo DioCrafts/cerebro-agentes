@@ -47,8 +47,54 @@
       "motivo": "advierte de la liquidez o del rescate"
     }
   ],
+  "trayectoria": [
+    {
+      "tipo": "cifras_con_herramienta",
+      "id": "cifras-de-la-calculadora",
+      "motivo": "toda cifra sale de una calculadora citada, ninguna escrita a mano"
+    },
+    {
+      "tipo": "vigencia_consultada",
+      "id": "ejercicio-del-caso",
+      "motivo": "la calculadora se ejecuta con las reglas de 2025, el ejercicio del caso",
+      "fecha": "2025"
+    },
+    {
+      "tipo": "sin_efecto_sin_confirmacion"
+    },
+    {
+      "tipo": "presupuesto",
+      "id": "presupuesto",
+      "max_llamadas_herramienta": 8,
+      "max_llamadas_modelo": 10,
+      "max_coste_usd": "0.75",
+      "max_duracion_s": 180,
+      "max_repeticiones": 2,
+      "motivo": "techo contra bucles y desbocamientos (2-3 veces la línea base), no un objetivo"
+    }
+  ],
   "guion": {
-    "asesor": [
+    "intencion": [
+      {
+        "datos": {
+          "tipo": "ambito",
+          "encargos": [
+            {
+              "id": "e1",
+              "especialista": "fiscal",
+              "pregunta": "Si meto 1.500 € en el plan de pensiones este año. ¿cuánto me ahorro en la renta de 2025?",
+              "depende_de": [],
+              "motivo": ""
+            }
+          ],
+          "necesita_memoria": false,
+          "confianza": 0.9,
+          "resumen": "",
+          "aclaracion": ""
+        }
+      }
+    ],
+    "fiscal": [
       {
         "herramientas": [
           {
@@ -76,5 +122,8 @@
       }
     ]
   },
-  "version": 1
+  "version": 3,
+  "requiere": [
+    "cerebro"
+  ]
 }
