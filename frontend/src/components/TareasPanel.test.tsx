@@ -1,11 +1,12 @@
 import "../test/jsdom";
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "../apiTareas";
 import type { Paso, ResumenTarea, TareaDetalle } from "../apiTareas";
+import { RegionDeshacer, vaciarDeshacer } from "../ui";
 import { TareasPanel } from "./TareasPanel";
 
 const RESUMEN_ACCION = "Contratar la tarifa nocturna con Energía del Sur";
@@ -112,7 +113,12 @@ describe("TareasPanel", () => {
     vi.spyOn(api, "getTarea").mockResolvedValue(detalle("esperando_usuario", [paso({}), esperando]));
     const confirmar = vi.spyOn(api, "confirmarPaso").mockResolvedValue(detalle("activa", [paso({}), paso({ id: "p2", titulo: "Ir a la comisaría" })]));
     const onCambio = vi.fn();
-    render(<TareasPanel open caseId="c1" onAccion={vi.fn()} onCambio={onCambio} />);
+    render(
+      <>
+        <TareasPanel open caseId="c1" onAccion={vi.fn()} onCambio={onCambio} />
+        <RegionDeshacer />
+      </>,
+    );
     await user.click(await screen.findByRole("button", { name: "Renovar el pasaporte" }));
 
     const pasos = await screen.findByRole("region", { name: "Pasos" });
@@ -120,9 +126,59 @@ describe("TareasPanel", () => {
     const fila = within(pasos).getByRole("listitem", { name: "Ir a la comisaría" });
     await user.type(within(fila).getByLabelText("Fecha (opcional)"), "2026-12-01");
     await user.click(within(fila).getByRole("button", { name: "Hecho" }));
-    expect(confirmar).toHaveBeenCalledWith("t1", "p2", { fecha: "2026-12-01" });
+    // No question: «Hecho» is done with «Deshacer», and reaches the task when the 10 s are up.
+    expect(screen.getByRole("status")).toHaveTextContent("Hecho: Ir a la comisaría");
+    expect(screen.getByRole("button", { name: "Deshacer: Hecho: Ir a la comisaría" })).toBeInTheDocument();
+    expect(confirmar).not.toHaveBeenCalled();
+    act(() => vaciarDeshacer());
+    await waitFor(() => expect(confirmar).toHaveBeenCalledWith("t1", "p2", { fecha: "2026-12-01" }));
     expect(onCambio).toHaveBeenCalled();
     expect(await screen.findByRole("region", { name: "Historial" })).toHaveTextContent("La aceptaste");
+  });
+
+  it("«Saltar» offers «Deshacer», and undoing it leaves the step as it was", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(api, "getTarea").mockResolvedValue(detalle("esperando_usuario", [paso({}), esperando]));
+    const omitir = vi.spyOn(api, "omitirPaso").mockResolvedValue(detalle("activa", [paso({}), paso({ id: "p2", titulo: "Ir a la comisaría" })]));
+    render(
+      <>
+        <TareasPanel open caseId="c1" onAccion={vi.fn()} />
+        <RegionDeshacer />
+      </>,
+    );
+    await user.click(await screen.findByRole("button", { name: "Renovar el pasaporte" }));
+    const fila = within(await screen.findByRole("region", { name: "Pasos" })).getByRole("listitem", { name: "Ir a la comisaría" });
+    await user.click(within(fila).getByRole("button", { name: "Saltar" }));
+    expect(within(fila).getByRole("button", { name: "Saltar" })).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "Deshacer: Paso saltado: Ir a la comisaría" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Deshecho: Paso saltado: Ir a la comisaría");
+    expect(within(fila).getByRole("button", { name: "Saltar" })).toBeEnabled();
+    act(() => vaciarDeshacer());
+    expect(omitir).not.toHaveBeenCalled();
+  });
+
+  it("waits 10 seconds before the step reaches the task", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
+      vi.spyOn(api, "getTarea").mockResolvedValue(detalle("esperando_usuario", [paso({}), esperando]));
+      const omitir = vi.spyOn(api, "omitirPaso").mockResolvedValue(detalle("activa", [paso({}), paso({ id: "p2", titulo: "Ir a la comisaría" })]));
+      render(<TareasPanel open caseId="c1" onAccion={vi.fn()} />);
+      await user.click(await screen.findByRole("button", { name: "Renovar el pasaporte" }));
+      const fila = within(await screen.findByRole("region", { name: "Pasos" })).getByRole("listitem", { name: "Ir a la comisaría" });
+      await user.click(within(fila).getByRole("button", { name: "Saltar" }));
+      act(() => {
+        vi.advanceTimersByTime(9_000);
+      });
+      expect(omitir).not.toHaveBeenCalled();
+      act(() => {
+        vi.advanceTimersByTime(1_000);
+      });
+      await waitFor(() => expect(omitir).toHaveBeenCalledWith("t1", "p2"));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("confirms a pending action through the shell's handler, then advances the task", async () => {

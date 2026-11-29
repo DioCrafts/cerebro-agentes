@@ -69,9 +69,12 @@ export { AvisoError, AvisoFallo, type AvisoErrorProps, type Fallo } from "./Avis
 export { CargandoBloque, CargandoLista, CargandoTexto } from "./Cargando";
 export { Comentario, Conversacion, EventoConversacion } from "./Conversacion";
 export { HojaLateral, type HojaLateralProps } from "./HojaLateral";
+export { DURACION_DESHACER_MS, useDeshacer, vaciarDeshacer, type OperacionDeshacer } from "./deshacer";
+export { RegionDeshacer } from "./RegionDeshacer";
 export { Dialogo, NivelTitulo, TituloSeccion } from "./Dialogo";
 export { Iniciales } from "./Iniciales";
 export { PaginaPanel, type PaginaPanelProps } from "./PaginaPanel";
-export { PestanasNavegacion, type Pestana } from "./PestanasNavegacion";
+export { BarraInferior, HuecoBarraInferior, NavegacionLateral, type ItemNavegacion } from "./NavegacionDestinos";
+export { PestanasSeccion, type PestanaSeccion } from "./PestanasSeccion";
 export { filtrarComandos, type Comando } from "./comandos";
 export { ProveedorUI } from "./ProveedorUI";

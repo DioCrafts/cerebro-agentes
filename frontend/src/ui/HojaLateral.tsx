@@ -16,6 +16,7 @@ import { clsx } from "clsx";
 import type { ReactNode } from "react";
 import { useEffect, useId, useRef } from "react";
 
+import { RegionDeshacer } from "./RegionDeshacer";
 import estilos from "./HojaLateral.module.css";
 
 export interface HojaLateralProps {
@@ -90,6 +91,8 @@ export function HojaLateral({ open, onClose, titulo, subtitulo, icono: Icono, ac
           </div>
           <div className={estilos.cuerpo}>{children}</div>
           {pie && <footer className={estilos.pie}>{pie}</footer>}
+          {/* «Deshacer» for what is done in this sheet, inside its focus trap (ui/Deshacer.tsx). */}
+          <RegionDeshacer activa={open} />
         </section>
       </div>
     </Portal>

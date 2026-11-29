@@ -15,7 +15,15 @@ export type ModuloInfo = ModulosResponse["modulos"][number];
 export type HechoInfo = ModuloInfo["hechos"][number];
 export type HerramientaInfo = ModuloInfo["herramientas"][number];
 export type FuenteInfo = ModuloInfo["fuentes"][number];
-export type AccionPendiente = Esquemas["AccionPendiente"];
+// What a pending action says about itself (asistente/nucleo/modulos/acciones.py): who prepared it (`origen`), what
+// leaves the app (`datos_que_salen`, labelled for a person), whether it can be undone (`reversible`, the only ones a
+// «no volver a preguntar» rule can cover), who receives it and the conversation it came from. The API always sends
+// these; they are optional here so actions built on the client (fixtures, optimistic updates) need not.
+type CamposNuevosAccion = "origen" | "datos_que_salen" | "reversible" | "destinatario" | "conversacion_id" | "regla_id";
+export type AccionPendiente = Omit<Esquemas["AccionPendiente"], CamposNuevosAccion> &
+  Partial<Pick<Esquemas["AccionPendiente"], CamposNuevosAccion>>;
+export type OrigenAccion = Esquemas["AccionPendiente"]["origen"];
+export type DatoQueSale = Esquemas["DatoQueSale"];
 export type EstadoAccion = AccionPendiente["estado"];
 export type EjecucionResponse = Respuesta<"/modulos/{clave}/herramientas/{nombre}", "post">;
 export type ResultadoHerramienta = NonNullable<EjecucionResponse["resultado"]>;

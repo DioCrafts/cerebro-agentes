@@ -563,6 +563,15 @@ class ConsumoStore:
             setattr(resumen, _CAMPO[dimension], agregados)
         return resumen
 
+    def coste_de_turno(self, turno_id: str) -> Decimal | None:
+        """Known cost of one turn's (or job's) calls so far; None when none of them has a known cost. Cheaper than
+        :meth:`resumen_turno` for a running total (the durable turns and «Encargos» read it while they run)."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT SUM(cost_usd) FROM llm_usage WHERE turn_id = ? AND cost_usd IS NOT NULL", (turno_id,)
+            ).fetchone()
+        return None if row is None or row[0] is None else Decimal(str(row[0])).quantize(_TOTAL_DECIMALES)
+
     def resumen_turno(self, turno_id: str) -> ResumenTurno | None:
         """Every call recorded for one turn (``turn_id``), with its totals; None when the log has none."""
         with self._lock:

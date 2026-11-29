@@ -52,6 +52,7 @@ from asistente.nucleo.proactive.jobs import hoy_en_espana
 from asistente.nucleo.proactive.store import NotificationStore
 from asistente.plataforma.api.security import require_api_key
 from asistente.plataforma.auth.deps import CONSENT_DOCUMENTS_DETAIL, CaseAccess, get_case_access, require_session
+from asistente.plataforma.auth.store import AuthStore
 
 logger = logging.getLogger(__name__)
 
@@ -365,87 +366,9 @@ def build_router(
     ) -> AccionPendiente:
         """The owner of the case confirms: the module's tool runs now, once."""
         accion = _accion_del_usuario(accion_id, acciones, access)
-        if accion.estado != "pendiente":
-            raise HTTPException(status_code=409, detail="Esta acción ya se decidió; no se puede ejecutar de nuevo.")
-        case = cases.obtener(accion.case_id)
-        if case is None:
-            raise HTTPException(status_code=404, detail="case not found")
-        activos = {m.clave: m for m in modulos_activos_para_caso(accion.case_id, access.store)}
-        modulo = activos.get(accion.modulo)
-        encontrada = registro().herramienta(accion.herramienta)
-        if modulo is None or encontrada is None or encontrada[0].clave != modulo.clave:
-            raise HTTPException(
-                status_code=409,
-                detail="El módulo de esta acción está desactivado o ya no la ofrece. No se ha hecho nada.",
-            )
-        herramienta = encontrada[1]
-        # Any effect: an action is an «actua», or a call the gates held (a draft's or a read's writes after
-        # third-party data, a connector read whose arguments would have left the machine): ``modulos/puertas.py``.
-        if acciones.transicion(accion_id, desde="pendiente", hacia="ejecutando") is None:
-            raise HTTPException(status_code=409, detail="Esta acción ya se decidió; no se puede ejecutar de nuevo.")
-
-        valores_escritos: list[Any] = []
-        escrito: dict[str, Any] = {"case": case}
-
-        def registrar(valores: Any) -> None:
-            # Validated now (an invalid fact fails the action); written by ``guardar`` on the case as it is then.
-            escrito["case"] = registrar_hechos_de_modulo(
-                escrito["case"], modulo, valores, fuente=f"modulo:{modulo.clave}"
-            )
-            valores_escritos.append(valores)
-
-        contexto = ContextoModulo(
-            perfil=perfil_de(case), hoy=hoy_en_espana(), case_id=case.gemelo_id, registrar=registrar, gemelo=escrito["case"]
+        return ejecutar_accion(
+            accion, cases, acciones, access.store, user_id=access.user.id if access.user is not None else None
         )
-
-        def ejecutar() -> tuple[str, bool]:
-            salida = ejecutar_herramienta(
-                modulo, herramienta, accion.argumentos, contexto, politica=POLITICA_CONFIRMADA
-            )
-            if isinstance(salida.excepcion, HechoInvalidoError):
-                return f"No se pudo completar: {salida.excepcion}", True
-            if salida.excepcion is not None:
-                raise salida.excepcion
-            if salida.resultado is None:
-                raise TypeError("la herramienta no devolvió un ResultadoHerramienta")
-            return salida.resultado.contenido, salida.resultado.es_error
-
-        def guardar() -> None:
-            if not valores_escritos:
-                return
-            # Re-read on every attempt: another turn may have saved the case while the tool ran.
-            actual = cases.obtener(accion.case_id)
-            if actual is None:
-                raise LookupError(accion.case_id)
-            for valores in valores_escritos:
-                actual = registrar_hechos_de_modulo(actual, modulo, valores, fuente=f"modulo:{modulo.clave}")
-            cases.guardar(actual)
-
-        # Always leaves the action decided, saving with retries on a version conflict (asistente/nucleo/modulos).
-        final = completar_accion(acciones, accion_id, ejecutar=ejecutar, guardar=guardar)
-        es_error = final.es_error
-        if not es_error:  # remembered as done (asistente/nucleo/memoria; never raises)
-            desde_accion(
-                cases.db_path,
-                case_id=accion.case_id,
-                modulo=accion.modulo,
-                herramienta=accion.herramienta,
-                resumen=accion.resumen,
-                decision="aceptacion",
-                user_id=access.user.id if access.user is not None else None,
-            )
-        cases.registrar_auditoria(
-            accion.case_id,
-            {
-                "event_type": "accion_confirmada",
-                "accion_id": accion_id,
-                "modulo": accion.modulo,
-                "herramienta": accion.herramienta,
-                "argumentos": accion.argumentos,
-                "estado": "fallida" if es_error else "ejecutada",
-            },
-        )
-        return final
 
     @router.post(
         "/acciones/{accion_id}/rechazar", response_model=AccionPendiente, dependencies=[Depends(require_api_key)]
@@ -520,7 +443,11 @@ def build_router(
             escrito["cambiado"] = True
 
         contexto = ContextoModulo(
-            perfil=perfil_de(case), hoy=hoy_en_espana(), case_id=case.gemelo_id, registrar=registrar, gemelo=escrito["case"]
+            perfil=perfil_de(case),
+            hoy=hoy_en_espana(),
+            case_id=case.gemelo_id,
+            registrar=registrar,
+            gemelo=escrito["case"],
         )
         salida = ejecutar_herramienta(
             modulo,
@@ -615,6 +542,121 @@ def build_router(
         )
 
     return router
+
+
+def ejecutar_accion(
+    accion: AccionPendiente,
+    cases: AlmacenGemelo,
+    acciones: AccionStore,
+    auth: AuthStore | None,
+    *,
+    user_id: str | None,
+    evento: str = "accion_confirmada",
+) -> AccionPendiente:
+    """Run a pending action the owner allowed: confirmed by hand (``POST /acciones/{id}/confirmar``) or covered by a
+    «no volver a preguntar» rule (asistente/plataforma/cuenta/reglas.py). Runs at most once, only while its module is
+    on and still offers the tool; always leaves it decided. 409/404 as :class:`HTTPException`."""
+    accion_id = accion.id
+    if accion.estado != "pendiente":
+        raise HTTPException(status_code=409, detail="Esta acción ya se decidió; no se puede ejecutar de nuevo.")
+    case = cases.obtener(accion.case_id)
+    if case is None:
+        raise HTTPException(status_code=404, detail="case not found")
+    activos = {m.clave: m for m in modulos_activos_para_caso(accion.case_id, auth)}
+    modulo = activos.get(accion.modulo)
+    encontrada = registro().herramienta(accion.herramienta)
+    if modulo is None or encontrada is None or encontrada[0].clave != modulo.clave:
+        raise HTTPException(
+            status_code=409,
+            detail="El módulo de esta acción está desactivado o ya no la ofrece. No se ha hecho nada.",
+        )
+    herramienta = encontrada[1]
+    # Any effect: an action is an «actua», or a call the gates held (a draft's or a read's writes after
+    # third-party data, a connector read whose arguments would have left the machine): ``modulos/puertas.py``.
+    if acciones.transicion(accion_id, desde="pendiente", hacia="ejecutando") is None:
+        raise HTTPException(status_code=409, detail="Esta acción ya se decidió; no se puede ejecutar de nuevo.")
+
+    valores_escritos: list[Any] = []
+    escrito: dict[str, Any] = {"case": case}
+
+    def registrar(valores: Any) -> None:
+        # Validated now (an invalid fact fails the action); written by ``guardar`` on the case as it is then.
+        escrito["case"] = registrar_hechos_de_modulo(escrito["case"], modulo, valores, fuente=f"modulo:{modulo.clave}")
+        valores_escritos.append(valores)
+
+    contexto = ContextoModulo(
+        perfil=perfil_de(case), hoy=hoy_en_espana(), case_id=case.gemelo_id, registrar=registrar, gemelo=escrito["case"]
+    )
+
+    def ejecutar() -> tuple[str, bool]:
+        # The owner allowed this very call (by hand or through a rule): the gates run it as confirmed.
+        salida = ejecutar_herramienta(modulo, herramienta, accion.argumentos, contexto, politica=POLITICA_CONFIRMADA)
+        if isinstance(salida.excepcion, HechoInvalidoError):
+            return f"No se pudo completar: {salida.excepcion}", True
+        if salida.excepcion is not None:
+            raise salida.excepcion
+        if salida.resultado is None:
+            raise TypeError("la herramienta no devolvió un ResultadoHerramienta")
+        return salida.resultado.contenido, salida.resultado.es_error
+
+    def guardar() -> None:
+        if not valores_escritos:
+            return
+        # Re-read on every attempt: another turn may have saved the case while the tool ran.
+        actual = cases.obtener(accion.case_id)
+        if actual is None:
+            raise LookupError(accion.case_id)
+        for valores in valores_escritos:
+            actual = registrar_hechos_de_modulo(actual, modulo, valores, fuente=f"modulo:{modulo.clave}")
+        cases.guardar(actual)
+
+    # Always leaves the action decided, saving with retries on a version conflict (asistente/nucleo/modulos).
+    final = completar_accion(acciones, accion_id, ejecutar=ejecutar, guardar=guardar)
+    es_error = final.es_error
+    if not es_error:  # remembered as done (asistente/nucleo/memoria; never raises)
+        desde_accion(
+            cases.db_path,
+            case_id=accion.case_id,
+            modulo=accion.modulo,
+            herramienta=accion.herramienta,
+            resumen=accion.resumen,
+            decision="aceptacion",
+            user_id=user_id,
+        )
+    auditado: dict[str, Any] = {
+        "event_type": evento,
+        "accion_id": accion_id,
+        "modulo": accion.modulo,
+        "herramienta": accion.herramienta,
+        "argumentos": accion.argumentos,
+        "estado": "fallida" if es_error else "ejecutada",
+    }
+    if final.regla_id:
+        auditado["regla_id"] = final.regla_id
+    cases.registrar_auditoria(accion.case_id, auditado)
+    return final
+
+
+_casos_por_ruta: dict[str, AlmacenGemelo] = {}
+
+
+def ejecutar_por_regla(acciones: AccionStore, accion: AccionPendiente) -> None:
+    """The executor of the «no volver a preguntar» rules (asistente/plataforma/cuenta/reglas.py): the action runs
+    exactly as if its owner had confirmed it, audited as ``accion_confirmada_por_regla``."""
+    from asistente.plataforma.auth.deps import auth_required, get_auth_store
+    from asistente.plataforma.cuenta.expediente import owner_de_caso
+
+    cases = _casos_por_ruta.get(acciones.db_path)
+    if cases is None:
+        cases = _casos_por_ruta.setdefault(acciones.db_path, AlmacenGemelo(acciones.db_path))
+    ejecutar_accion(
+        accion,
+        cases,
+        acciones,
+        get_auth_store() if auth_required() else None,
+        user_id=owner_de_caso(acciones.db_path, accion.case_id),
+        evento="accion_confirmada_por_regla",
+    )
 
 
 def _borrar_hechos(cases: AlmacenGemelo, case_id: str, clave: str, nombres: set[str]) -> None:

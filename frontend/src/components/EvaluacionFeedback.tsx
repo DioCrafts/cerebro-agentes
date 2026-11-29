@@ -6,20 +6,38 @@
 //
 // It sits in the footer of the answer's comment, like GitHub's reactions: two icon buttons and «Corregir», which
 // opens a small form in a Box (Primer FormControl, RadioGroup, Textarea, Checkbox).
+//
+// A vote does not fix what Cerebro holds. When the answer went wrong because of a stored figure or memory
+// («Recuerda mal algo que le dije», «Cifra equivocada», «Ha pasado por alto un dato»), the form offers to
+// correct it where it lives: «Tus datos» or «Recuerdos» (its place in the five destinations, lib/rutas.ts).
 
 import { useState } from "react";
 
 import { ApiError } from "../api";
 import type { ConsentimientoEvaluacion, FeedbackRespuesta, TipoCorreccion } from "../apiEvaluacion";
 import { enviarFeedback, getConsentimientoEvaluacion, retirarFeedback } from "../apiEvaluacion";
+import { navegar } from "../lib/rutas";
+import { rutaDePanel } from "../paneles/registro";
 import { Button, Checkbox, Flash, FormControl, IconButton, Radio, RadioGroup, Textarea, TextInput } from "../ui";
-import { PencilIcon, ThumbsdownIcon, ThumbsupIcon } from "../ui/iconos";
+import { ArrowRightIcon, PencilIcon, ThumbsdownIcon, ThumbsupIcon } from "../ui/iconos";
 
 interface Props {
   caseId: string | null;
   question: string;
   answer: string;
+  /** Open a panel by id (paneles/registro.ts); by default through the URL. */
+  onAbrirPanel?: (id: string) => void;
 }
+
+// What was wrong → where the stored thing is corrected.
+const CORREGIR_DONDE: Partial<Record<TipoCorreccion, Array<{ panel: string; texto: string }>>> = {
+  memoria_erronea: [
+    { panel: "expediente", texto: "Corregir el dato en «Tus datos»" },
+    { panel: "recuerdos", texto: "Revisar lo que recuerda en «Recuerdos»" },
+  ],
+  cifra_erronea: [{ panel: "expediente", texto: "Corregir la cifra en «Tus datos»" }],
+  hecho_omitido: [{ panel: "expediente", texto: "Añadir el dato en «Tus datos»" }],
+};
 
 type Estado = "inicio" | "formulario" | "enviando" | "enviado";
 
@@ -37,7 +55,12 @@ function mensajeDeError(err: unknown): string {
   return err instanceof ApiError ? err.message : "No se ha podido enviar la valoración.";
 }
 
-export function EvaluacionFeedback({ caseId, question, answer }: Props) {
+/** Go to a panel of the registry by its old id («expediente», «recuerdos»): its place in the five destinations. */
+function abrirPanel(id: string): void {
+  navegar(rutaDePanel(id) ?? "/tu/lo-que-se");
+}
+
+export function EvaluacionFeedback({ caseId, question, answer, onAbrirPanel = abrirPanel }: Props) {
   const [estado, setEstado] = useState<Estado>("inicio");
   const [consentimiento, setConsentimiento] = useState<ConsentimientoEvaluacion | null>(null);
   const [tipo, setTipo] = useState<TipoCorreccion | null>(null);
@@ -136,6 +159,18 @@ export function EvaluacionFeedback({ caseId, question, answer }: Props) {
               </FormControl>
             ))}
           </RadioGroup>
+          {tipo && CORREGIR_DONDE[tipo] && caseId && (
+            <section aria-label="Corregirlo donde está guardado" className="flex flex-col gap-2 rounded-medium border border-border-default bg-canvas-muted p-3">
+              <p className="m-0">Valorar la respuesta no cambia lo que Cerebro tiene guardado. Corrígelo ahí y no volverá a usarlo mal:</p>
+              <div className="flex flex-wrap gap-2">
+                {(CORREGIR_DONDE[tipo] ?? []).map((d) => (
+                  <Button key={d.panel} size="small" trailingVisual={ArrowRightIcon} onClick={() => onAbrirPanel(d.panel)}>
+                    {d.texto}
+                  </Button>
+                ))}
+              </div>
+            </section>
+          )}
           <FormControl>
             <FormControl.Label>Explícalo (opcional)</FormControl.Label>
             <Textarea block value={comentario} onChange={(e) => setComentario(e.target.value)} maxLength={2000} rows={2} />

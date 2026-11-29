@@ -6,7 +6,8 @@ import type { RefObject } from "react";
 
 import type { PalancaNoDisponible } from "../../apiOptimizador";
 import { FIELD_BY_NAME } from "../../lib/optimizador/campos";
-import { CAUSA_LABEL, boeUrl, declaracionTitulo, enMinuscula, eur, joinList, missingLabel, planEnSimulador, resultadoTexto, tributacionTexto } from "../../lib/optimizador/textos";
+import { CAUSA_LABEL, boeUrl, declaracionTitulo, enMinuscula, joinList, missingLabel, planEnSimulador, resultadoTexto, tributacionTexto } from "../../lib/optimizador/textos";
+import { importe } from "../../lib/formato";
 import { formatDate } from "../../lib/presentation";
 import { Blankslate, Button, Caja, Flash, Label, Link } from "../../ui";
 import { ArrowRightIcon, BookIcon, GraphIcon, InfoIcon, LinkExternalIcon, SyncIcon } from "../../ui/iconos";
@@ -118,7 +119,7 @@ export function OptimizadorPlan({ o, caseId, puedeUsarEnSimulador, headlineRef }
           <Caja.Cuerpo className="flex flex-col gap-3 text-sm">
             <div>
               <h3 id="opt-headline" className={clsx("m-0 font-semibold", ahorro > 0 ? "text-3xl text-fg-success" : "text-xl")}>
-                {ahorro > 0 ? `Puedes ahorrar ${eur(plan.ahorro_total)}` : "Con estos datos no hay nada que mejorar"}
+                {ahorro > 0 ? `Puedes ahorrar ${importe(plan.ahorro_total)}` : "Con estos datos no hay nada que mejorar"}
               </h3>
               <p className="m-0 mt-1 text-fg-muted">
                 {ahorro > 0
@@ -159,7 +160,7 @@ export function OptimizadorPlan({ o, caseId, puedeUsarEnSimulador, headlineRef }
                     {gastos.some((p) => p.coste_neto !== null) &&
                       ` (coste neto: ${gastos
                         .filter((p) => p.coste_neto !== null)
-                        .map((p) => eur(p.coste_neto ?? 0))
+                        .map((p) => importe(p.coste_neto ?? 0))
                         .join(" + ")})`}
                     .
                   </>
@@ -187,16 +188,16 @@ export function OptimizadorPlan({ o, caseId, puedeUsarEnSimulador, headlineRef }
             <Caja.Cabecera>
               <h3 id="opt-interaccion" className="m-0 flex-1 text-sm font-semibold">
                 {interaccion > 0
-                  ? `Juntas valen ${eur(interaccion)} más que por separado`
+                  ? `Juntas valen ${importe(interaccion)} más que por separado`
                   : interaccion < 0
-                    ? `Juntas valen ${eur(-interaccion)} menos que por separado`
+                    ? `Juntas valen ${importe(-interaccion)} menos que por separado`
                     : "Cómo se combinan las medidas"}
               </h3>
             </Caja.Cabecera>
             <Caja.Cuerpo className="flex flex-col gap-2 text-sm">
               <p className="m-0">
-                Las medidas se influyen entre sí, así que sus ahorros no se suman. Calculada cada una por separado, la suma daría {eur(plan.suma_ahorros_aislados)}; eso <strong>no</strong> es lo
-                que ahorras. El ahorro real del plan es {eur(plan.ahorro_total)}.
+                Las medidas se influyen entre sí, así que sus ahorros no se suman. Calculada cada una por separado, la suma daría {importe(plan.suma_ahorros_aislados)}; eso <strong>no</strong> es lo
+                que ahorras. El ahorro real del plan es {importe(plan.ahorro_total)}.
               </p>
               {plan.explicacion_interaccion.length > 0 && (
                 <ul className="m-0 flex list-disc flex-col gap-1 pl-5">
@@ -226,7 +227,7 @@ export function OptimizadorPlan({ o, caseId, puedeUsarEnSimulador, headlineRef }
             </h3>
             {plan.palancas.length > 1 && (
               <p className="m-0 text-sm text-fg-muted">
-                «Ahorro dentro del plan» es lo que pagarías de más si quitaras solo esa medida. Estas cifras tampoco se suman entre sí: el ahorro del plan completo es {eur(plan.ahorro_total)}.
+                «Ahorro dentro del plan» es lo que pagarías de más si quitaras solo esa medida. Estas cifras tampoco se suman entre sí: el ahorro del plan completo es {importe(plan.ahorro_total)}.
               </p>
             )}
             <ol className="m-0 flex list-none flex-col gap-3 p-0">
@@ -270,7 +271,7 @@ export function OptimizadorPlan({ o, caseId, puedeUsarEnSimulador, headlineRef }
             <TablaCifras
               titulo="Líneas del cálculo que cambian, sumadas para el hogar"
               columnas={["Concepto", "Ahora", "Con el plan"]}
-              filas={plan.cambios_traza.map((c) => ({ concepto: c.concepto, referencia: c.referencia, cifras: [eur(c.antes), <strong key="d">{eur(c.despues)}</strong>] }))}
+              filas={plan.cambios_traza.map((c) => ({ concepto: c.concepto, referencia: c.referencia, cifras: [importe(c.antes), <strong key="d">{importe(c.despues)}</strong>] }))}
             />
             {plan.con_conyuge && <p className="m-0 px-4 pb-3 text-xs text-fg-muted">Con dos declaraciones, cada línea es la suma de las dos.</p>}
           </Plegable>

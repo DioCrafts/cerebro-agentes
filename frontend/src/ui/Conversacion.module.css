@@ -129,3 +129,19 @@
   color: var(--fgColor-onEmphasis);
   background: var(--bgColor-accent-emphasis);
 }
+
+/*
+  Target sizes in the conversation (WCAG 2.2, 2.5.8): nothing to press below 24 × 24 px, and 44 px on a
+  touch screen. Inline links in the text are exempt (the standard allows it) and keep the line height;
+  so do the citation chips, which grow their hit area without moving the text (ui/markdown.css).
+*/
+.conversacion :where(button, summary, [role="button"], select):not(:global(.cita)) {
+  min-width: var(--base-size-24);
+  min-height: var(--base-size-24);
+}
+@media (pointer: coarse) {
+  .conversacion :where(button, summary, [role="button"], select):not(:global(.cita)) {
+    min-width: var(--base-size-44);
+    min-height: var(--base-size-44);
+  }
+}

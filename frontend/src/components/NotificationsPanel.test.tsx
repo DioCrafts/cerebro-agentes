@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -73,5 +73,46 @@ describe("NotificationsPanel", () => {
     expect(onMarkRead).toHaveBeenCalledWith("n1");
     await user.click(screen.getByRole("button", { name: "Preguntar a Cerebro" }));
     expect(onAsk).toHaveBeenCalledWith(expect.stringContaining("Presenta el modelo 130"));
+  });
+
+  describe("a notice's actions are buttons", () => {
+    const conAcciones = aviso({
+      kind: "cambio_normativo",
+      title: "Cambio normativo: Ley del IRPF",
+      actions: [
+        "Ábrela en «Tareas».",
+        "Pregunta al asesor cómo cambia tu situación con esta modificación.",
+        "Consulta el texto consolidado en el BOE: https://www.boe.es/buscar/act.php?id=BOE-A-2006-20764",
+        "Indica al asesor tu comunidad autónoma.",
+      ],
+    });
+
+    it("an action a panel does opens that panel", async () => {
+      const user = userEvent.setup();
+      const onOpenPanel = vi.fn();
+      render(<NotificationsPanel {...base} notifications={[conAcciones]} onOpenPanel={onOpenPanel} />);
+      const lista = screen.getByRole("list", { name: "Qué puedes hacer" });
+      await user.click(within(lista).getByRole("button", { name: /Ábrela en «Tareas»\. · Abre Tareas/ }));
+      expect(onOpenPanel).toHaveBeenCalledWith("tareas");
+      await user.click(within(lista).getByRole("button", { name: /Indica al asesor tu comunidad autónoma\. · Abre Tus datos/ }));
+      expect(onOpenPanel).toHaveBeenLastCalledWith("expediente");
+    });
+
+    it("any other action asks Cerebro about it", async () => {
+      const user = userEvent.setup();
+      const onAsk = vi.fn();
+      render(<NotificationsPanel {...base} notifications={[conAcciones]} onAsk={onAsk} onOpenPanel={vi.fn()} />);
+      await user.click(screen.getByRole("button", { name: /Pregunta al asesor cómo cambia tu situación.* · Pregúntalo a Cerebro/ }));
+      expect(onAsk).toHaveBeenCalledWith(
+        "Sobre el aviso «Cambio normativo: Ley del IRPF»: Pregunta al asesor cómo cambia tu situación con esta modificación. ¿Cómo lo hago?",
+      );
+    });
+
+    it("an action that names a page is a link to it, without the address in the text", () => {
+      render(<NotificationsPanel {...base} notifications={[conAcciones]} onOpenPanel={vi.fn()} />);
+      const enlace = screen.getByRole("link", { name: "Consulta el texto consolidado en el BOE" });
+      expect(enlace).toHaveAttribute("href", "https://www.boe.es/buscar/act.php?id=BOE-A-2006-20764");
+      expect(enlace).toHaveAttribute("target", "_blank");
+    });
   });
 });

@@ -34,7 +34,7 @@ import {
   type TareaDetalle,
 } from "../apiTareas";
 import { formatDate } from "../lib/presentation";
-import { useConfirmarAccion } from "./useConfirmar";
+import { useConfirmarAccion, useDeshacer } from "./useConfirmar";
 import { AvisoError, Blankslate, Button, Caja, CargandoLista, CounterLabel, Flash, FormControl, Heading, Link, ProgressBar, Select, StateLabel, TextInput, Timeline } from "../ui";
 import {
   ArrowLeftIcon,
@@ -122,7 +122,21 @@ function PasoFila({
   onAccion: (confirmar: boolean) => void;
 }) {
   const [fecha, setFecha] = useState("");
+  // A decision taken here waits 10 s for «Deshacer» before it reaches the task (ui/deshacer.ts).
+  const [decidido, setDecidido] = useState(false);
   const confirmarAccion = useConfirmarAccion();
+  const hacer = useDeshacer();
+  const decidir = (mensaje: string, aplicar: () => void) => {
+    setDecidido(true);
+    hacer({
+      mensaje,
+      aplicar: () => {
+        setDecidido(false);
+        aplicar();
+      },
+      alDeshacer: () => setDecidido(false),
+    });
+  };
   const espera = paso.espera_actual;
   const esperaUsuario = enMarcha && paso.estado === "esperando" && espera !== null;
   const esAccion = espera?.motivo === "accion" && espera.accion_id;
@@ -175,7 +189,7 @@ function PasoFila({
                   size="small"
                   variant="primary"
                   leadingVisual={CheckIcon}
-                  disabled={ocupado}
+                  disabled={ocupado || decidido}
                   onClick={() =>
                     void confirmarAccion(espera.detalle || paso.titulo).then((si) => {
                       if (si) onAccion(true);
@@ -184,7 +198,7 @@ function PasoFila({
                 >
                   Confirmar la acción
                 </Button>
-                <Button size="small" leadingVisual={XIcon} disabled={ocupado} onClick={() => onAccion(false)}>
+                <Button size="small" leadingVisual={XIcon} disabled={ocupado || decidido} onClick={() => decidir(`Acción rechazada: ${paso.titulo}`, () => onAccion(false))}>
                   Rechazarla
                 </Button>
               </>
@@ -200,14 +214,14 @@ function PasoFila({
                   size="small"
                   variant="primary"
                   leadingVisual={reintentar ? SyncIcon : CheckIcon}
-                  disabled={ocupado}
-                  onClick={() => onConfirmar(fecha || null)}
+                  disabled={ocupado || decidido}
+                  onClick={() => (reintentar ? onConfirmar(fecha || null) : decidir(`Hecho: ${paso.titulo}`, () => onConfirmar(fecha || null)))}
                 >
                   {reintentar ? "Reintentar" : "Hecho"}
                 </Button>
               </>
             )}
-            <Button size="small" variant="invisible" leadingVisual={SkipIcon} disabled={ocupado} onClick={onOmitir}>
+            <Button size="small" variant="invisible" leadingVisual={SkipIcon} disabled={ocupado || decidido} onClick={() => decidir(`Paso saltado: ${paso.titulo}`, onOmitir)}>
               Saltar
             </Button>
           </div>

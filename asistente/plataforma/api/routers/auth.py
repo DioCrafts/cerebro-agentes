@@ -63,6 +63,7 @@ from asistente.plataforma.auth.store import (
 )
 from asistente.plataforma.ops.consumo import anonimizar_consumo
 from asistente.plataforma.push.almacen import PushStore
+from asistente.plataforma.turnos import almacen_para as almacen_turnos
 
 _limiter_lock = threading.Lock()
 _limiters: dict[tuple[int, int], LoginRateLimiter] = {}
@@ -416,10 +417,12 @@ def build_router(
             "investigacion": investigacion_capacidad.exportar_usuario(user.id),
             # Conversation memory outside any case (each case's is in its own entry above).
             "recuerdos": recuerdos_servicio.exportar_recuerdos(cases.db_path, case_id=None, user_id=user.id),
+            # Chats kept on the server (questions, answers, cost) and the research jobs (asistente/plataforma/turnos).
+            "chats": almacen_turnos(cases.db_path).exportar(user.id),
             "not_included": (
                 "Tus mensajes que guarda la memoria de conversaciones, y lo que aprendió de ellos, están en «recuerdos»; "
-                "las respuestas del asistente y el resto del historial viven solo en tu navegador. Los documentos que "
-                "subes no se almacenan."
+                "tus conversaciones con sus respuestas y las investigaciones que encargaste, en «chats». Los "
+                "documentos que subes no se almacenan."
             ),
         }
 

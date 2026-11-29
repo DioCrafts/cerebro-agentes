@@ -1,10 +1,11 @@
 import "../test/primerEnJsdom";
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Fact } from "../api";
+import type { CaseState, Fact } from "../api";
+import * as apiCaso from "../api";
 import type { AccionPendiente, ModuloInfo } from "../apiModulos";
 
 vi.mock("../apiModulos", async (original) => ({
@@ -15,6 +16,7 @@ vi.mock("../apiModulos", async (original) => ({
 }));
 
 import * as api from "../apiModulos";
+import { RegionDeshacer, vaciarDeshacer } from "../ui";
 import { ModulosPanel } from "./ModulosPanel";
 
 const modulo = (extra: Partial<ModuloInfo>): ModuloInfo => ({
@@ -66,7 +68,12 @@ function montar(extra: Partial<Parameters<typeof ModulosPanel>[0]> = {}) {
     disabled: false,
     ...extra,
   };
-  render(<ModulosPanel {...props} />);
+  render(
+    <>
+      <ModulosPanel {...props} />
+      <RegionDeshacer />
+    </>,
+  );
   return props;
 }
 
@@ -142,5 +149,59 @@ describe("ModulosPanel", () => {
     const dialogo = await screen.findByRole("alertdialog", { name: "¿Desactivar Luz?" });
     await user.click(within(dialogo).getByRole("button", { name: "Cancelar" }));
     expect(props.onToggle).not.toHaveBeenCalled();
+  });
+
+  describe("decisions that stay inside the app are done with «Deshacer»", () => {
+    const caso = { case_id: "c1", facts: [] } as unknown as CaseState;
+
+    it("«Rechazar» takes the action off the list at once and tells the server only after 10 s", async () => {
+      const user = userEvent.setup();
+      const props = montar({ acciones: [accion] });
+      const pendientes = screen.getByRole("region", { name: "Pendiente de tu confirmación" });
+      await user.click(within(pendientes).getByRole("button", { name: "Rechazar" }));
+      expect(screen.queryByText(accion.resumen)).not.toBeInTheDocument();
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(screen.getByRole("status")).toHaveTextContent("Acción rechazada");
+      expect(props.onDecide).not.toHaveBeenCalled();
+      act(() => vaciarDeshacer());
+      await waitFor(() => expect(props.onDecide).toHaveBeenCalledWith("a1", false));
+    });
+
+    it("«Deshacer» after «Rechazar» brings the action back and nothing reaches the server", async () => {
+      const user = userEvent.setup();
+      const props = montar({ acciones: [accion] });
+      await user.click(within(screen.getByRole("region", { name: "Pendiente de tu confirmación" })).getByRole("button", { name: "Rechazar" }));
+      await user.click(screen.getByRole("button", { name: "Deshacer: Acción rechazada" }));
+      expect(screen.getByText(accion.resumen)).toBeInTheDocument();
+      expect(screen.getByRole("status")).toHaveTextContent("Deshecho: Acción rechazada");
+      act(() => vaciarDeshacer());
+      expect(props.onDecide).not.toHaveBeenCalled();
+    });
+
+    it("«Borrar» a figure erases it at once, and «Deshacer» writes the old value back", async () => {
+      const user = userEvent.setup();
+      const borrar = vi.spyOn(apiCaso, "deleteCaseFact").mockResolvedValue(caso);
+      const guardar = vi.spyOn(apiCaso, "updateCaseFact").mockResolvedValue(caso);
+      montar();
+      await user.click(within(screen.getByRole("navigation", { name: "Secciones de los módulos" })).getByRole("link", { name: "Luz" }));
+      await user.click(screen.getByRole("button", { name: "Borrar" }));
+      await waitFor(() => expect(borrar).toHaveBeenCalledWith({ caseId: "c1", factName: "luz_potencia" }));
+      await user.click(await screen.findByRole("button", { name: "Deshacer: Borrado: Potencia contratada" }));
+      await waitFor(() => expect(guardar).toHaveBeenCalledWith({ caseId: "c1", factName: "luz_potencia", value: 4.6 }));
+      expect(screen.getByRole("textbox", { name: "Potencia contratada" })).toHaveValue("4.6");
+    });
+
+    it("«Usar esta cifra» saves it at once, and «Deshacer» erases a figure that was not there before", async () => {
+      const user = userEvent.setup();
+      const propuesta = { nombre: "gasto_luz", modulo: "luz", titulo: "Gasto en luz del año", explicacion: "Suma de tus facturas.", desglose: {}, valor: 812.4 };
+      vi.mocked(api.getPropuestas).mockResolvedValue([propuesta]);
+      const guardar = vi.spyOn(apiCaso, "updateCaseFact").mockResolvedValue(caso);
+      const borrar = vi.spyOn(apiCaso, "deleteCaseFact").mockResolvedValue(caso);
+      montar();
+      await user.click(await screen.findByRole("button", { name: "Usar esta cifra" }));
+      await waitFor(() => expect(guardar).toHaveBeenCalledWith({ caseId: "c1", factName: "gasto_luz", value: 812.4 }));
+      await user.click(await screen.findByRole("button", { name: "Deshacer: Cifra guardada: Gasto en luz del año" }));
+      await waitFor(() => expect(borrar).toHaveBeenCalledWith({ caseId: "c1", factName: "gasto_luz" }));
+    });
   });
 });

@@ -18,6 +18,8 @@ Two ways out:
   ``urgente`` and ``aviso`` (``info`` stays in the app), created after the owner's opt-in, once per notice.
 * :func:`avisar_al_escribir` — for an URGENT notice right when it is written to the inbox, recorded as delivered
   on ``push`` so ``ops deliver`` does not send it again.
+* :func:`avisar_terminado` — a chat turn or a job (``asistente/plataforma/turnos``) finished while nobody was
+  looking: a fixed sentence and a link to it (``/c/<conversation id>``, ``/encargos/…``), opaque ids only.
 """
 
 from __future__ import annotations
@@ -60,6 +62,7 @@ TEXTO_URGENTE = "Tienes un aviso urgente: abre la app"
 TEXTO_AVISO = "Tienes un aviso nuevo: abre la app"
 TEXTO_PRUEBA = "Prueba: este dispositivo recibirá tus avisos"
 TEXTO_OPERADOR = "Hay una tarea programada con problemas: revisa el servidor"
+TEXTO_TERMINADO = "Ya está lo que dejaste en marcha: abre la app"
 ENLACE_AVISOS = "/?panel=avisos"
 
 # Severities that leave the app on this channel.
@@ -117,16 +120,25 @@ def configurado() -> bool:
 
 
 def carga_para(
-    notification: Notification | None, *, tipo: Literal["aviso", "prueba", "operador"] = "aviso"
+    notification: Notification | None,
+    *,
+    tipo: Literal["aviso", "prueba", "operador", "terminado"] = "aviso",
+    enlace: str | None = None,
 ) -> dict[str, str]:
-    """The ONLY content a push message carries. Built from the severity alone: no figure, no personal data."""
+    """The ONLY content a push message carries. Built from the severity alone: no figure, no personal data.
+
+    ``terminado`` (a turn or a job ended) links to ``enlace``, a path of the app made of opaque ids."""
+    url = ENLACE_AVISOS
     if tipo == "prueba":
         cuerpo = TEXTO_PRUEBA
     elif tipo == "operador":
         cuerpo = TEXTO_OPERADOR
+    elif tipo == "terminado":
+        cuerpo = TEXTO_TERMINADO
+        url = enlace if enlace and enlace.startswith("/") and not enlace.startswith("//") else ENLACE_AVISOS
     else:
         cuerpo = TEXTO_URGENTE if notification is not None and notification.severity == "urgente" else TEXTO_AVISO
-    return {"titulo": TITULO, "cuerpo": cuerpo, "url": ENLACE_AVISOS, "etiqueta": ETIQUETA}
+    return {"titulo": TITULO, "cuerpo": cuerpo, "url": url, "etiqueta": ETIQUETA}
 
 
 # (url, body, headers) -> HTTP status. Injected by the tests; the default is urllib without redirects.
@@ -394,6 +406,51 @@ def avisar_al_escribir(
 
     if EN_SEGUNDO_PLANO if en_segundo_plano is None else en_segundo_plano:
         threading.Thread(target=trabajo, name="push-urgente", daemon=True).start()
+    else:
+        trabajo()
+    return True
+
+
+def avisar_terminado(
+    db_path: str,
+    propietario: str,
+    enlace: str,
+    *,
+    en_segundo_plano: bool | None = None,
+    transporte: Transporte | None = None,
+) -> bool:
+    """Tell the owner's devices that something they left running has finished. Never raises.
+
+    Does nothing unless Web Push is configured and the owner opted in with a device. True when it was started.
+    The message is :data:`TEXTO_TERMINADO` and a link: nothing of the question, the answer or the job.
+    """
+    try:
+        claves = configuracion()
+        if claves is None:
+            return False
+    except Exception as exc:  # a misconfiguration must never fail the turn
+        logger.warning("Web Push is misconfigured: %s", exc)
+        return False
+
+    def trabajo() -> None:
+        store = PushStore(db_path)
+        try:
+            if not store.tiene_consentimiento(propietario):
+                return
+            enviar_a_propietario(
+                store,
+                propietario,
+                carga_para(None, tipo="terminado", enlace=enlace),
+                claves=claves,
+                transporte=transporte,
+            )
+        except Exception as exc:  # never propagate into the turn
+            logger.warning("Push of a finished turn failed: %s", type(exc).__name__)
+        finally:
+            store.close()
+
+    if EN_SEGUNDO_PLANO if en_segundo_plano is None else en_segundo_plano:
+        threading.Thread(target=trabajo, name="push-terminado", daemon=True).start()
     else:
         trabajo()
     return True

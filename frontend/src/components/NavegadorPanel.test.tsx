@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -7,6 +7,7 @@ import * as api from "../api";
 import * as nav from "../apiNavegador";
 import type { EstadoNavegador, TareaInfo } from "../apiNavegador";
 import { cuerpoSse } from "../test/sse";
+import { RegionDeshacer, vaciarDeshacer } from "../ui";
 import { NavegadorPanel, TareaEnVivo } from "./NavegadorPanel";
 
 const tarea = (extra: Partial<TareaInfo> = {}): TareaInfo => ({
@@ -193,8 +194,46 @@ describe("TareaEnVivo", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Preparado: detenido antes de enviar");
     expect(screen.getByText("Lo que se enviaría (no se ha enviado)")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Cerrar y descartar" }));
-    expect(cerrar).toHaveBeenCalledWith("n1");
+    // Done at once on screen; the server is told when the 10 s of «Deshacer» are up.
+    expect(screen.queryByText("Lo que se enviaría (no se ha enviado)")).not.toBeInTheDocument();
+    expect(cerrar).not.toHaveBeenCalled();
+    act(() => vaciarDeshacer());
+    await waitFor(() => expect(cerrar).toHaveBeenCalledWith("n1"));
     await waitFor(() => expect(onCerrar).toHaveBeenCalled());
     expect(abrir).not.toHaveBeenCalled();
+  });
+
+  it("«Cerrar y descartar» can be undone", async () => {
+    const user = userEvent.setup();
+    const cerrar = vi.spyOn(nav, "cerrarTarea").mockResolvedValue(tarea({ estado: "cerrada" }));
+    render(
+      <>
+        <TareaEnVivo tarea={tarea({ estado: "detenido_antes_de_enviar", resumen_envio: [{ etiqueta: "Expone", valor: "Solicito…" }] })} onActualizada={vi.fn()} onCerrar={vi.fn()} />
+        <RegionDeshacer />
+      </>,
+    );
+    await user.click(screen.getByRole("button", { name: "Cerrar y descartar" }));
+    await user.click(screen.getByRole("button", { name: /^Deshacer: Tarea cerrada/ }));
+    expect(screen.getByText("Lo que se enviaría (no se ha enviado)")).toBeInTheDocument();
+    act(() => vaciarDeshacer());
+    expect(cerrar).not.toHaveBeenCalled();
+  });
+
+  it("«Detener» asks first, with the focus on «Cancelar»", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(api, "abrirFlujo").mockReturnValue(new Promise(() => undefined));
+    const detener = vi.spyOn(nav, "detenerTarea").mockResolvedValue(tarea({ estado: "cancelada" }));
+    render(<TareaEnVivo tarea={tarea({ estado: "en_curso" })} onActualizada={vi.fn()} onCerrar={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Detener" }));
+    const dialogo = await screen.findByRole("alertdialog", { name: "¿Detener la tarea?" });
+    expect(dialogo).toHaveTextContent("no se puede reanudar");
+    expect(within(dialogo).getByRole("button", { name: "Cancelar" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(detener).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Detener" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Detener" }));
+    await waitFor(() => expect(detener).toHaveBeenCalledWith("n1"));
   });
 });

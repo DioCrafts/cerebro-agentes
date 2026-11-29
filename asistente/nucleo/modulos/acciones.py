@@ -28,6 +28,18 @@ from asistente.plataforma.sqlite import abrir_sqlite
 logger = logging.getLogger(__name__)
 
 EstadoAccion = Literal["pendiente", "ejecutando", "ejecutada", "fallida", "rechazada"]
+# Who prepared the action: a specialist during a conversation, a task's step, an outside MCP client, the browser
+# agent, something read in the mail, or the user from the UI (a module tool run by hand).
+OrigenAccion = Literal["especialista", "tarea", "cliente_mcp", "navegador", "correo", "usuario"]
+
+
+class DatoQueSale(BaseModel):
+    """One piece of data the action would send out, with a label a person reads (never an argument's name)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    etiqueta: str = Field(min_length=1, max_length=120)
+    valor: str = Field(max_length=400)
 
 
 class AccionPendiente(BaseModel):
@@ -38,8 +50,19 @@ class AccionPendiente(BaseModel):
     modulo: str = Field(min_length=1)
     herramienta: str = Field(min_length=1)
     argumentos: dict[str, Any] = Field(default_factory=dict)
-    # What will happen if the user confirms, in Spanish.
+    # What will happen if the user confirms, in Spanish, with no argument names (those are in ``datos_que_salen``).
     resumen: str = Field(min_length=1)
+    origen: OrigenAccion = "especialista"
+    # What leaves the app if it runs, labelled for a person.
+    datos_que_salen: list[DatoQueSale] = Field(default_factory=list)
+    # The user can undo it afterwards (``HerramientaModulo.reversible``): only these admit «no volver a preguntar».
+    reversible: bool = False
+    # Who receives it (an address, a counterpart), when the tool names one.
+    destinatario: str | None = Field(default=None, max_length=320)
+    # The conversation it came from (the chat's id), when it came from one.
+    conversacion_id: str | None = Field(default=None, max_length=64)
+    # The «no volver a preguntar» rule that ran it without asking (asistente/plataforma/cuenta/reglas.py).
+    regla_id: str | None = None
     estado: EstadoAccion = "pendiente"
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     decided_at: datetime | None = None
@@ -111,10 +134,101 @@ def completar_accion(
 
 
 def describir(modulo_nombre: str, descripcion_herramienta: str, argumentos: Mapping[str, Any]) -> str:
-    """One readable line: which module, what the tool does, with which data."""
-    que = descripcion_herramienta.strip().split(". ")[0].rstrip(".")
-    datos = "; ".join(f"{clave}: {valor}" for clave, valor in argumentos.items()) or "sin datos adicionales"
-    return f"{modulo_nombre} — {que}. Datos: {datos}."
+    """One readable line: which module and what the tool does. The data travel apart, labelled
+    (:func:`datos_que_salen`): an argument's internal name never reaches the user."""
+    que = descripcion_herramienta.strip().split(". ")[0].rstrip(".") or "Acción"
+    n = sum(1 for v in argumentos.values() if v not in (None, "", [], {}))
+    datos = "sin datos adicionales" if n == 0 else ("1 dato" if n == 1 else f"{n} datos")
+    return f"{modulo_nombre} — {que} ({datos})."
+
+
+_DESTINATARIOS = ("destinatario", "destinatarios", "para", "to", "email_destino", "iban_destino", "receptor")
+_FICHEROS = ("contenido_base64", "contenido", "fichero", "archivo", "content_base64")
+
+
+def _etiqueta(clave: str, esquema: Mapping[str, Any]) -> str:
+    """The label of an argument: its schema's ``title``, else the first clause of its description, else its name
+    written as words (``cuenta_destino`` -> «Cuenta destino»)."""
+    propiedad = (esquema.get("properties") or {}).get(clave) or {}
+    titulo = str(propiedad.get("title") or "").strip()
+    if titulo:
+        return titulo[:120]
+    descripcion = str(propiedad.get("description") or "").strip()
+    if descripcion:
+        corta = descripcion.split(". ")[0].split(" (")[0].split(", ")[0].rstrip(".")
+        if 0 < len(corta) <= 60:
+            return corta[0].upper() + corta[1:]
+    palabras = clave.replace("-", "_").split("_")
+    texto = " ".join(p for p in palabras if p)
+    return (texto[:1].upper() + texto[1:])[:120] or "Dato"
+
+
+def _valor(valor: Any) -> str:
+    if isinstance(valor, bool):
+        return "sí" if valor else "no"
+    if isinstance(valor, list):
+        return ", ".join(_valor(v) for v in valor)[:400]
+    if isinstance(valor, dict):
+        return "; ".join(f"{k}: {_valor(v)}" for k, v in valor.items())[:400]
+    return str(valor)[:400]
+
+
+def datos_que_salen(argumentos: Mapping[str, Any], esquema: Mapping[str, Any] | None = None) -> list[DatoQueSale]:
+    """The arguments as labelled data for a person (a file is shown as «fichero adjunto», never its bytes)."""
+    salida = []
+    for clave, valor in argumentos.items():
+        if valor in (None, "", [], {}):
+            continue
+        texto = "(fichero adjunto)" if clave in _FICHEROS else _valor(valor)
+        salida.append(DatoQueSale(etiqueta=_etiqueta(clave, esquema or {}), valor=texto))
+    return salida
+
+
+def destinatario_de(argumentos: Mapping[str, Any], argumento: str | None = None) -> str | None:
+    """Who the action is for: the tool's declared argument, else the first of the usual names that is set."""
+    for clave in (argumento,) if argumento else _DESTINATARIOS:
+        valor = argumentos.get(clave) if clave else None
+        if isinstance(valor, list):
+            valor = ", ".join(str(v) for v in valor)
+        if valor not in (None, ""):
+            return str(valor).strip()[:320]
+    return None
+
+
+def preparar(
+    *,
+    case_id: str,
+    modulo: Any,
+    herramienta: Any,
+    argumentos: Mapping[str, Any],
+    origen: OrigenAccion,
+    conversacion_id: str | None = None,
+    accion_id: str | None = None,
+    resumen: str | None = None,
+) -> AccionPendiente:
+    """The pending action for a call of ``herramienta`` (a ``HerramientaModulo``) of ``modulo`` (a ``Modulo``): the
+    readable summary, the labelled data, whether it can be undone and who receives it."""
+    spec = herramienta.spec
+    args = dict(argumentos)
+    extra: dict[str, Any] = {} if accion_id is None else {"id": accion_id}
+    return AccionPendiente(
+        case_id=case_id,
+        modulo=modulo.clave,
+        herramienta=spec.name,
+        argumentos=args,
+        resumen=resumen or describir(modulo.nombre, spec.description, args),
+        origen=origen,
+        datos_que_salen=datos_que_salen(args, getattr(spec, "input_schema", None)),
+        reversible=bool(getattr(herramienta, "reversible", False)),
+        destinatario=destinatario_de(args, getattr(herramienta, "argumento_destinatario", None)),
+        conversacion_id=conversacion_id,
+        **extra,
+    )
+
+
+# Called after an action is stored (outside the store's lock), with the store and the action. The account's
+# «no volver a preguntar» rules hook in here (asistente/plataforma/cuenta/reglas.py); a hook never fails ``add``.
+AL_ANADIR: list[Callable[[AccionStore, AccionPendiente], None]] = []
 
 
 # ``list`` is also a method of the store below, so the builtin needs another name inside the class.
@@ -161,6 +275,28 @@ class AccionStore:
                 conn.execute(
                     "INSERT INTO acciones_pendientes (id, case_id, estado, payload_json) VALUES (?, ?, ?, ?)",
                     (accion.id, accion.case_id, accion.estado, accion.model_dump_json()),
+                )
+        for gancho in list(AL_ANADIR):
+            try:
+                gancho(self, accion)
+            except Exception:
+                logger.exception("a hook on the new action %s failed", accion.id)
+        return accion
+
+    def anotar_regla(self, accion_id: str, regla_id: str) -> AccionPendiente | None:
+        """Record which rule ran an action without asking (the action keeps its state)."""
+        with self._lock:
+            conn = self._get()
+            with conn:
+                row = conn.execute("SELECT payload_json FROM acciones_pendientes WHERE id = ?", (accion_id,)).fetchone()
+                if row is None:
+                    return None
+                accion = AccionPendiente.model_validate_json(row["payload_json"]).model_copy(
+                    update={"regla_id": regla_id}
+                )
+                conn.execute(
+                    "UPDATE acciones_pendientes SET payload_json = ? WHERE id = ?",
+                    (accion.model_dump_json(), accion_id),
                 )
         return accion
 
@@ -261,4 +397,15 @@ class AccionStore:
         return [json.loads(a.model_dump_json()) for a in self.list(case_id)]
 
 
-__all__ = ["AccionPendiente", "AccionStore", "EstadoAccion", "describir"]
+__all__ = [
+    "AL_ANADIR",
+    "AccionPendiente",
+    "AccionStore",
+    "DatoQueSale",
+    "EstadoAccion",
+    "OrigenAccion",
+    "datos_que_salen",
+    "describir",
+    "destinatario_de",
+    "preparar",
+]

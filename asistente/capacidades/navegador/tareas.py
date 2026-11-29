@@ -68,7 +68,7 @@ from asistente.capacidades.navegador.seguridad import (
 )
 from asistente.capacidades.navegador.sitio import SpecSitio, sitios
 from asistente.capacidades.navegador.vigilancia import guardar_diagnostico, observar_ejecucion, proponer_reparacion
-from asistente.nucleo.modulos.acciones import AccionPendiente, AccionStore
+from asistente.nucleo.modulos.acciones import AccionPendiente, AccionStore, DatoQueSale
 from asistente.nucleo.modulos.contrato import ContextoModulo, ResultadoHerramienta
 from asistente.plataforma import settings
 
@@ -1002,6 +1002,11 @@ class GestorTareas:
                 herramienta=HERRAMIENTA_PRESENTAR,
                 argumentos={"tarea_id": tarea.id, "guion": tarea.clave, "version": tarea.version, "campos": etiquetas},
                 resumen=resumen,
+                origen="navegador",
+                datos_que_salen=[
+                    DatoQueSale(etiqueta=e[:120], valor="(lo que rellenarías en la sede)") for e in etiquetas
+                ],
+                destinatario=sitio,
             )
         )
 

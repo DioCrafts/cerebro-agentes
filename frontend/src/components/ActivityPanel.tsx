@@ -59,10 +59,14 @@ export function LiveActivity({ events, startedAt, draft }: LiveActivityProps) {
 
   return (
     <div className="flex flex-col gap-3">
-      <p className="m-0 flex items-center gap-2 font-semibold text-fg-default" aria-live="polite">
+      {/* Not a live region: a screen reader would hear the stopwatch every second. The thread announces
+          «Respuesta lista» when the answer lands (Hilo.tsx). */}
+      <p className="m-0 flex items-center gap-2 font-semibold text-fg-default">
         <Spinner size="small" srText={null} />
         <span className="flex-1">{draft && !checking ? "Redactando la respuesta…" : statusLine(events)}</span>
-        <span className="font-mono text-xs font-normal tabular-nums text-fg-muted">{formatElapsed(now - startedAt)}</span>
+        <span aria-hidden className="font-mono text-xs font-normal tabular-nums text-fg-muted">
+          {formatElapsed(now - startedAt)}
+        </span>
       </p>
       {rows.length > 0 && <Rows rows={rows} etiqueta="Lo que estoy haciendo" />}
       {draft ? (

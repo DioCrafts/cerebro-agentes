@@ -15,6 +15,7 @@ export default function PanelAvisos({ ctx }: PropsPanel) {
       onRefresh={ctx.avisos.recargar}
       onAsk={ctx.preguntar}
       onOpenPreferences={() => ctx.abrir("preferencias")}
+      onOpenPanel={ctx.abrir}
       moduleNames={ctx.modulos.nombres}
       caseId={ctx.caso.id}
     />

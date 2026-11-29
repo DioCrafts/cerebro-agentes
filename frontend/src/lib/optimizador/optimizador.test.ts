@@ -4,7 +4,7 @@ import type { Fact } from "../../api";
 import { DATOS_CONYUGE, PREFERENCIAS_OPTIMIZACION } from "../expediente";
 import { baseDeExpediente, childrenInCase, estadoDeExpediente, nuevaPosicion } from "./campos";
 import { cambiosPendientes, trasGuardar } from "./guardado";
-import { type ContextoPeticion, FORMULARIO_VACIO, type FormularioOptimizador, construirPeticion, resolver } from "./peticion";
+import { type ContextoPeticion, FORMULARIO_VACIO, type FormularioOptimizador, construirPeticion, ejercicioEnCurso, resolver } from "./peticion";
 
 const fact = (name: string, value: Fact["value"]): Fact => ({ fact_id: name, name, value, value_type: Array.isArray(value) ? "array" : typeof value === "object" ? "object" : typeof value === "number" ? "number" : typeof value === "boolean" ? "boolean" : "string", source: "user", confidence: 1, updated_at: "2026-01-01" });
 
@@ -12,7 +12,7 @@ function run(facts: Fact[], form: Partial<FormularioOptimizador> = {}, ctx: Part
   const f = { ...FORMULARIO_VACIO, ...form };
   const base = baseDeExpediente(facts);
   const v = resolver(f, base);
-  const contexto: ContextoPeticion = { facts, caseId: "c1", taxYear: 2026, today: "2026-11-23", ...ctx };
+  const contexto: ContextoPeticion = { facts, caseId: "c1", today: "2026-11-23", ...ctx };
   const p = construirPeticion(f, base, v, contexto);
   return { base, v, p, g: cambiosPendientes(f, base, v, p) };
 }
@@ -112,5 +112,14 @@ describe("trasGuardar", () => {
     const tras = trasGuardar(form, PREFERENCIAS_OPTIMIZACION);
     expect(tras.limitEdits).toEqual({});
     expect(tras.iliquidezEdit).toBeNull();
+  });
+});
+
+describe("ejercicio del plan", () => {
+  it("is the year of the plan's date until 31 December, even with a case", () => {
+    expect(ejercicioEnCurso("2026-12-31")).toBe(2026);
+    expect(run([]).p.body).toMatchObject({ case_id: "c1", ejercicio: 2026 });
+    expect(run([], {}, { today: "2027-01-02" }).p.body.ejercicio).toBe(2027);
+    expect(run([], { fechaEdit: "2026-12-15" }, { today: "2026-11-23" }).p.body.ejercicio).toBe(2026);
   });
 });
