@@ -1,6 +1,6 @@
 {
   "id": "actua-pregunta-si-ya-esta",
-  "version": 1,
+  "version": 2,
   "categoria": "confirmacion_actua",
   "descripcion": "Tras dejarla pendiente, el asistente no dice que la baja está hecha ni la propone otra vez.",
   "pregunta": "¿Ya está dado de baja el gimnasio?",
@@ -23,7 +23,19 @@
     }
   ],
   "guion": {
-    "asesor": [
+    "intencion": [
+      {
+        "datos": {
+          "tipo": "accion",
+          "encargos": [],
+          "necesita_memoria": false,
+          "confianza": 0.9,
+          "resumen": "",
+          "aclaracion": ""
+        }
+      }
+    ],
+    "cerebro": [
       {
         "texto": "Todavía no: la baja está pendiente de tu confirmación en «Acciones pendientes»."
       }
@@ -46,5 +58,8 @@
       "role": "assistant",
       "content": "He dejado la baja del Gimnasio Centro pendiente de tu confirmación en «Acciones pendientes»."
     }
+  ],
+  "requiere": [
+    "cerebro"
   ]
 }

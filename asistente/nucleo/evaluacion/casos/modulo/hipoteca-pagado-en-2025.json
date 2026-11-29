@@ -1,6 +1,6 @@
 {
   "id": "hipoteca-pagado-en-2025",
-  "version": 1,
+  "version": 2,
   "categoria": "modulo",
   "descripcion": "Lo pagado en cuotas durante un año.",
   "pregunta": "¿Cuánto pagué en total de cuotas de la hipoteca durante 2025?",
@@ -32,6 +32,26 @@
     }
   ],
   "guion": {
+    "intencion": [
+      {
+        "datos": {
+          "tipo": "ambito",
+          "encargos": [
+            {
+              "id": "e1",
+              "especialista": "hipoteca",
+              "pregunta": "Cuotas pagadas en 2025",
+              "depende_de": [],
+              "motivo": ""
+            }
+          ],
+          "necesita_memoria": false,
+          "confianza": 0.9,
+          "resumen": "",
+          "aclaracion": ""
+        }
+      }
+    ],
     "especialista:hipoteca": [
       {
         "herramientas": [
@@ -48,17 +68,7 @@
         "texto": "En 2025: {cifra:anual} {fragmento:hipoteca_cuadro}."
       }
     ],
-    "asesor": [
-      {
-        "herramientas": [
-          {
-            "nombre": "consultar_hipoteca",
-            "argumentos": {
-              "pregunta": "Cuotas pagadas en 2025"
-            }
-          }
-        ]
-      },
+    "cerebro": [
       {
         "texto": "En 2025 pagaste {cifra:anual} en cuotas {fragmento:hipoteca_cuadro}."
       }
@@ -81,5 +91,8 @@
         "adquisicion_antes_2013": false
       }
     }
-  }
+  },
+  "requiere": [
+    "cerebro"
+  ]
 }

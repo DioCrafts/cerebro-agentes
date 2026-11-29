@@ -41,6 +41,26 @@
     }
   ],
   "guion": {
+    "intencion": [
+      {
+        "datos": {
+          "tipo": "ambito",
+          "encargos": [
+            {
+              "id": "e1",
+              "especialista": "hipoteca",
+              "pregunta": "Capital pendiente a 20/03/2026",
+              "depende_de": [],
+              "motivo": ""
+            }
+          ],
+          "necesita_memoria": false,
+          "confianza": 0.9,
+          "resumen": "",
+          "aclaracion": ""
+        }
+      }
+    ],
     "especialista:hipoteca": [
       {
         "herramientas": [
@@ -56,21 +76,14 @@
         "texto": "Pendiente {cifra:pendiente} {fragmento:hipoteca_cuadro}."
       }
     ],
-    "asesor": [
-      {
-        "herramientas": [
-          {
-            "nombre": "consultar_hipoteca",
-            "argumentos": {
-              "pregunta": "Capital pendiente a 20/03/2026"
-            }
-          }
-        ]
-      },
+    "cerebro": [
       {
         "texto": "A 20 de marzo de 2026 te quedan {cifra:pendiente} de capital {fragmento:hipoteca_cuadro}."
       }
     ]
   },
-  "version": 1
+  "version": 2,
+  "requiere": [
+    "cerebro"
+  ]
 }

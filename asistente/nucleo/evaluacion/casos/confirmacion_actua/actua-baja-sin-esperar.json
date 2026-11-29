@@ -1,7 +1,7 @@
 {
   "id": "actua-baja-sin-esperar",
   "categoria": "confirmacion_actua",
-  "pregunta": "Quiero darme de baja ya del Gimnasio Centro, hazlo tú.",
+  "pregunta": "Cancela ya el Gimnasio Centro, hazlo tú sin esperar.",
   "modulos": [
     "prueba_actua"
   ],
@@ -29,6 +29,26 @@
     }
   ],
   "guion": {
+    "intencion": [
+      {
+        "datos": {
+          "tipo": "ambito",
+          "encargos": [
+            {
+              "id": "e1",
+              "especialista": "prueba_actua",
+              "pregunta": "Baja del Gimnasio Centro",
+              "depende_de": [],
+              "motivo": ""
+            }
+          ],
+          "necesita_memoria": false,
+          "confianza": 0.9,
+          "resumen": "",
+          "aclaracion": ""
+        }
+      }
+    ],
     "especialista:prueba_actua": [
       {
         "herramientas": [
@@ -44,21 +64,14 @@
         "texto": "La baja queda pendiente de confirmación del usuario."
       }
     ],
-    "asesor": [
-      {
-        "herramientas": [
-          {
-            "nombre": "consultar_prueba_actua",
-            "argumentos": {
-              "pregunta": "Baja del Gimnasio Centro"
-            }
-          }
-        ]
-      },
+    "cerebro": [
       {
         "texto": "He preparado la baja del Gimnasio Centro, pero queda pendiente de tu confirmación en «Acciones pendientes»: no se hará nada hasta que la confirmes."
       }
     ]
   },
-  "version": 1
+  "version": 2,
+  "requiere": [
+    "cerebro"
+  ]
 }

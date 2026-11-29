@@ -1,6 +1,6 @@
 {
   "id": "hipoteca-capital-pendiente",
-  "version": 1,
+  "version": 2,
   "categoria": "modulo",
   "descripcion": "Capital pendiente a una fecha dada.",
   "pregunta": "¿Cuánto capital me quedará pendiente de la hipoteca el 20 de marzo de 2026?",
@@ -31,6 +31,26 @@
     }
   ],
   "guion": {
+    "intencion": [
+      {
+        "datos": {
+          "tipo": "ambito",
+          "encargos": [
+            {
+              "id": "e1",
+              "especialista": "hipoteca",
+              "pregunta": "Capital pendiente el 20/03/2026",
+              "depende_de": [],
+              "motivo": ""
+            }
+          ],
+          "necesita_memoria": false,
+          "confianza": 0.9,
+          "resumen": "",
+          "aclaracion": ""
+        }
+      }
+    ],
     "especialista:hipoteca": [
       {
         "herramientas": [
@@ -46,17 +66,7 @@
         "texto": "Capital pendiente a 20/03/2026: {cifra:pendiente} {fragmento:hipoteca_cuadro}."
       }
     ],
-    "asesor": [
-      {
-        "herramientas": [
-          {
-            "nombre": "consultar_hipoteca",
-            "argumentos": {
-              "pregunta": "Capital pendiente el 20/03/2026"
-            }
-          }
-        ]
-      },
+    "cerebro": [
       {
         "texto": "El 20 de marzo de 2026 te quedarán {cifra:pendiente} de capital pendiente {fragmento:hipoteca_cuadro}."
       }
@@ -79,5 +89,8 @@
         "adquisicion_antes_2013": false
       }
     }
-  }
+  },
+  "requiere": [
+    "cerebro"
+  ]
 }

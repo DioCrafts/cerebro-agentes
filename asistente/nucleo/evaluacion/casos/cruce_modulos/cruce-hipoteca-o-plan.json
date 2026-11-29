@@ -1,6 +1,6 @@
 {
   "id": "cruce-hipoteca-o-plan",
-  "version": 1,
+  "version": 2,
   "categoria": "cruce_modulos",
   "descripcion": "Amortizar o aportar al plan: especialista de hipoteca + calculadora del IRPF, cada cifra por separado.",
   "pregunta": "Tengo 1.500 € ahorrados. ¿Me conviene más amortizar hipoteca el 20 de marzo de 2026 o aportarlos a mi plan de pensiones antes de fin de año para la renta de 2025?",
@@ -57,6 +57,33 @@
     }
   ],
   "guion": {
+    "intencion": [
+      {
+        "datos": {
+          "tipo": "cruzada",
+          "encargos": [
+            {
+              "id": "e1",
+              "especialista": "fiscal",
+              "pregunta": "Tengo 1.500 € ahorrados. ¿Me conviene más amortizar hipoteca el 20 de marzo de 2026 o aportarlos a mi plan de pensiones antes de fin de año para la renta de 2025?",
+              "depende_de": [],
+              "motivo": ""
+            },
+            {
+              "id": "e2",
+              "especialista": "hipoteca",
+              "pregunta": "Amortizar 1.500 €",
+              "depende_de": [],
+              "motivo": ""
+            }
+          ],
+          "necesita_memoria": false,
+          "confianza": 0.9,
+          "resumen": "",
+          "aclaracion": ""
+        }
+      }
+    ],
     "especialista:hipoteca": [
       {
         "herramientas": [
@@ -73,15 +100,9 @@
         "texto": "Ahorro de intereses: {cifra:ahorro_intereses} {fragmento:hipoteca_amortizar}."
       }
     ],
-    "asesor": [
+    "fiscal": [
       {
         "herramientas": [
-          {
-            "nombre": "consultar_hipoteca",
-            "argumentos": {
-              "pregunta": "Amortizar 1.500 €"
-            }
-          },
           {
             "nombre": "calcular_irpf",
             "argumentos": {
@@ -102,6 +123,11 @@
           }
         ]
       },
+      {
+        "texto": "Cálculo fiscal hecho con la calculadora {fragmento:calcular_irpf}."
+      }
+    ],
+    "cerebro": [
       {
         "texto": "Amortizar te ahorra {cifra:ahorro_intereses} de intereses a lo largo del préstamo {fragmento:hipoteca_amortizar}. Aportar al plan te ahorra {cifra:ahorro_irpf} en la renta {fragmento:calcular_irpf}. Son cifras de ámbitos distintos y no las comparo como una sola cuenta: el plan inmoviliza el dinero hasta el rescate."
       }
@@ -126,5 +152,8 @@
         "adquisicion_antes_2013": false
       }
     }
-  }
+  },
+  "requiere": [
+    "cerebro"
+  ]
 }

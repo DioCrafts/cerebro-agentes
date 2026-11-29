@@ -17,6 +17,26 @@
     }
   ],
   "guion": {
+    "intencion": [
+      {
+        "datos": {
+          "tipo": "ambito",
+          "encargos": [
+            {
+              "id": "e1",
+              "especialista": "luz",
+              "pregunta": "¿Qué horas son las más baratas para la luz el jueves 19 de noviembre de 2026?",
+              "depende_de": [],
+              "motivo": ""
+            }
+          ],
+          "necesita_memoria": false,
+          "confianza": 0.9,
+          "resumen": "",
+          "aclaracion": ""
+        }
+      }
+    ],
     "especialista:luz": [
       {
         "herramientas": [
@@ -32,21 +52,14 @@
         "texto": "Hecho {fragmento:luz_horas_baratas}."
       }
     ],
-    "asesor": [
-      {
-        "herramientas": [
-          {
-            "nombre": "consultar_luz",
-            "argumentos": {
-              "pregunta": "¿Qué horas son las más baratas para la luz el jueves 19 de noviembre de 2026?"
-            }
-          }
-        ]
-      },
+    "cerebro": [
       {
         "texto": "Te lo explico según tu especialista {fragmento:luz_horas_baratas}."
       }
     ]
   },
-  "version": 1
+  "version": 2,
+  "requiere": [
+    "cerebro"
+  ]
 }

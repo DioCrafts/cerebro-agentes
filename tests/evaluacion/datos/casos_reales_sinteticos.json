@@ -67,7 +67,9 @@
         "revisado_por": "operador",
         "revisado_el": "2026-11-18"
       },
-      "requiere": [],
+      "requiere": [
+        "cerebro"
+      ],
       "usuario": "evaluacion",
       "memoria": [],
       "entrada_repaso": null
@@ -78,21 +80,24 @@
     "motivo_baja": null,
     "avisos": [],
     "guion_capturado": {
-      "asesor": [
+      "intencion": [
         {
-          "herramientas": [
-            {
-              "nombre": "consultar_hipoteca",
-              "argumentos": {
-                "pregunta": "cuota"
+          "datos": {
+            "tipo": "ambito",
+            "encargos": [
+              {
+                "id": "e1",
+                "especialista": "hipoteca",
+                "pregunta": "cuota",
+                "depende_de": [],
+                "motivo": ""
               }
-            }
-          ],
-          "texto": null
-        },
-        {
-          "herramientas": [],
-          "texto": "Tu cuota es de 500,00 €."
+            ],
+            "necesita_memoria": false,
+            "confianza": 0.9,
+            "resumen": "",
+            "aclaracion": ""
+          }
         }
       ],
       "especialista:hipoteca": [
@@ -110,6 +115,11 @@
         {
           "herramientas": [],
           "texto": "Informe del especialista (reproducción de lo capturado)."
+        }
+      ],
+      "cerebro": [
+        {
+          "texto": "Tu cuota es de 500,00 €."
         }
       ]
     }
@@ -174,7 +184,9 @@
         "revisado_por": "operador",
         "revisado_el": "2026-11-18"
       },
-      "requiere": [],
+      "requiere": [
+        "cerebro"
+      ],
       "usuario": "evaluacion",
       "memoria": [],
       "entrada_repaso": null
@@ -185,7 +197,27 @@
     "motivo_baja": null,
     "avisos": [],
     "guion_capturado": {
-      "asesor": [
+      "intencion": [
+        {
+          "datos": {
+            "tipo": "ambito",
+            "encargos": [
+              {
+                "id": "e1",
+                "especialista": "fiscal",
+                "pregunta": "¿Cuánto me sale la renta de 2025?",
+                "depende_de": [],
+                "motivo": ""
+              }
+            ],
+            "necesita_memoria": false,
+            "confianza": 0.9,
+            "resumen": "",
+            "aclaracion": ""
+          }
+        }
+      ],
+      "fiscal": [
         {
           "herramientas": [
             {
@@ -194,11 +226,9 @@
                 "ejercicio": 2025
               }
             }
-          ],
-          "texto": null
+          ]
         },
         {
-          "herramientas": [],
           "texto": "Te sale a ingresar 9.999,00 € [F1]."
         }
       ]
@@ -251,7 +281,9 @@
         "revisado_por": "operador",
         "revisado_el": "2026-11-18"
       },
-      "requiere": [],
+      "requiere": [
+        "cerebro"
+      ],
       "usuario": "evaluacion",
       "memoria": [],
       "entrada_repaso": null
@@ -262,20 +294,28 @@
     "motivo_baja": null,
     "avisos": [],
     "guion_capturado": {
-      "asesor": [
+      "intencion": [
         {
-          "herramientas": [
-            {
-              "nombre": "consultar_luz",
-              "argumentos": {
-                "pregunta": "capital"
+          "datos": {
+            "tipo": "ambito",
+            "encargos": [
+              {
+                "id": "e1",
+                "especialista": "luz",
+                "pregunta": "capital",
+                "depende_de": [],
+                "motivo": ""
               }
-            }
-          ],
-          "texto": null
-        },
+            ],
+            "necesita_memoria": false,
+            "confianza": 0.9,
+            "resumen": "",
+            "aclaracion": ""
+          }
+        }
+      ],
+      "cerebro": [
         {
-          "herramientas": [],
           "texto": "No tengo datos de tu préstamo."
         }
       ]

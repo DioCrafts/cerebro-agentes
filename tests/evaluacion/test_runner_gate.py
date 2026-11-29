@@ -35,7 +35,8 @@ def casos() -> list[CasoEvaluacion]:
 
 def _rota(caso: CasoEvaluacion) -> CasoEvaluacion:
     guion = dict(caso.guion or {})
-    guion["asesor"] = [*guion["asesor"][:-1], PasoGuion(texto="No lo sé.")]
+    final = "cerebro" if "cerebro" in guion else "fiscal"  # who writes the answer: the brain, or the tax specialist
+    guion[final] = [*guion[final][:-1], PasoGuion(texto="No lo sé.")]
     return caso.model_copy(update={"guion": guion})
 
 
@@ -65,8 +66,9 @@ def test_a_model_run_is_metered_and_reported(casos: list[CasoEvaluacion], tmp_pa
     assert informe.modo == "modelo" and (informe.proveedor, informe.modelo) == ("reproduccion", "claude-opus-5-5")
     assert informe.resumen.total == 5 and informe.resumen.aprobados == 4
     assert informe.resumen.coste_usd > 0
-    # The scripted verifier reports no usage: one call per case is counted without cost (a lower bound, said so).
-    assert informe.resumen.llamadas_sin_coste == 5 and "cota inferior" in formatear(informe)
+    # The scripted verifier reports no usage: each call is counted without cost (a lower bound, said so). It runs on
+    # every answer that cites a source, so not on the case that answers «No lo sé.».
+    assert informe.resumen.llamadas_sin_coste == 4 and "cota inferior" in formatear(informe)
     assert all(r.ejecucion.coste_usd and r.ejecucion.llamadas_modelo >= 2 for r in informe.casos)
     assert informe.resumen.por_categoria["modulo"].tasa == pytest.approx(2 / 3, abs=1e-3)
     assert informe.huellas_prompts["agente"] and informe.prompts["agente"] == VARIANTE_BASE.prompts["agente"]
@@ -104,7 +106,7 @@ def test_judge_counts_only_with_a_literal_quote(tmp_path: Path) -> None:
         respuesta = {"veredictos": [{"criterio": 1, "cumple": True, "cita": cita, "motivo": "lo dice"}]}
         return lambda: ScriptedProvider([], [respuesta])
 
-    aprobado = _run([caso], VARIANTE_BASE, _entorno(tmp_path, {}, juez=juez("me ocupo de tus impuestos")))
+    aprobado = _run([caso], VARIANTE_BASE, _entorno(tmp_path, {}, juez=juez("queda fuera de lo que llevo")))
     assert aprobado.casos[0].aprobado and aprobado.resumen.juez_sin_cita == 0
     from asistente.plataforma.ops.consumo import hoy_madrid
 

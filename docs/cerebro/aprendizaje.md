@@ -99,10 +99,14 @@ used; a corrected memory wins), `repaso` (every claim and proposal grounded in a
 New deterministic expectations read the turn's `InformeCerebro` (`especialistas`, `intencion`, `ruta`, `flujo_dato`,
 `puerta`, `cifra_atribuida`, `recuerdos`), the pass's output (`repaso`) or the answer (`cifra_ausente`). Cases that
 need the brain's code declare `requiere`; the runner runs them through `ejecutores.py` and skips them, with the reason,
-when the code is missing — and in a script replay (CI) when they have no script: they run with a model. The original
-cases are unchanged and still replay without a model.
+when the code is missing — and in a script replay when they have no script: they run with a model. Every scripted
+case (the original ones included) replays without a model through the brain: see [trayectorias.md](trayectorias.md).
 
 `run --motor cerebro` runs every case (the legacy ones too) through the brain: «does the brain keep them?».
+
+Cases may also assert the PATH of a turn (`trayectoria`: sources read, validity checked, calculator used, effects
+left pending, budget), checked on live runs and on recorded trajectories without a model: see
+[trayectorias.md](trayectorias.md).
 
 ## The promotion gate
 

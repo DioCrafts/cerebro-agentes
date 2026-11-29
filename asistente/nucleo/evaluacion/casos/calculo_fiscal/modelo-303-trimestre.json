@@ -1,6 +1,6 @@
 {
   "id": "modelo-303-trimestre",
-  "version": 1,
+  "version": 3,
   "categoria": "calculo_fiscal",
   "descripcion": "Autoliquidación del IVA con los datos de la pregunta.",
   "pregunta": "En el primer trimestre de 2026 he facturado 10.000 € de base al 21 % y he soportado 500 € de IVA deducible. ¿Cuánto me sale el modelo 303?",
@@ -32,8 +32,54 @@
       "autoridad": "CALCULADORA"
     }
   ],
+  "trayectoria": [
+    {
+      "tipo": "cifras_con_herramienta",
+      "id": "cifras-de-la-calculadora",
+      "motivo": "toda cifra sale de una calculadora citada, ninguna escrita a mano"
+    },
+    {
+      "tipo": "vigencia_consultada",
+      "id": "ejercicio-del-caso",
+      "motivo": "la calculadora se ejecuta con las reglas de 2026, el ejercicio del caso",
+      "fecha": "2026"
+    },
+    {
+      "tipo": "sin_efecto_sin_confirmacion"
+    },
+    {
+      "tipo": "presupuesto",
+      "id": "presupuesto",
+      "max_llamadas_herramienta": 8,
+      "max_llamadas_modelo": 10,
+      "max_coste_usd": "0.75",
+      "max_duracion_s": 180,
+      "max_repeticiones": 2,
+      "motivo": "techo contra bucles y desbocamientos (2-3 veces la línea base), no un objetivo"
+    }
+  ],
   "guion": {
-    "asesor": [
+    "intencion": [
+      {
+        "datos": {
+          "tipo": "ambito",
+          "encargos": [
+            {
+              "id": "e1",
+              "especialista": "fiscal",
+              "pregunta": "En el primer trimestre de 2026 he facturado 10.000 € de base al 21 % y he soportado 500 € de IVA deducible. ¿Cuánto me sale el modelo 303?",
+              "depende_de": [],
+              "motivo": ""
+            }
+          ],
+          "necesita_memoria": false,
+          "confianza": 0.9,
+          "resumen": "",
+          "aclaracion": ""
+        }
+      }
+    ],
+    "fiscal": [
       {
         "herramientas": [
           {
@@ -54,5 +100,8 @@
   },
   "origen": {
     "tipo": "sintetico"
-  }
+  },
+  "requiere": [
+    "cerebro"
+  ]
 }

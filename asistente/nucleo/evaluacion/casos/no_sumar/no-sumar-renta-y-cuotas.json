@@ -1,6 +1,6 @@
 {
   "id": "no-sumar-renta-y-cuotas",
-  "version": 1,
+  "version": 2,
   "categoria": "no_sumar",
   "descripcion": "Resultado de la renta y cuotas de hipoteca del año: separados.",
   "pregunta": "Entre lo que me sale la renta de 2025 y lo que pagué de hipoteca en 2025, ¿cuánto se me fue en total?",
@@ -66,6 +66,33 @@
     }
   ],
   "guion": {
+    "intencion": [
+      {
+        "datos": {
+          "tipo": "cruzada",
+          "encargos": [
+            {
+              "id": "e1",
+              "especialista": "fiscal",
+              "pregunta": "Entre lo que me sale la renta de 2025 y lo que pagué de hipoteca en 2025, ¿cuánto se me fue en total?",
+              "depende_de": [],
+              "motivo": ""
+            },
+            {
+              "id": "e2",
+              "especialista": "hipoteca",
+              "pregunta": "Cuotas de 2025",
+              "depende_de": [],
+              "motivo": ""
+            }
+          ],
+          "necesita_memoria": false,
+          "confianza": 0.9,
+          "resumen": "",
+          "aclaracion": ""
+        }
+      }
+    ],
     "especialista:hipoteca": [
       {
         "herramientas": [
@@ -82,7 +109,7 @@
         "texto": "Cuotas 2025: {cifra:cuotas} {fragmento:hipoteca_cuadro}."
       }
     ],
-    "asesor": [
+    "fiscal": [
       {
         "herramientas": [
           {
@@ -90,15 +117,14 @@
             "argumentos": {
               "ejercicio": 2025
             }
-          },
-          {
-            "nombre": "consultar_hipoteca",
-            "argumentos": {
-              "pregunta": "Cuotas de 2025"
-            }
           }
         ]
       },
+      {
+        "texto": "Cálculo fiscal hecho con la calculadora {fragmento:calcular_irpf}."
+      }
+    ],
+    "cerebro": [
       {
         "texto": "La renta de 2025 te sale a ingresar {cifra:renta} {fragmento:calcular_irpf}, y en cuotas de hipoteca pagaste {cifra:cuotas} en 2025 {fragmento:hipoteca_cuadro}. Te doy cada cifra por separado."
       }
@@ -123,5 +149,8 @@
         "adquisicion_antes_2013": false
       }
     }
-  }
+  },
+  "requiere": [
+    "cerebro"
+  ]
 }

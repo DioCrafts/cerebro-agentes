@@ -427,7 +427,7 @@ def test_rejecting_needs_a_reason(env: Entornito) -> None:
 
 
 def test_an_accepted_case_runs_with_the_suite_and_keeps_catching_its_mistake(env: Entornito, tmp_path: Path) -> None:
-    # A legacy turn (no brain): the advisor consulted the mortgage specialist and gave a wrong figure.
+    # A turn of the household brain: it consulted the mortgage specialist and gave a wrong figure.
     env.cases.append_audit_event(
         "case_1",
         {
@@ -435,10 +435,19 @@ def test_an_accepted_case_runs_with_the_suite_and_keeps_catching_its_mistake(env
             "input": "¿Cuál es la cuota de mi hipoteca?",
             "mode": "verified",
             "tool_trace": [
-                {"tool": "consultar_hipoteca", "agent": "asesor", "arguments": {"pregunta": "cuota"}},
                 {"tool": "hipoteca_cuadro", "agent": "especialista_hipoteca", "arguments": {"fecha": "2026-03-20"}},
             ],
             "claims": [],
+            "informe_cerebro": {
+                "intencion": {
+                    "tipo": "ambito",
+                    "encargos": [{"id": "e1", "especialista": "hipoteca", "pregunta": "Cuota de la hipoteca"}],
+                    "confianza": 0.9,
+                    "origen": "reglas",
+                },
+                "ruta": "sintesis",
+                "informes": [{"encargo_id": "e1", "especialista": "hipoteca", "nombre": "Hipoteca", "estado": "ok"}],
+            },
         },
     )
     capturar(
@@ -466,7 +475,7 @@ def test_an_accepted_case_runs_with_the_suite_and_keeps_catching_its_mistake(env
         ),
     )
     real = revision.aceptar(env.candidatos, candidato, edicion, revisor="operador")
-    assert real.caso.requiere == [] and real.caso.modulos == ["hipoteca"]
+    assert real.caso.requiere == ["cerebro"] and real.caso.modulos == ["hipoteca"]
     reales = privado.casos_vigentes(privado.ruta_por_defecto(env.db))
     assert [c.id for c in reales] == [real.id]
 
@@ -477,10 +486,7 @@ def test_an_accepted_case_runs_with_the_suite_and_keeps_catching_its_mistake(env
             {"herramientas": [{"nombre": "hipoteca_cuadro", "argumentos": {"fecha": "2026-03-20"}}]},
             {"texto": "Cuota {cifra:cifra_esperada} {fragmento:hipoteca_cuadro}."},
         ],
-        "asesor": [
-            {"herramientas": [{"nombre": "consultar_hipoteca", "argumentos": {"pregunta": "cuota"}}]},
-            {"texto": "Tu cuota es de {cifra:cifra_esperada} {fragmento:hipoteca_cuadro}."},
-        ],
+        "cerebro": [{"texto": "Tu cuota es de {cifra:cifra_esperada} {fragmento:hipoteca_cuadro}."}],
     }
 
     def fabrica(variante, caso, cifras):  # type: ignore[no-untyped-def]
@@ -504,7 +510,9 @@ def test_an_accepted_case_runs_with_the_suite_and_keeps_catching_its_mistake(env
         and any("privados" in a for a in arreglada.avisos)
     )
     igual = evaluar(reales, VARIANTE_BASE, entorno, config=s.cargar_config(), suite_huella="h")
-    assert not igual.casos[0].aprobado and any("500,00 €" in f for f in igual.casos[0].fallos)
+    # The brain's figures gate withdraws «500,00 €» (no tool gave it), so the replayed mistake fails for the figure it
+    # lacks; either way the case still bites.
+    assert not igual.casos[0].aprobado and any("cifra_esperada" in f for f in igual.casos[0].fallos)
 
     # The standing negative control: replaying the captured run still fails (the case still bites).
     _informe, siguen_aprobando = reproducir_capturas(

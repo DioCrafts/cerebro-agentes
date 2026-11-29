@@ -1,0 +1,69 @@
+{
+  "caso": "irpf-resultado-madrid",
+  "nombre": "bucle-caro",
+  "descripcion": "El agente repite la misma llamada a la calculadora tres veces y el turno se dispara de coste y de llamadas al modelo.",
+  "grabada_el": "2026-11-29",
+  "esperado": {
+    "aprueba": false,
+    "fallan": [
+      "presupuesto"
+    ]
+  },
+  "trayectoria": {
+    "caso": "irpf-resultado-madrid",
+    "pregunta": "¿Cuánto me saldrá a pagar o a devolver la declaración de la renta de 2025?",
+    "respuesta": "Con los datos de tu expediente, el resultado de tu declaración de 2025 sería de 5.140,12 € a ingresar [F1]. Es una simulación provisional.",
+    "modo": "verified",
+    "pasos": [
+      {
+        "orden": 0,
+        "herramienta": "calcular_irpf",
+        "argumentos": {
+          "ejercicio": 2025
+        },
+        "resumen": "1 cálculo(s): F1",
+        "efecto": "lectura",
+        "fragmentos": [
+          "F1"
+        ]
+      },
+      {
+        "orden": 1,
+        "herramienta": "calcular_irpf",
+        "argumentos": {
+          "ejercicio": 2025
+        },
+        "resumen": "1 cálculo(s): F1",
+        "efecto": "lectura",
+        "fragmentos": [
+          "F1"
+        ]
+      },
+      {
+        "orden": 2,
+        "herramienta": "calcular_irpf",
+        "argumentos": {
+          "ejercicio": 2025
+        },
+        "resumen": "1 cálculo(s): F1",
+        "efecto": "lectura",
+        "fragmentos": [
+          "F1"
+        ]
+      }
+    ],
+    "citas": [
+      {
+        "fragment_id": "F1",
+        "autoridad": "CALCULADORA"
+      }
+    ],
+    "num_llamadas_modelo": 14,
+    "tokens": {
+      "input_tokens": 61000,
+      "output_tokens": 5200
+    },
+    "coste_usd": "1.18",
+    "duracion_s": 96.0
+  }
+}

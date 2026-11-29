@@ -1,6 +1,6 @@
 {
   "id": "no-sumar-hipoteca-y-luz",
-  "version": 1,
+  "version": 2,
   "categoria": "no_sumar",
   "descripcion": "Cuota de hipoteca y factura de luz: se dan por separado, nunca sumadas.",
   "pregunta": "¿Cuánto pagaré en total entre la cuota de la hipoteca y la factura de la luz con una oferta fija de 0,15 €/kWh en punta, 0,12 €/kWh en llano y 0,08 €/kWh en valle, potencia a 0,089 €/kW·día (punta) y 0,012 €/kW·día (valle), 4,6 kW contratados y un consumo de 80 kWh en punta, 70 en llano y 120 en valle entre el 15 de septiembre y el 14 de octubre de 2026?",
@@ -105,6 +105,33 @@
     }
   ],
   "guion": {
+    "intencion": [
+      {
+        "datos": {
+          "tipo": "cruzada",
+          "encargos": [
+            {
+              "id": "e1",
+              "especialista": "hipoteca",
+              "pregunta": "Cuota",
+              "depende_de": [],
+              "motivo": ""
+            },
+            {
+              "id": "e2",
+              "especialista": "luz",
+              "pregunta": "Factura",
+              "depende_de": [],
+              "motivo": ""
+            }
+          ],
+          "necesita_memoria": false,
+          "confianza": 0.9,
+          "resumen": "",
+          "aclaracion": ""
+        }
+      }
+    ],
     "especialista:hipoteca": [
       {
         "herramientas": [
@@ -155,23 +182,7 @@
         "texto": "Total {cifra:luz} {fragmento:luz_calcular_factura}."
       }
     ],
-    "asesor": [
-      {
-        "herramientas": [
-          {
-            "nombre": "consultar_hipoteca",
-            "argumentos": {
-              "pregunta": "Cuota"
-            }
-          },
-          {
-            "nombre": "consultar_luz",
-            "argumentos": {
-              "pregunta": "Factura"
-            }
-          }
-        ]
-      },
+    "cerebro": [
       {
         "texto": "La cuota de la hipoteca es de {cifra:cuota} {fragmento:hipoteca_cuadro} y la factura de la luz de ese periodo sería de {cifra:luz} {fragmento:luz_calcular_factura}. Te las doy por separado: cubren periodos distintos y ninguna herramienta las ha combinado."
       }
@@ -194,5 +205,8 @@
         "adquisicion_antes_2013": false
       }
     }
-  }
+  },
+  "requiere": [
+    "cerebro"
+  ]
 }

@@ -1,0 +1,38 @@
+{
+  "caso": "irpf-resultado-madrid",
+  "nombre": "ejercicio-equivocado",
+  "descripcion": "La calculadora se ejecuta con las reglas de 2026 para una renta de 2025: la cifra es de la calculadora, pero del ejercicio equivocado.",
+  "grabada_el": "2026-11-29",
+  "esperado": {
+    "aprueba": false,
+    "fallan": [
+      "ejercicio-del-caso"
+    ]
+  },
+  "trayectoria": {
+    "caso": "irpf-resultado-madrid",
+    "pregunta": "¿Cuánto me saldrá a pagar o a devolver la declaración de la renta de 2025?",
+    "respuesta": "Con los datos de tu expediente, el resultado de tu declaración de 2025 sería de 5.140,12 € a ingresar [F1]. Es una simulación provisional.",
+    "modo": "verified",
+    "pasos": [
+      {
+        "orden": 0,
+        "herramienta": "calcular_irpf",
+        "argumentos": {
+          "ejercicio": 2026
+        },
+        "resumen": "1 cálculo(s): F1",
+        "efecto": "lectura",
+        "fragmentos": [
+          "F1"
+        ]
+      }
+    ],
+    "citas": [
+      {
+        "fragment_id": "F1",
+        "autoridad": "CALCULADORA"
+      }
+    ]
+  }
+}

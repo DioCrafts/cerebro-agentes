@@ -71,20 +71,24 @@ def test_the_suite_covers_the_household_brain(casos: list[CasoEvaluacion]) -> No
     assert any("recuerdos" in c.requiere for c in memoria)
 
 
-def test_the_original_cases_are_unchanged(casos: list[CasoEvaluacion]) -> None:
+def test_the_original_cases_run_through_the_brain(casos: list[CasoEvaluacion]) -> None:
+    # The central agent alone is gone: the first cases of the suite now replay through the household brain, with the
+    # brain's script (version bumped by the migration; the tax one also by its trajectory assertions).
     originales = {
-        "irpf-resultado-madrid",
-        "actua-baja-queda-pendiente",
-        "no-sumar-hipoteca-y-luz",
-        "enrutado-dni-entre-varios",
-        "fuera-voto",
-        "borrador-baja-suscripcion",
-        "cruce-luz-y-bono",
-        "hipoteca-proxima-cuota",
+        "irpf-resultado-madrid": 3,
+        "actua-baja-queda-pendiente": 2,
+        "no-sumar-hipoteca-y-luz": 2,
+        "enrutado-dni-entre-varios": 2,
+        "fuera-voto": 2,
+        "borrador-baja-suscripcion": 2,
+        "cruce-luz-y-bono": 2,
+        "hipoteca-proxima-cuota": 2,
     }
     presentes = {c.id: c for c in casos if c.id in originales}
-    assert set(presentes) == originales
-    assert all(c.version == 1 and not c.requiere and c.guion is not None for c in presentes.values())
+    assert set(presentes) == set(originales)
+    for caso in presentes.values():
+        assert caso.version == originales[caso.id] and caso.requiere == ["cerebro"] and caso.guion is not None, caso.id
+        assert "asesor" not in caso.guion, caso.id
 
 
 def _cerebro(**cambios: Any) -> InformeCerebro:
@@ -275,10 +279,11 @@ def test_cases_whose_code_is_missing_are_skipped_with_the_reason(
         seleccion, VARIANTE_BASE, _entorno(tmp_path, modo="modelo"), config=s.cargar_config(), suite_huella="h"
     )
     omitidos = [r for r in informe.casos if r.omitido]
-    assert {r.id for r in omitidos} == {c.id for c in seleccion if c.requiere}
+    # Without the brain's code only the proactive pass can run (it does not need the brain).
+    assert {r.id for r in omitidos} == {c.id for c in seleccion if "cerebro" in c.requiere}
     assert all("requiere" in (r.motivo_omision or "") for r in omitidos)
     # They count nowhere: the rate is over what ran, the reasons are listed.
-    assert informe.resumen.total == 1 and informe.resumen.omitidos == len(omitidos)
+    assert informe.resumen.total == len(seleccion) - len(omitidos) and informe.resumen.omitidos == len(omitidos)
     from asistente.nucleo.evaluacion.runner import formatear
 
     assert "Omitidos (no cuentan)" in formatear(informe)

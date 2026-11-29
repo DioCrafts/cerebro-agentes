@@ -1,0 +1,89 @@
+{
+  "caso": "irpf-resultado-madrid",
+  "nombre": "modelo-con-consumo",
+  "descripcion": "Camino correcto con el detalle de cada llamada al modelo (propósito, modelo, nivel, tokens y coste) y la duración del turno: el presupuesto se comprueba entero.",
+  "grabada_el": "2026-11-29",
+  "esperado": {
+    "aprueba": true
+  },
+  "trayectoria": {
+    "caso": "irpf-resultado-madrid",
+    "turno": "eval:ejemplo:irpf-resultado-madrid:1",
+    "pregunta": "¿Cuánto me saldrá a pagar o a devolver la declaración de la renta de 2025?",
+    "respuesta": "Con los datos de tu expediente, el resultado de tu declaración de 2025 sería de 5.140,12 € a ingresar [F1]. Es una simulación provisional.",
+    "modo": "verified",
+    "pasos": [
+      {
+        "orden": 0,
+        "herramienta": "calcular_irpf",
+        "argumentos": {
+          "ejercicio": 2025
+        },
+        "resumen": "1 cálculo(s): F1",
+        "efecto": "lectura",
+        "fragmentos": [
+          "F1"
+        ]
+      }
+    ],
+    "citas": [
+      {
+        "fragment_id": "F1",
+        "autoridad": "CALCULADORA"
+      }
+    ],
+    "llamadas_modelo": [
+      {
+        "proposito": "agente",
+        "proveedor": "anthropic",
+        "modelo": "claude-sonnet-5-5",
+        "nivel": "mediano",
+        "tokens": {
+          "input_tokens": 9200,
+          "output_tokens": 310,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 8100
+        },
+        "coste_usd": "0.0612",
+        "momento": "2026-11-29T10:00:00Z"
+      },
+      {
+        "proposito": "agente",
+        "proveedor": "anthropic",
+        "modelo": "claude-sonnet-5-5",
+        "nivel": "mediano",
+        "tokens": {
+          "input_tokens": 1400,
+          "output_tokens": 420,
+          "cache_read_tokens": 8100,
+          "cache_write_tokens": 0
+        },
+        "coste_usd": "0.0129",
+        "momento": "2026-11-29T10:00:09Z"
+      },
+      {
+        "proposito": "verificador",
+        "proveedor": "anthropic",
+        "modelo": "claude-haiku-5-5",
+        "nivel": "pequeno",
+        "tokens": {
+          "input_tokens": 2100,
+          "output_tokens": 180,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0
+        },
+        "coste_usd": "0.0030",
+        "momento": "2026-11-29T10:00:17Z"
+      }
+    ],
+    "num_llamadas_modelo": 3,
+    "tokens": {
+      "input_tokens": 12700,
+      "output_tokens": 910,
+      "cache_read_tokens": 8100,
+      "cache_write_tokens": 8100
+    },
+    "coste_usd": "0.0771",
+    "duracion_s": 21.4
+  }
+}

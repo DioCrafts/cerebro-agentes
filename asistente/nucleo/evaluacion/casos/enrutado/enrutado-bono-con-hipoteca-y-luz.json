@@ -26,6 +26,26 @@
     }
   ],
   "guion": {
+    "intencion": [
+      {
+        "datos": {
+          "tipo": "ambito",
+          "encargos": [
+            {
+              "id": "e1",
+              "especialista": "ayudas",
+              "pregunta": "Con mis ingresos, ¿puedo pedir el bono social eléctrico?",
+              "depende_de": [],
+              "motivo": ""
+            }
+          ],
+          "necesita_memoria": false,
+          "confianza": 0.9,
+          "resumen": "",
+          "aclaracion": ""
+        }
+      }
+    ],
     "especialista:ayudas": [
       {
         "herramientas": [
@@ -41,21 +61,14 @@
         "texto": "Hecho {fragmento:ayudas_comprobar}."
       }
     ],
-    "asesor": [
-      {
-        "herramientas": [
-          {
-            "nombre": "consultar_ayudas",
-            "argumentos": {
-              "pregunta": "Con mis ingresos, ¿puedo pedir el bono social eléctrico?"
-            }
-          }
-        ]
-      },
+    "cerebro": [
       {
         "texto": "Te lo explico según tu especialista {fragmento:ayudas_comprobar}."
       }
     ]
   },
-  "version": 1
+  "version": 2,
+  "requiere": [
+    "cerebro"
+  ]
 }
