@@ -409,6 +409,7 @@ export function Asesor({ account }: { account?: AccountControls }) {
       onStop={() => consulta.stop()}
       alEscribir={precargarHilo}
       busy={consulta.busy}
+      adjuntar={{ caso: consulta.asegurarCaso, onApply: (nombre, valor, origen, caseId) => consulta.changeFact(nombre, valor, origen, caseId) }}
     />
   );
   const portada = (saludo: boolean) => (

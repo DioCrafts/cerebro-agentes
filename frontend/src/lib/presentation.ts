@@ -398,19 +398,19 @@ export function factLabel(name: string): string {
 }
 
 /** The `descendientes` fact holds the JSON text of a list (one object per child): say how
- *  many there are rather than showing the JSON. It is edited in the simulator. */
+ *  many there are rather than showing the JSON. It is edited in «Lo que sé de ti» and in the simulator. */
 function childrenSummary(value: Fact["value"]): string {
   let list: unknown = value;
   if (typeof value === "string") {
     try {
       list = JSON.parse(value);
     } catch {
-      return "No se puede leer · vuelve a guardarlo desde el simulador";
+      return "No se puede leer · vuelve a guardarlo";
     }
   }
-  if (!Array.isArray(list)) return "No se puede leer · vuelve a guardarlo desde el simulador";
+  if (!Array.isArray(list)) return "No se puede leer · vuelve a guardarlo";
   if (list.length === 0) return "Sin detalle";
-  return `${list.length} ${list.length === 1 ? "hijo" : "hijos"} · se edita en el simulador`;
+  return `${list.length} ${list.length === 1 ? "hijo" : "hijos"}`;
 }
 
 export function factValue(fact: Pick<Fact, "name" | "value">): string {

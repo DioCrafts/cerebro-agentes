@@ -265,16 +265,34 @@ export function useConsulta({
     setConversations((prev) => prev.filter((c) => c.id !== id));
   }
 
-  /** Apply a user edit to the case file: a new value, or `null` to delete the fact. `origen`: the document it was read from. */
-  async function changeFact(factName: string, value: string | number | boolean | null, origen?: string): Promise<boolean> {
-    if (!active.caseId || removingFact) return false;
+  /**
+   * The account's case for this conversation, created when it has none yet (POST /cases answers the same case for
+   * every conversation of the person). For what needs it before the first question: attaching a document.
+   */
+  async function asegurarCaso(): Promise<string | null> {
+    if (active.caseId) return active.caseId;
+    try {
+      const created = await createCase({ userId, taxPeriod: String(new Date().getFullYear()) });
+      upsert(active.id, (c) => ({ ...c, caseId: created.case_id, facts: created.facts, obligations: created.obligation_candidates, taxPeriod: created.tax_period }));
+      return created.case_id;
+    } catch (err) {
+      setCaseError(`No se pudo abrir tu cuenta. ${errorMessage(err)}`);
+      return null;
+    }
+  }
+
+  /**
+   * Apply a user edit to the case file: a new value, or `null` to delete the fact. `origen`: the document it was
+   * read from. `enCaso`: the case to write to, when it was just created and this render does not know it yet.
+   */
+  async function changeFact(factName: string, value: string | number | boolean | null, origen?: string, enCaso?: string): Promise<boolean> {
+    const caseId = enCaso ?? active.caseId;
+    if (!caseId || removingFact) return false;
     setRemovingFact(factName);
     setCaseError(null);
     try {
       const updated =
-        value === null
-          ? await deleteCaseFact({ caseId: active.caseId, factName })
-          : await updateCaseFact({ caseId: active.caseId, factName, value, origen });
+        value === null ? await deleteCaseFact({ caseId, factName }) : await updateCaseFact({ caseId, factName, value, origen });
       upsert(active.id, (c) => ({
         ...c,
         facts: updated.facts,
@@ -311,6 +329,7 @@ export function useConsulta({
     switchTo,
     remove,
     changeFact,
+    asegurarCaso,
     applyCase,
     handleCite,
   };

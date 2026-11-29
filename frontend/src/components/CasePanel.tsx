@@ -1,5 +1,6 @@
-// «Tu expediente»: what the advisor has recorded about the user in this conversation. Answers depend on these
-// facts, so the user can see every one, correct it in place, or remove it.
+// «Lo que sé de ti › Datos»: what Cerebro knows about the person, kept with the account. Answers and calculators
+// depend on these facts, so the person can see every one with where it came from, correct it in place, or remove it.
+// The children's detail and the spouse's figures are edited here too (components/EditorFamilia.tsx).
 //
 // Shown as a page (registro.ts: presentacion "pagina"). The facts are a Box of editable rows, as in GitHub's
 // settings lists: the value with an edit and a delete button; editing turns the row into a small form;
@@ -8,12 +9,14 @@
 import { useState } from "react";
 
 import type { Fact, ObligationCandidate } from "../api";
-import { STRUCTURED_FACTS } from "../lib/expediente";
+import { DATOS_CONYUGE, STRUCTURED_FACTS } from "../lib/expediente";
+import { origenDeDato } from "../lib/origen";
 import { textoDeValor } from "../lib/guards";
 import { factInput, factLabel, factValue, formatDate } from "../lib/presentation";
 import { Blankslate, Button, Caja, CounterLabel, Flash, FormControl, IconButton, Select, TextInput } from "../ui";
-import { CalendarIcon, CheckIcon, FileDirectoryIcon, PencilIcon, TrashIcon } from "../ui/iconos";
+import { CalendarIcon, CheckIcon, FileDirectoryIcon, PencilIcon, PlusIcon, TrashIcon } from "../ui/iconos";
 import { DeadlinesSection, DocumentSection } from "./CaseExtras";
+import { EditorConyuge, EditorHijos } from "./EditorFamilia";
 import { useConfirmar } from "./useConfirmar";
 
 type FactValue = string | number | boolean;
@@ -23,8 +26,8 @@ interface CasePanelProps {
   taxPeriod: string | null;
   obligations: ObligationCandidate[];
   caseId: string | null;
-  // Resolves true when the change was saved. `null` deletes the fact.
-  onChangeFact: (factName: string, value: FactValue | null) => Promise<boolean>;
+  // Resolves true when the change was saved. `null` deletes the fact. `origen`: the document it was read from.
+  onChangeFact: (factName: string, value: FactValue | null, origen?: string) => Promise<boolean>;
   saving: string | null;
   error: string | null;
   disabled: boolean;
@@ -121,12 +124,20 @@ export function CasePanel({ facts, taxPeriod, obligations, caseId, onChangeFact,
   // The fiscal year lives on the case even before the advisor records it as a
   // fact; show it as the first, always-present row.
   const yearFact: Pick<Fact, "name" | "value"> | null = taxPeriod ? { name: "periodo_fiscal", value: taxPeriod } : null;
-  const rows: Array<Pick<Fact, "name" | "value"> & { removable: boolean }> = [
-    ...(yearFact ? [{ ...yearFact, removable: false }] : []),
+  const rows: Array<Pick<Fact, "name" | "value"> & { removable: boolean; origen: string | null }> = [
+    ...(yearFact ? [{ ...yearFact, removable: false, origen: null }] : []),
     ...facts
       .filter((f) => f.name !== "periodo_fiscal" && !HIDDEN_FACTS.has(f.name) && !excludeFacts?.has(f.name))
-      .map((f) => ({ name: f.name, value: f.value, removable: true })),
+      .map((f) => ({ name: f.name, value: f.value, removable: true, origen: origenDeDato(f) })),
   ];
+  const year = taxPeriod && /^\d{4}/.test(taxPeriod) ? Number(taxPeriod.slice(0, 4)) : new Date().getFullYear();
+  const tieneHijos = facts.some((f) => f.name === "descendientes");
+  const tieneConyuge = facts.some((f) => f.name === DATOS_CONYUGE);
+  // The children's detail and the spouse's figures have their own editor (the others, a box).
+  const editorFamilia = (name: string) => {
+    const props = { facts, guardando: saving === name, onGuardar: (v: string | null) => void save(name, v), onCancelar: () => setEditing(null) };
+    return name === "descendientes" ? <EditorHijos {...props} year={year} /> : <EditorConyuge {...props} />;
+  };
   const locked = disabled || saving !== null || !caseId;
 
   async function save(name: string, value: FactValue | null) {
@@ -163,6 +174,9 @@ export function CasePanel({ facts, taxPeriod, obligations, caseId, onChangeFact,
           <Caja.Lista>
             {rows.map((row) => {
               const label = factLabel(row.name);
+              if (editing === row.name && (row.name === "descendientes" || row.name === DATOS_CONYUGE)) {
+                return <Caja.Fila key={row.name}>{editorFamilia(row.name)}</Caja.Fila>;
+              }
               if (editing === row.name) {
                 return (
                   <Caja.Fila key={row.name}>
@@ -170,17 +184,19 @@ export function CasePanel({ facts, taxPeriod, obligations, caseId, onChangeFact,
                   </Caja.Fila>
                 );
               }
-              // The children's detail, the spouse's figures and the optimiser's preferences are
-              // edited in their own screen: here only their summary (in full) and the bin.
+              // The optimiser's preferences are edited in its own screen: here only their summary (in full) and the
+              // bin. The children's detail and the spouse's figures have their editor here.
               const structured = STRUCTURED_FACTS.has(row.name);
+              const editable = !structured || row.name === "descendientes" || row.name === DATOS_CONYUGE;
               return (
                 <Caja.Fila key={row.name} className="flex items-center gap-2">
                   <div className="min-w-0 flex-1">
                     <p className="m-0 text-xs text-fg-muted">{label}</p>
                     <p className={structured ? "m-0 font-semibold wrap-anywhere" : "m-0 truncate font-semibold"}>{factValue(row)}</p>
+                    {row.origen && <p className="m-0 text-xs text-fg-muted">{row.origen}</p>}
                   </div>
                   {saving === row.name && <span className="text-xs text-fg-muted">Guardando…</span>}
-                  {!structured && (
+                  {editable && (
                     <IconButton
                       icon={PencilIcon}
                       variant="invisible"
@@ -213,15 +229,34 @@ export function CasePanel({ facts, taxPeriod, obligations, caseId, onChangeFact,
             <Flash variant="danger">{error}</Flash>
           </Caja.Cuerpo>
         )}
+        {(editing === "descendientes" && !tieneHijos) || (editing === DATOS_CONYUGE && !tieneConyuge) ? (
+          <Caja.Cuerpo className="border-t border-border-default">{editorFamilia(editing)}</Caja.Cuerpo>
+        ) : (
+          caseId &&
+          (!tieneHijos || !tieneConyuge) && (
+            <Caja.Cuerpo className="flex flex-wrap gap-2 border-t border-border-default">
+              {!tieneHijos && (
+                <Button size="small" leadingVisual={PlusIcon} disabled={locked} onClick={() => setEditing("descendientes")}>
+                  Añadir el detalle de tus hijos
+                </Button>
+              )}
+              {!tieneConyuge && (
+                <Button size="small" leadingVisual={PlusIcon} disabled={locked} onClick={() => setEditing(DATOS_CONYUGE)}>
+                  Añadir las cifras de tu cónyuge
+                </Button>
+              )}
+            </Caja.Cuerpo>
+          )
+        )}
         {rows.length > 0 && (
           <Caja.Pie className="text-xs text-fg-muted">
-            Si corriges un dato, las posibles obligaciones se recalculan al momento. Las respuestas ya dadas no cambian: vuelve a preguntar
-            para que las tenga en cuenta.
+            Si corriges un dato, las posibles obligaciones se recalculan al momento, y las respuestas que lo usaban muestran «Recalcular» en la
+            conversación.
           </Caja.Pie>
         )}
       </Caja>
 
-      <DocumentSection caseId={caseId} disabled={disabled || saving !== null} onApply={(name, value) => onChangeFact(name, value)} />
+      <DocumentSection caseId={caseId} disabled={disabled || saving !== null} onApply={(name, value, origen) => onChangeFact(name, value, origen)} />
 
       {/* Re-fetched whenever the facts change: a new fact can add obligations. */}
       <DeadlinesSection caseId={caseId} refreshKey={facts.map((f) => `${f.name}=${textoDeValor(f.value)}`).join("&")} />
@@ -245,7 +280,7 @@ export function CasePanel({ facts, taxPeriod, obligations, caseId, onChangeFact,
         </Caja>
       )}
 
-      <p className="m-0 text-xs text-fg-muted">Estos datos se guardan con tu consulta para no volver a preguntártelos.</p>
+      <p className="m-0 text-xs text-fg-muted">Estos datos se guardan en tu cuenta para no volver a preguntártelos, en ninguna conversación.</p>
     </div>
   );
 }

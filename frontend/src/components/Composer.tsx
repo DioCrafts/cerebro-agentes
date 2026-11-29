@@ -2,12 +2,17 @@
 // button; while a turn is running the button stops it. On a computer Enter sends and Shift+Enter adds a
 // line; on a touch screen or a narrow window Enter adds a line and the message goes with the button
 // (lib/pantalla.ts). There the buttons are 44 px high, the size of a fingertip.
+//
+// The paperclip attaches a PDF or a photo (a certificate, the tax data, a payslip): it is read by the document
+// reader (components/documentos/LecturaDocumento.tsx) and what it says goes to the account, with the document as its
+// origin, once the person ticks what to keep. It is not sent to the conversation.
 
 import { useEffect, useRef, useState } from "react";
 
 import { usePantallaTactilOEstrecha } from "../lib/pantalla";
-import { Button, Textarea } from "../ui";
-import { PaperAirplaneIcon, SquareFillIcon } from "../ui/iconos";
+import { Button, IconButton, Textarea } from "../ui";
+import { PaperAirplaneIcon, PaperclipIcon, SquareFillIcon } from "../ui/iconos";
+import { type AplicarDato, type CasoDocumento, EntradaDocumento, RevisionDocumento, useLecturaDocumento } from "./documentos/LecturaDocumento";
 
 interface ComposerProps {
   onSubmit: (text: string) => void;
@@ -18,12 +23,15 @@ interface ComposerProps {
   initialValue?: string;
   /** Called on every keystroke: the shell starts downloading the conversation's turns (Hilo) then. */
   alEscribir?: () => void;
+  /** Attach a document: read it and save what it says to the account (absent: no paperclip). */
+  adjuntar?: { caso: CasoDocumento; onApply: AplicarDato };
 }
 
 const MAX_HEIGHT_PX = 220;
 
-export function Composer({ onSubmit, onStop, busy, initialValue = "", alEscribir }: ComposerProps) {
+export function Composer({ onSubmit, onStop, busy, initialValue = "", alEscribir, adjuntar }: ComposerProps) {
   const [value, setValue] = useState(initialValue);
+  const lectura = useLecturaDocumento({ caso: adjuntar?.caso ?? null, onApply: adjuntar?.onApply ?? (() => Promise.resolve(false)) });
   const ref = useRef<HTMLTextAreaElement | null>(null);
   const tactil = usePantallaTactilOEstrecha();
 
@@ -46,6 +54,8 @@ export function Composer({ onSubmit, onStop, busy, initialValue = "", alEscribir
   }
 
   return (
+    <div className="flex flex-col gap-2">
+      {adjuntar && <RevisionDocumento lectura={lectura} className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto" />}
     <form
       aria-label="Nuevo mensaje"
       className="rounded-medium border border-border-default bg-canvas-default"
@@ -82,6 +92,22 @@ export function Composer({ onSubmit, onStop, busy, initialValue = "", alEscribir
         />
       </div>
       <div className="flex items-center gap-2 px-2 pb-2">
+        {adjuntar && (
+          <>
+            <EntradaDocumento lectura={lectura} etiqueta="Documento que adjuntar" />
+            <IconButton
+              type="button"
+              icon={PaperclipIcon}
+              variant="invisible"
+              aria-label={lectura.estado === "leyendo" ? "Leyendo el documento…" : "Adjuntar un PDF o una foto"}
+              description="Leo tu certificado, tus datos fiscales o una nómina y guardo las cifras en tu cuenta cuando las confirmes."
+              onClick={lectura.elegir}
+              disabled={lectura.estado !== "idle"}
+              loading={lectura.estado === "leyendo"}
+              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+            />
+          </>
+        )}
         <p id="composer-ayuda" className="m-0 min-w-0 flex-1 text-xs text-fg-muted">
           <span>{tactil ? "Intro añade una línea; envía con «Preguntar» o Ctrl + Intro. " : "Intro para enviar · Mayús + Intro para salto de línea · "}</span>
           Puede equivocarse: contrasta lo importante con un profesional.
@@ -97,5 +123,6 @@ export function Composer({ onSubmit, onStop, busy, initialValue = "", alEscribir
         )}
       </div>
     </form>
+    </div>
   );
 }

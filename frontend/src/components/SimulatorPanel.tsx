@@ -5,17 +5,22 @@
 // Shown as a page (registro.ts: presentacion "pagina"): the shell puts the title and the frame. On wide
 // screens the result and the ways to pay less sit in a sidebar that follows the form, like a repository's
 // «About» column; on phones the result comes first.
+//
+// It starts from the account and does not ask again (WCAG 3.3.7): first only what a result still needs (the salary
+// or the activity, the region), then what the account already says with its origin, and every group of boxes
+// folded. While something has changed, «Guardar en mi cuenta» stays in view at the foot of the screen.
 
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 
 import type { Benefit, Fact } from "../api";
 import { parseAmount } from "../lib/formulario";
 import type { ObligacionDeclarar } from "../lib/obligacion";
+import { origenDeDato } from "../lib/origen";
 import { COMUNIDADES, formatMoney } from "../lib/presentation";
 import { FIELDS, type FieldDef, LEVER_PRESET, TRIBUTACION, gruposDeComunidad } from "../lib/simulador/campos";
 import { AvisoError, Button, Caja, CargandoBloque, Flash, Label, SkeletonBox } from "../ui";
 import { HistoryIcon, LightBulbIcon } from "../ui/iconos";
-import { CampoCasilla, CampoCifra, CampoSelector, Plegable, Resultado, SeccionFormulario, TablaCifras } from "./calculos/piezas";
+import { CampoCasilla, CampoCifra, CampoSelector, Plegable, Resultado, TablaCifras } from "./calculos/piezas";
 import { ObligacionDeclararCard } from "./ObligacionDeclararCard";
 import { EditorDescendientes } from "./simulador/EditorDescendientes";
 import { type SimulatorSeed, useSimulacion } from "./simulador/useSimulacion";
@@ -43,8 +48,16 @@ function ayudaComunidad(comunidad: string): string {
   return "Sin comunidad, la parte autonómica se aproxima con la escala estatal.";
 }
 
+/** Figures that give a first result: without income there is nothing to estimate. */
+const PARA_UN_RESULTADO = ["rendimiento_trabajo_bruto"];
+/** The account's figures listed before the folded groups. */
+const DE_LA_CUENTA_A_LA_VISTA = 4;
+
 export function SimulatorPanel({ open, caseId, facts, taxPeriod, onSaveFact, busy, seed = null }: SimulatorPanelProps) {
   const s = useSimulacion({ open, caseId, facts, taxPeriod, onSaveFact, seed });
+  // Groups the person opened or closed (otherwise a group is open only when it holds a change or a problem).
+  const [abiertos, setAbiertos] = useState<Record<string, boolean>>({});
+  const [verCuenta, setVerCuenta] = useState(false);
   const { state, acciones, baseline, derived, value, partsSum, totalProblem, invalid, cambios, changed, comunidad, year } = s;
   const { edits, tributacion, childrenEdit, openParts, simulation, error, saving, saveError } = state;
   const groups = gruposDeComunidad(comunidad);
@@ -57,6 +70,30 @@ export function SimulatorPanel({ open, caseId, facts, taxPeriod, onSaveFact, bus
   // Whether the user must file (art. 96 LIRPF): computed by the backend with each individual result.
   const obligacion = sim ? ((sim.resultado as { obligacion_declarar?: ObligacionDeclarar | null }).obligacion_declarar ?? null) : null;
   const hasIncome = FIELDS.some((f) => (edits[f.name] ?? baseline[f.name] ?? "") !== "" && f.name.startsWith("rendimiento"));
+
+  // What a first result still needs, and what the account already says (with where it came from).
+  const comunidadGuardada = facts.some((f) => f.name === "comunidad_autonoma");
+  // Judged on the account, not on what is typed: a box must not jump to another place while it is being written in.
+  const cuentaConIngresos = FIELDS.some((f) => f.name.startsWith("rendimiento") && (baseline[f.name] ?? "") !== "");
+  const faltan = cuentaConIngresos || seed ? [] : FIELDS.filter((f) => PARA_UN_RESULTADO.includes(f.name));
+  const porNombre = new Map(facts.map((f) => [f.name, f]));
+  const conocidas = FIELDS.filter((f) => baseline[f.name] !== undefined && baseline[f.name] !== "" && porNombre.has(f.name)).map((f) => {
+    const raw = baseline[f.name] ?? "";
+    const n = parseAmount(raw);
+    const valor = f.kind === "flag" ? (raw === "true" ? "Sí" : "No") : f.kind === "money" && n !== null ? formatMoney(n) : raw;
+    const fact = porNombre.get(f.name);
+    return { name: f.name, etiqueta: f.label, valor, origen: fact ? origenDeDato(fact) : "" };
+  });
+  const comunidadSelector = (
+    <CampoSelector
+      etiqueta="Comunidad autónoma"
+      valor={comunidad}
+      onCambio={acciones.setComunidad}
+      opciones={COMUNIDADES}
+      ayuda={ayudaComunidad(comunidad)}
+      className="sm:col-span-2"
+    />
+  );
 
   function lever(benefit: Benefit) {
     const preset = LEVER_PRESET[benefit.id];
@@ -212,41 +249,102 @@ export function SimulatorPanel({ open, caseId, facts, taxPeriod, onSaveFact, bus
           />
         )}
 
-        {groups.map((group) => (
-          <SeccionFormulario key={group.title} titulo={group.title}>
-            {group.fields.map((field) => (
-              <Fragment key={field.name}>{renderField(field)}</Fragment>
-            ))}
-            {group.title === "Familia" && (
-              <>
-                <EditorDescendientes rows={s.children} problems={s.childProblems} year={year} brokenSaved={s.savedChildren.broken && childrenEdit === null} onChange={acciones.setChildren} />
-                <CampoSelector
-                  etiqueta="Comunidad autónoma"
-                  valor={comunidad}
-                  onCambio={acciones.setComunidad}
-                  opciones={COMUNIDADES}
-                  ayuda={ayudaComunidad(comunidad)}
-                  className="sm:col-span-2"
-                />
-                <CampoSelector
-                  etiqueta="Tipo de declaración"
-                  valor={tributacion}
-                  onCambio={acciones.setTributacion}
-                  opciones={TRIBUTACION}
-                  ayuda={tributacion !== "individual" ? "En conjunta, las cifras deben sumar las rentas de toda la unidad familiar." : undefined}
-                  className="sm:col-span-2"
-                />
-              </>
+        {faltan.length > 0 && (
+          <section aria-labelledby="sim-faltan" className="flex flex-col gap-3">
+            <div>
+              <h3 id="sim-faltan" className="m-0 text-base font-semibold">
+                Para darte un resultado me falta
+              </h3>
+              <p className="m-0 mt-1 text-sm text-fg-muted">Lo demás que sé de ti ya está puesto. Si una cifra no la sabes, déjala vacía.</p>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {faltan.map((field) => (
+                <Fragment key={field.name}>{renderField(field)}</Fragment>
+              ))}
+              {!comunidadGuardada && comunidadSelector}
+            </div>
+          </section>
+        )}
+
+        {conocidas.length > 0 && (
+          <Caja as="section" aria-labelledby="sim-cuenta">
+            <Caja.Cabecera>
+              <h3 id="sim-cuenta" className="m-0 flex-1 text-sm font-semibold">
+                De tu cuenta
+              </h3>
+              <span className="text-xs text-fg-muted">Se cambian en los apartados de abajo</span>
+            </Caja.Cabecera>
+            <Caja.Lista>
+              {(verCuenta ? conocidas : conocidas.slice(0, DE_LA_CUENTA_A_LA_VISTA)).map((c) => (
+                <Caja.Fila key={c.name} className="flex items-baseline justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="m-0 text-sm">{c.etiqueta}</p>
+                    <p className="m-0 text-xs text-fg-muted">{c.origen}</p>
+                  </div>
+                  <p className="m-0 font-semibold tabular-nums">{c.valor}</p>
+                </Caja.Fila>
+              ))}
+            </Caja.Lista>
+            {conocidas.length > DE_LA_CUENTA_A_LA_VISTA && (
+              <Caja.Pie>
+                <Button size="small" variant="invisible" aria-expanded={verCuenta} onClick={() => setVerCuenta(!verCuenta)}>
+                  {verCuenta ? "Ver menos" : `Ver las ${conocidas.length} cifras`}
+                </Button>
+              </Caja.Pie>
             )}
-          </SeccionFormulario>
-        ))}
+          </Caja>
+        )}
+
+        {groups.map((group) => {
+          const nombres = group.fields.flatMap((f) => [f.name, ...(f.parts ?? []).map((p) => p.name)]);
+          const conCifra = nombres.filter((n) => value(n) !== "" && value(n) !== "false").length;
+          const tocado = nombres.some((n) => n in cambios || (FIELDS.find((f) => f.name === n) && totalProblem(FIELDS.find((f) => f.name === n) as FieldDef)));
+          const esFamilia = group.title === "Familia";
+          const abierto = abiertos[group.title] ?? (tocado || (esFamilia && (childrenEdit !== null || "comunidad_autonoma" in cambios)));
+          return (
+            <Plegable
+              key={group.title}
+              abierto={abierto}
+              onAlternar={() => setAbiertos((a) => ({ ...a, [group.title]: !abierto }))}
+              titulo={
+                <>
+                  {group.title}
+                  <span className="ml-1 font-normal text-fg-muted">{conCifra > 0 ? `· ${conCifra} con cifra` : "· vacío"}</span>
+                </>
+              }
+            >
+              <div className="grid gap-4 py-1 sm:grid-cols-2">
+                {group.fields
+                  .filter((field) => !faltan.includes(field))
+                  .map((field) => (
+                    <Fragment key={field.name}>{renderField(field)}</Fragment>
+                  ))}
+                {esFamilia && (
+                  <>
+                    <EditorDescendientes rows={s.children} problems={s.childProblems} year={year} brokenSaved={s.savedChildren.broken && childrenEdit === null} onChange={acciones.setChildren} />
+                    <p className="m-0 text-xs text-fg-muted sm:col-span-2">El detalle de cada hijo también se edita en «Lo que sé de ti».</p>
+                    {comunidadGuardada && comunidadSelector}
+                    <CampoSelector
+                      etiqueta="Tipo de declaración"
+                      valor={tributacion}
+                      onCambio={acciones.setTributacion}
+                      opciones={TRIBUTACION}
+                      ayuda={tributacion !== "individual" ? "En conjunta, las cifras deben sumar las rentas de toda la unidad familiar." : undefined}
+                      className="sm:col-span-2"
+                    />
+                  </>
+                )}
+              </div>
+            </Plegable>
+          );
+        })}
 
         {changed && (
-          <div className="flex flex-col gap-2 border-t border-border-default pt-4">
+          <div className="sticky bottom-0 z-10 flex flex-col gap-2 border-t border-border-default bg-canvas-default py-3">
             <div className="flex flex-wrap gap-2">
               {caseId && (
                 <Button variant="primary" onClick={() => void acciones.saveAll()} disabled={saving || busy || invalid} loading={saving}>
-                  Guardar en mi expediente
+                  Guardar en mi cuenta
                 </Button>
               )}
               <Button leadingVisual={HistoryIcon} onClick={acciones.deshacer}>

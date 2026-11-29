@@ -105,4 +105,33 @@ describe("CasePanel", () => {
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Eliminar" }));
     await waitFor(() => expect(props.onChangeFact).toHaveBeenCalledWith("ciudad", null));
   });
+
+  it("says where each fact came from", () => {
+    montar({ facts: [{ ...hecho("retenciones", 5780), source: "documento:Certificado de retenciones", updated_at: "2026-11-03T10:00:00Z" }] });
+    expect(screen.getByText("certificado de retenciones, 3 nov 2026")).toBeInTheDocument();
+  });
+
+  it("adds the spouse's figures from here, as one fact", async () => {
+    const user = userEvent.setup();
+    const props = montar();
+    await user.click(screen.getByRole("button", { name: "Añadir las cifras de tu cónyuge" }));
+    const form = screen.getByRole("form", { name: "Editar las cifras de tu cónyuge" });
+    await user.type(within(form).getByRole("textbox", { name: "Su salario bruto anual" }), "21.000");
+    await user.type(within(form).getByRole("textbox", { name: "Su edad" }), "39");
+    await user.click(within(form).getByRole("button", { name: "Guardar" }));
+    await waitFor(() => expect(props.onChangeFact).toHaveBeenCalledWith("datos_conyuge", JSON.stringify({ rendimiento_trabajo_bruto: 21000, edad: 39 })));
+  });
+
+  it("edits the children's detail from here", async () => {
+    const user = userEvent.setup();
+    const props = montar({ facts: [hecho("descendientes", JSON.stringify([{ edad: 4 }]))] });
+    await user.click(screen.getByRole("button", { name: "Editar «Detalle de cada hijo»" }));
+    const form = screen.getByRole("form", { name: "Editar el detalle de tus hijos" });
+    // A new child without a date or an age cannot be saved yet.
+    await user.click(within(form).getByRole("button", { name: "Añadir otro hijo" }));
+    expect(within(form).getByRole("button", { name: "Guardar" })).toBeDisabled();
+    await user.click(within(form).getAllByRole("button", { name: /^Quitar/ }).at(-1) as HTMLElement);
+    await user.click(within(form).getByRole("button", { name: "Guardar" }));
+    await waitFor(() => expect(props.onChangeFact).toHaveBeenCalledWith("descendientes", expect.stringMatching(/^\[\{.*"edad":4.*\}\]$/)));
+  });
 });
