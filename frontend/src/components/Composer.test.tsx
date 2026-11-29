@@ -47,7 +47,7 @@ describe("Composer", () => {
     const onSubmit = vi.fn();
     render(<Composer onSubmit={onSubmit} onStop={vi.fn()} busy={false} />);
     const caja = screen.getByRole("textbox", { name: "Escribe tu mensaje" });
-    expect(caja).toHaveAccessibleDescription(/Intro añade una línea; envía con «Preguntar»/);
+    expect(caja).toHaveAccessibleDescription(/Intro añade una línea; envía con «Preguntar» o Ctrl \+ Intro/);
     expect(caja).toHaveAttribute("enterkeyhint", "enter");
     await user.type(caja, "Primera línea{Enter}segunda");
     expect(onSubmit).not.toHaveBeenCalled();
@@ -62,5 +62,15 @@ describe("Composer", () => {
     expect(screen.getByRole("button", { name: "Preguntar" })).toHaveClass("pointer-coarse:min-h-11");
     rerender(<Composer onSubmit={vi.fn()} onStop={vi.fn()} busy />);
     expect(screen.getByRole("button", { name: "Detener" })).toHaveClass("pointer-coarse:min-h-11");
+  });
+
+  it("on a touch screen Ctrl+Enter still sends (a hardware keyboard)", async () => {
+    pantalla(true);
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(<Composer onSubmit={onSubmit} onStop={vi.fn()} busy={false} />);
+    await user.type(screen.getByRole("textbox", { name: "Escribe tu mensaje" }), "¿Y el IVA?");
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    expect(onSubmit).toHaveBeenCalledWith("¿Y el IVA?");
   });
 });

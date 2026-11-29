@@ -67,7 +67,9 @@ export function Composer({ onSubmit, onStop, busy, initialValue = "", alEscribir
             alEscribir?.();
           }}
           onKeyDown={(e) => {
-            if (!tactil && e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            // Ctrl/⌘+Intro always sends (a hardware keyboard on a tablet); plain Intro only on a computer.
+            const atajo = e.ctrlKey || e.metaKey;
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && (!tactil || atajo)) {
               e.preventDefault();
               submit();
             }
@@ -81,7 +83,7 @@ export function Composer({ onSubmit, onStop, busy, initialValue = "", alEscribir
       </div>
       <div className="flex items-center gap-2 px-2 pb-2">
         <p id="composer-ayuda" className="m-0 min-w-0 flex-1 text-xs text-fg-muted">
-          <span>{tactil ? "Intro añade una línea; envía con «Preguntar». " : "Intro para enviar · Mayús + Intro para salto de línea · "}</span>
+          <span>{tactil ? "Intro añade una línea; envía con «Preguntar» o Ctrl + Intro. " : "Intro para enviar · Mayús + Intro para salto de línea · "}</span>
           Puede equivocarse: contrasta lo importante con un profesional.
         </p>
         {busy ? (
