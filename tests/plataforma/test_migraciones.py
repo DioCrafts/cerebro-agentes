@@ -14,9 +14,9 @@ import pytest
 from asistente.capacidades.correo import almacen as correo
 from asistente.conocimiento.doctrine.grafo import DoctrineGraph
 from asistente.nucleo.consejo.almacen import AlmacenConsejo
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
 from asistente.nucleo.evaluacion.captura import FeedbackStore
 from asistente.nucleo.eventos.bus import Bus
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.nucleo.memoria.almacen import DecisionStore
 from asistente.nucleo.modulos.acciones import AccionStore
 from asistente.nucleo.proactive.entrega import EntregaStore
@@ -56,7 +56,7 @@ def _sin_nuevos(filas: list[tuple[str, ...]]) -> list[tuple[str, ...]]:
 
 def _con_todos_los_stores(path: str) -> None:
     """Open every store of the cases' database (each creates its tables on first use)."""
-    SQLiteCaseStateStore(path).close()
+    AlmacenGemelo(path).close()
     AuthStore(path)._get_conn().close()
     NotificationStore(path).close()
     EntregaStore(path).close()
@@ -119,7 +119,7 @@ def test_an_old_database_upgrades_cleanly_and_keeps_its_data(tmp_path, monkeypat
     path = str(tmp_path / "antigua.sqlite3")
     monkeypatch.setattr(settings, "MIGRACIONES_AUTOMATICAS", False)
     _con_todos_los_stores(path)
-    SQLiteCaseStateStore(path).save_case(make_case("c1"))
+    AlmacenGemelo(path).guardar(make_case("c1"))
     usuario = AuthStore(path).create_user("ana@example.com", "una-clave-larga-1")
     antes = volcado(path)
     monkeypatch.setattr(settings, "MIGRACIONES_AUTOMATICAS", True)
@@ -128,7 +128,7 @@ def test_an_old_database_upgrades_cleanly_and_keeps_its_data(tmp_path, monkeypat
     assert {p.propietario for p in informe.aplicadas} >= {"decision", "auth", "eventos", "correo", "navegador"}
     # The old tables are untouched (the baseline adopts them); only the new owners' objects are added.
     assert _sin_nuevos(volcado(path)) == antes
-    assert SQLiteCaseStateStore(path).get_case("c1") is not None
+    assert AlmacenGemelo(path).obtener("c1") is not None
     assert AuthStore(path).get_user(usuario.id) is not None
     # Idempotent: a second run applies nothing, and every owner is at its latest version.
     assert migrar(path).aplicadas == []
@@ -136,14 +136,11 @@ def test_an_old_database_upgrades_cleanly_and_keeps_its_data(tmp_path, monkeypat
 
 
 def test_a_database_from_before_the_added_columns_gets_them_as_the_stores_did(tmp_path, monkeypatch) -> None:
-    """``case_states`` before optimistic concurrency and ``llm_usage`` before the routing columns."""
+    """``llm_usage`` before the routing columns. (The ``case_states`` upgrade went with the table in 9ad53ba:
+    the ``decision`` owner now starts from the digital twin's ``gemelo_digital`` schema.)"""
     viejo_codigo, migrada = str(tmp_path / "a.sqlite3"), str(tmp_path / "b.sqlite3")
     for path in (viejo_codigo, migrada):
         conn = sqlite3.connect(path)
-        conn.execute(
-            "CREATE TABLE case_states (case_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, status TEXT NOT NULL, "
-            "schema_version TEXT NOT NULL, updated_at TEXT NOT NULL, payload_json TEXT NOT NULL)"
-        )
         conn.execute(
             "CREATE TABLE llm_usage (id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, user_id TEXT, "
             "case_id TEXT, purpose TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, input_tokens INTEGER, "
@@ -151,7 +148,7 @@ def test_a_database_from_before_the_added_columns_gets_them_as_the_stores_did(tm
         )
         conn.close()
     monkeypatch.setattr(settings, "MIGRACIONES_AUTOMATICAS", False)
-    SQLiteCaseStateStore(viejo_codigo).close()
+    AlmacenGemelo(viejo_codigo).close()
     ConsumoStore(viejo_codigo).close()
     monkeypatch.setattr(settings, "MIGRACIONES_AUTOMATICAS", True)
     migrar(migrada, nombres=["decision", "consumo"])
@@ -167,7 +164,7 @@ def test_each_store_migrates_only_its_own_owner(tmp_path) -> None:
     # The decisions' erasure trigger waits for the cases table, as the store always did.
     DecisionStore(path)._get()
     assert _registro(path) == [("auth", 1), ("memoria", 1)]
-    SQLiteCaseStateStore(path).close()
+    AlmacenGemelo(path).close()
     nueva = DecisionStore(path)
     nueva._get()
     assert ("memoria", 2) in _registro(path)
@@ -268,8 +265,8 @@ def test_dry_run_reads_only_and_shows_the_sql(tmp_path) -> None:
     informe = migrar(str(path), dry_run=True)
     assert not path.exists()
     assert informe.dry_run and informe.aplicadas[0].propietario == "decision"
-    assert any("CREATE TABLE IF NOT EXISTS case_states" in s for s in informe.aplicadas[0].sentencias)
-    # The triggers on case_states count as applicable: the cases table is created earlier in the same run.
+    assert any("CREATE TABLE IF NOT EXISTS gemelo_digital" in s for s in informe.aplicadas[0].sentencias)
+    # The triggers on the cases table count as applicable: it is created earlier in the same run.
     assert not informe.aplazadas
     assert all(e.pendientes for e in estado(str(path)))
 

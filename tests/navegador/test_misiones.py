@@ -26,12 +26,12 @@ from asistente.capacidades.navegador.tareas import (
     Servicios,
     TareaError,
 )
-from asistente.nucleo.decision.schemas import CaseState
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.nucleo.modulos.acciones import AccionStore
 from asistente.nucleo.modulos.contrato import ContextoModulo
 from asistente.plataforma import settings
 from asistente.plataforma.api.routers import navegador as navegador_router
+from tests.gemelos import gemelo
 from tests.navegador.conftest import login_clave, login_datadis
 from tests.navegador.simulacion import Sitios
 from tests.navegador.test_agente import CUPS, Modelo, descarga_datadis, hechas, pagina_de, ref
@@ -45,7 +45,7 @@ ACUSE = dict(acepto=True, texto_version=TEXTO_CONSENTIMIENTO_MISION_VERSION)
 @dataclass
 class Entorno:
     gestor: GestorTareas
-    cases: SQLiteCaseStateStore
+    cases: AlmacenGemelo
     acciones: AccionStore
     sitios: Sitios
     db: str
@@ -62,7 +62,7 @@ class Entorno:
         return tarea
 
     def auditoria(self) -> list[dict[str, Any]]:
-        return self.cases.list_audit_events("c1")
+        return self.cases.listar_auditoria("c1")
 
     def en_otro_proceso(self, tarea_id: str, estado: str) -> Any:
         """The task as ANOTHER process reads it from the database, once the owner's heartbeat wrote ``estado``."""
@@ -80,8 +80,8 @@ def mis(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, entorno: Sitios, reques
     monkeypatch.setattr(settings, "NAVEGADOR_AGENTE", True)
     monkeypatch.setattr(settings, "MODULOS_ACTIVOS_POR_DEFECTO", "navegador,luz")
     db = str(tmp_path / "casos.sqlite3")
-    cases = SQLiteCaseStateStore(db)
-    cases.save_case(CaseState(case_id="c1", user_id="u1", jurisdiction="ES", tax_period="2026", facts=[]))
+    cases = AlmacenGemelo(db)
+    cases.guardar(gemelo("c1", "u1", ambito_territorial="ES", ejercicio="2026"))
     # The browser options are filled in by the tests that start one (they ask for the ``chromium`` fixture).
     gestor = GestorTareas(db_path=db)
     monkeypatch.setattr(tareas, "_gestor", [gestor])

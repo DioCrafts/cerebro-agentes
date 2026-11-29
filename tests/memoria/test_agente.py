@@ -44,7 +44,7 @@ def test_the_tool_records_what_the_user_said_with_their_words(db) -> None:
         ],
         [verdict("pregunta_aclaratoria")],
     )
-    _agente(provider).run(PEDIDO, case=make_case("c1"))
+    _agente(provider).run(PEDIDO, gemelo=make_case("c1"))
 
     assert not provider.tool_results[0].is_error, _resultado(provider)
     assert "Guardado" in _resultado(provider) and "16/11/2027" in _resultado(provider)
@@ -91,7 +91,7 @@ def test_the_tool_refuses_a_decision_the_user_did_not_express(db) -> None:
     _agente(provider).run(
         "Gano 45.000 euros al año, ¿qué hago antes de fin de año?",
         chat_history=[{"role": "assistant", "content": "¿No quiero planes de pensiones, dices?"}],
-        case=make_case("c1"),
+        gemelo=make_case("c1"),
     )
 
     assert [r.is_error for r in provider.tool_results] == [True, True, True]
@@ -119,7 +119,7 @@ def test_words_from_an_earlier_user_turn_count(db) -> None:
     _agente(provider).run(
         "Apúntalo, por favor.",
         chat_history=[{"role": "user", "content": "prefiero la declaracion conjunta, siempre."}],
-        case=make_case("c1"),
+        gemelo=make_case("c1"),
     )
     assert not provider.tool_results[0].is_error
     (decision,) = decisiones_del_caso(db, "c1")
@@ -132,7 +132,7 @@ def test_the_agent_gets_the_decisions_in_its_context_and_the_rule_in_its_prompt(
     )
     registrar(db, case_id="otro", ambito="fiscal:donativo", tipo="rechazo", razon="lo de otro usuario", fuente="chat")
     provider = RecordingProvider([text_turn("¿En qué comunidad vives?")], [verdict("pregunta_aclaratoria")])
-    _agente(provider).run("¿Cómo pago menos?", case=make_case("c1"))
+    _agente(provider).run("¿Cómo pago menos?", gemelo=make_case("c1"))
     (inicio,) = provider.starts
 
     mensaje = inicio["user_message"]
@@ -155,7 +155,7 @@ def test_without_a_case_there_are_no_decision_tools_and_nothing_is_created(tmp_p
     assert not {"registrar_decision", "leer_preferencias"} & {t.name for t in provider.starts[0]["tools"]}
     # With a case but no decisions the context is unchanged and the database is never created.
     provider = RecordingProvider([text_turn("Hola.")], [verdict("abstencion")])
-    _agente(provider).run("Hola", case=make_case("c1"))
+    _agente(provider).run("Hola", gemelo=make_case("c1"))
     assert "<preferencias_del_usuario>" not in provider.starts[0]["user_message"]
     assert not tabla_existe(path)
 
@@ -168,7 +168,7 @@ def test_leer_preferencias_explains_why_a_notice_was_not_sent(db) -> None:
         [tool_turn(("leer_preferencias", {})), text_turn("No te aviso porque me dijiste que tienes permanencia.")],
         [verdict("pregunta_aclaratoria")],
     )
-    _agente(provider).run("¿Por qué ya no me avisas de las tarifas de luz?", case=make_case("c1"))
+    _agente(provider).run("¿Por qué ya no me avisas de las tarifas de luz?", gemelo=make_case("c1"))
     contenido = _resultado(provider)
     assert '"ambito": "luz:cambio_tarifa"' in contenido and '"estado": "vigente"' in contenido
     assert "permanencia hasta 03/2027" in contenido and '"user_id"' not in contenido
@@ -184,7 +184,7 @@ def test_a_specialist_sees_only_its_own_modules_decisions(db) -> None:
     provider = RecordingProvider([text_turn("Informe: el usuario no quiere cambiar de tarifa.")])
     coordinador = Coordinador.para(provider, EvidenceLedger(), modulos, lambda *_a, **_k: None)
     assert coordinador is not None
-    coordinador.vincular(SimpleNamespace(case=make_case("c1"), case_changed=False))
+    coordinador.vincular(SimpleNamespace(gemelo=make_case("c1"), gemelo_changed=False))
     coordinador.consultar(modulos[0], "¿Me conviene otra tarifa de agua?")
 
     (especialista,) = provider.starts
@@ -193,6 +193,6 @@ def test_a_specialist_sees_only_its_own_modules_decisions(db) -> None:
     assert "lo del seguro" not in especialista["user_message"] and "lo fiscal" not in especialista["user_message"]
     # The tax loop sees all of them.
     fiscal = RecordingProvider([text_turn("¿Qué tarifa tienes?")], [verdict("pregunta_aclaratoria")])
-    _agente(fiscal).run("¿Y el agua?", case=make_case("c1"), modulos=[FISCAL, *modulos])
+    _agente(fiscal).run("¿Y el agua?", gemelo=make_case("c1"), modulos=[FISCAL, *modulos])
     (principal,) = fiscal.starts
     assert all(t in principal["user_message"] for t in ("no cambio el agua", "lo del seguro", "lo fiscal"))

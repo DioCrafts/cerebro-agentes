@@ -53,9 +53,9 @@ def test_auth_is_off_by_default_and_changes_nothing() -> None:
 
 def test_with_auth_off_cases_need_no_session_and_keep_the_client_user_id(env: Env, monkeypatch) -> None:
     monkeypatch.setattr(settings, "AUTH_MODE", "off")
-    created = env.client.post("/cases", json={"user_id": "u1", "tax_period": "2025"})
+    created = env.client.post("/cases", json={"user_id": "u1", "periodo_fiscal": "2025"})
     assert created.status_code == 200 and created.json()["user_id"] == "u1"
-    assert env.client.get(f"/cases/{created.json()['case_id']}").status_code == 200
+    assert env.client.get(f"/cases/{created.json()['gemelo_id']}").status_code == 200
     # Nothing about accounts was written.
     with sqlite3.connect(env.db_path) as conn:
         tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
@@ -152,7 +152,9 @@ def test_invalid_or_missing_session_is_401(env: Env, authorization: str | None) 
     headers = {} if authorization is None else {"Authorization": authorization}
     response = env.client.get("/auth/me", headers=headers)
     assert response.status_code == 401 and response.headers["WWW-Authenticate"] == "Bearer"
-    assert env.client.post("/cases", json={"user_id": "u", "tax_period": "2025"}, headers=headers).status_code == 401
+    assert (
+        env.client.post("/cases", json={"user_id": "u", "periodo_fiscal": "2025"}, headers=headers).status_code == 401
+    )
 
 
 def test_expired_session_is_401(env: Env) -> None:
@@ -197,7 +199,7 @@ def test_successful_login_resets_the_failure_count(env: Env) -> None:
 def test_api_key_still_applies_on_top_of_the_session(env: Env, monkeypatch) -> None:
     headers = env.register("ana@example.com")
     monkeypatch.setenv("HACIENDA_API_KEY", "s3cret")
-    payload = {"user_id": "u", "tax_period": "2025"}
+    payload = {"user_id": "u", "periodo_fiscal": "2025"}
     assert env.client.post("/cases", json=payload, headers=headers).status_code == 401
     assert env.client.get("/auth/me", headers=headers).status_code == 401
     with_key = {**headers, "X-API-Key": "s3cret"}
@@ -278,8 +280,8 @@ def test_another_users_case_is_404_on_every_endpoint(env: Env, no_model) -> None
     luis = env.register("luis@example.com", consents={**CONSENTS, "envio_documentos_a_proveedor_llm": True})
     case_id = env.new_case(ana)
     notification = _notify(env, case_id)
-    before = env.cases.get_case(case_id)
-    audit_before = env.cases.list_audit_events(case_id)
+    before = env.cases.obtener(case_id)
+    audit_before = env.cases.listar_auditoria(case_id)
 
     for method, path, body in _case_requests(case_id, notification.id):
         theirs = env.client.request(method, path, json=body, headers=luis)
@@ -293,8 +295,8 @@ def test_another_users_case_is_404_on_every_endpoint(env: Env, no_model) -> None
         assert env.client.request(method, path, json=body).status_code == 401, (method, path)
 
     # Nothing was read, changed or marked through those attempts.
-    assert env.cases.get_case(case_id) == before
-    assert env.cases.list_audit_events(case_id) == audit_before
+    assert env.cases.obtener(case_id) == before
+    assert env.cases.listar_auditoria(case_id) == audit_before
     assert env.notifications.count_unread(case_id) == 1
 
 
@@ -345,20 +347,20 @@ def test_the_owner_reaches_every_case_endpoint(env: Env) -> None:
 def test_a_case_belongs_to_the_session_user_not_to_the_user_id_in_the_body(env: Env) -> None:
     ana = env.register("ana@example.com")
     luis = env.register("luis@example.com")
-    created = env.client.post("/cases", json={"user_id": luis["_user_id"], "tax_period": "2025"}, headers=ana)
+    created = env.client.post("/cases", json={"user_id": luis["_user_id"], "periodo_fiscal": "2025"}, headers=ana)
     assert created.json()["user_id"] == ana["_user_id"]
-    case_id = created.json()["case_id"]
+    case_id = created.json()["gemelo_id"]
     assert env.client.get(f"/cases/{case_id}", headers=ana).status_code == 200
     assert env.client.get(f"/cases/{case_id}", headers=luis).status_code == 404
 
 
 def test_cases_created_before_accounts_existed_are_not_reachable(env: Env, monkeypatch) -> None:
     monkeypatch.setattr(settings, "AUTH_MODE", "off")
-    legacy = env.client.post("/cases", json={"user_id": "web-1", "tax_period": "2025"}).json()["case_id"]
+    legacy = env.client.post("/cases", json={"user_id": "web-1", "periodo_fiscal": "2025"}).json()["gemelo_id"]
     monkeypatch.setattr(settings, "AUTH_MODE", "required")
     ana = env.register("ana@example.com")
     assert env.client.get(f"/cases/{legacy}", headers=ana).status_code == 404
-    assert env.cases.get_case(legacy) is not None  # still there for the operator / batch jobs
+    assert env.cases.obtener(legacy) is not None  # still there for the operator / batch jobs
 
 
 def test_endpoints_without_a_case_still_need_a_session(env: Env, no_model) -> None:
@@ -374,12 +376,14 @@ def test_endpoints_without_a_case_still_need_a_session(env: Env, no_model) -> No
 
 
 def test_proactive_jobs_run_without_a_session(env: Env) -> None:
-    from asistente.nucleo.proactive.jobs import ejecutar_para_caso, hoy_en_espana
+    # The tax jobs moved to the tax module in 0a6d6de (no longer re-exported from proactive.jobs).
+    from asistente.ambitos.fiscal.avisos import ejecutar_para_caso
+    from asistente.nucleo.proactive.jobs import hoy_en_espana
 
     ana = env.register("ana@example.com")
     case_id = env.new_case(ana)
-    [case] = env.cases.list_all_cases()
-    assert case.case_id == case_id
+    [case] = env.cases.listar_todos()
+    assert case.gemelo_id == case_id
     assert isinstance(ejecutar_para_caso(case, hoy=hoy_en_espana(), store=env.notifications), dict)
 
 
@@ -408,7 +412,7 @@ def test_documents_need_consent_before_anything_reaches_the_provider(env: Env) -
         assert refused.status_code == 403 and refused.json()["detail"] == CONSENT_DOCUMENTS_DETAIL
         assert "consentimiento" in refused.json()["detail"]
         assert provider.requests == []
-        assert all(e["event_type"] != "document_analyzed" for e in env.cases.list_audit_events(case_id))
+        assert all(e["event_type"] != "document_analyzed" for e in env.cases.listar_auditoria(case_id))
 
         granted = env.client.put("/me/consents", json={"envio_documentos_a_proveedor_llm": True}, headers=ana)
         assert granted.status_code == 200
@@ -425,7 +429,7 @@ def test_documents_need_consent_before_anything_reaches_the_provider(env: Env) -
 
 def test_documents_are_not_gated_when_auth_is_off(env: Env, monkeypatch) -> None:
     monkeypatch.setattr(settings, "AUTH_MODE", "off")
-    case_id = env.client.post("/cases", json={"user_id": "u1", "tax_period": "2025"}).json()["case_id"]
+    case_id = env.client.post("/cases", json={"user_id": "u1", "periodo_fiscal": "2025"}).json()["gemelo_id"]
     provider = _DocProvider()
     app.dependency_overrides[get_document_provider] = lambda: provider
     payload = {"filename": "c.txt", "content_base64": base64.b64encode(b"Retenciones practicadas: 100,00").decode()}
@@ -512,8 +516,9 @@ def test_export_contains_everything_about_the_user_and_nothing_about_others(env:
     assert len(export["sessions"]) == 1 and set(export["sessions"][0]) == {"created_at", "expires_at", "revoked_at"}
 
     [exported] = export["cases"]
-    assert exported["case"]["case_id"] == case_id and exported["case"]["user_id"] == ana["_user_id"]
-    assert [(f["name"], f["value"]) for f in exported["case"]["facts"]] == [("edad", 41)]
+    assert exported["case"]["gemelo_id"] == case_id and exported["case"]["user_id"] == ana["_user_id"]
+    # The tax year given on creation is a fact of the twin since 9ad53ba (``tax_period`` is no longer a field).
+    assert [(f["name"], f["value"]) for f in exported["case"]["facts"]] == [("periodo_fiscal", "2025"), ("edad", 41)]
     assert [e["event_type"] for e in exported["audit_events"]] == ["case_created", "fact_edited_by_user"]
     assert [n["id"] for n in exported["notifications"]] == [notification.id]
     assert [(d["notification_id"], d["canal"]) for d in exported["notification_deliveries"]] == [
@@ -576,23 +581,23 @@ def test_delete_account_erases_everything_and_only_that(env: Env) -> None:
         "auth_sessions",
         "user_consents",
         "case_owners",
-        "case_states",
+        "gemelo_digital",
         "audit_events",
         "notifications",
         "notification_deliveries",
     } <= set(tables)
     for needle in (ana["_user_id"], "ana@example.com", first, second):
         assert needle not in dump, needle
-    assert env.cases.get_case(first) is None and env.cases.get_case(second) is None
-    assert env.cases.list_audit_events(first) == [] and env.notifications.list(first) == []
+    assert env.cases.obtener(first) is None and env.cases.obtener(second) is None
+    assert env.cases.listar_auditoria(first) == [] and env.notifications.list(first) == []
     assert env.notifications.deliveries_for_case(first) == []
 
     # The other user keeps everything.
     assert env.client.get(f"/cases/{other_case}", headers=luis).status_code == 200
     assert [n.id for n in env.notifications.list(other_case)] == [other_notification.id]
     assert len(env.notifications.deliveries_for_case(other_case)) == 1
-    assert len(env.cases.list_audit_events(other_case)) == 2
-    assert _count(env, "users") == 1 and _count(env, "case_states") == 1 and _count(env, "notifications") == 1
+    assert len(env.cases.listar_auditoria(other_case)) == 2
+    assert _count(env, "users") == 1 and _count(env, "gemelo_digital") == 1 and _count(env, "notifications") == 1
 
     # A new account on the same address starts empty.
     again = env.register("ana@example.com")

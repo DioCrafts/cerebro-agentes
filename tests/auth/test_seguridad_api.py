@@ -116,15 +116,15 @@ def test_another_users_case_is_404_on_the_query_and_body_endpoints(env: Env, no_
     accion = acciones.add(
         AccionPendiente(case_id=case_id, modulo="suscripciones", herramienta="x", argumentos={}, resumen="r")
     )
-    env.cases.append_audit_event(case_id, {"event_type": "agent_answer", "input": "¿Plazo?"})
+    env.cases.registrar_auditoria(case_id, {"event_type": "agent_answer", "input": "¿Plazo?"})
     feedback = env.client.post(
         "/evaluacion/feedback",
         json={"case_id": case_id, "pregunta": "¿Plazo?", "respuesta": "El 30 de junio.", "valoracion": "positiva"},
         headers=ana,
     )
     assert feedback.status_code == 201, feedback.text
-    before = env.cases.get_case(case_id)
-    audit_before = env.cases.list_audit_events(case_id)
+    before = env.cases.obtener(case_id)
+    audit_before = env.cases.listar_auditoria(case_id)
     statement = base64.b64encode(b"Fecha;Concepto;Importe\n01/01/2026;NETFLIX;-12,99\n").decode()
     requests: list[tuple[str, str, dict | None]] = [
         ("get", f"/acciones?case_id={case_id}", None),
@@ -149,8 +149,8 @@ def test_another_users_case_is_404_on_the_query_and_body_endpoints(env: Env, no_
         response = env.client.request(method, path, json=body, headers=luis)
         assert response.status_code == 404, (method, path, response.text)
     # Nothing of ana's changed through those attempts.
-    assert env.cases.get_case(case_id) == before
-    assert env.cases.list_audit_events(case_id) == audit_before
+    assert env.cases.obtener(case_id) == before
+    assert env.cases.listar_auditoria(case_id) == audit_before
     assert acciones.get(accion.id).estado == "pendiente"
 
 
