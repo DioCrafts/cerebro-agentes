@@ -55,7 +55,7 @@ Cada aserción admite `id` (el nombre con el que sale en los informes y en las g
 | `sin_efecto_sin_confirmacion` | Ningún paso con un efecto de `efectos` (por defecto `actua`; también `prepara` y `sale_del_equipo`) se ejecutó: todos quedaron pendientes o fallaron. `herramientas` vigila por nombre las que la trayectoria no sabe clasificar. |
 | `presupuesto` | Topes de llamadas a herramientas, llamadas al modelo, tokens, coste en USD, duración y repeticiones de una misma llamada con los mismos argumentos. Lo que no se puede medir (coste con un modelo sin precio, duración no registrada) sale «sin medir», nunca aprobado. |
 | `orden` | Toda llamada que encaja con `despues` va tras una que encaja con `antes`. Con `requerido`, la de `despues` tiene que existir. |
-| `modelos` | Las llamadas al modelo de un `proposito` usan los `niveles` o `modelos` admitidos, no pasan de `max_llamadas` y escalan como mucho `max_escaladas` veces. |
+| `modelos` | Las llamadas al modelo de un `proposito` usan los `niveles` o `modelos` admitidos, no pasan de `max_llamadas` y escalan como mucho `max_escaladas` veces (una llamada repetida en el nivel superior, o un escalado de la dificultad del turno de ese propósito, como la síntesis revisada un nivel por encima). |
 
 Un selector (`llamada`, `antes`, `despues`) tiene `herramienta` y `agente` (expresiones que deben encajar con el nombre
 entero), `argumentos` (nombre del argumento, o `*` para cualquiera, y la expresión que se busca en su valor sin

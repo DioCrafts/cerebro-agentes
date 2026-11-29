@@ -33,6 +33,8 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from asistente.nucleo.agent.enrutado import DIFICULTADES, NivelDificultad
+
 if TYPE_CHECKING:  # pragma: no cover - typing only (keeps this module free of import cycles)
     from asistente.nucleo.agent.evidence import EvidenceLedger
     from asistente.nucleo.agent.providers.base import LLMProvider
@@ -489,6 +491,17 @@ class ResumenInforme(_Modelo):
     duracion_ms: int = 0
 
 
+class EscaladaTurno(_Modelo):
+    """One escalation of the turn's difficulty (``enrutado.escalar``): ``quien`` rejected the output of ``proposito``,
+    so the rest of the turn ran one level up, from ``desde`` to ``hasta``, in a new conversation."""
+
+    proposito: str
+    quien: str
+    desde: NivelDificultad
+    hasta: NivelDificultad
+    motivo: str
+
+
 class InformeCerebro(_Modelo):
     """What the brain did on one turn: attached to the result, shown in the UI, captured by the evaluation."""
 
@@ -501,10 +514,25 @@ class InformeCerebro(_Modelo):
     conversacion_id: str | None = None
     revisiones_sintesis: int = 0
     duracion_ms: int = 0
+    # The turn's difficulty as the understanding step computed it (``Dificultad.como_dict()``: level, points, signals
+    # and reason); None when it could not be computed. It routes the turn only while a routing profile is active.
+    dificultad: dict[str, Any] | None = None
+    # Escalations after a rejection, oldest first; the turn ended at the last one's ``hasta``.
+    escaladas: list[EscaladaTurno] = Field(default_factory=list)
+
+    def nivel_inicial(self) -> NivelDificultad | None:
+        """The level the understanding step gave the turn (None without a difficulty)."""
+        nivel = (self.dificultad or {}).get("nivel")
+        return next((d for d in DIFICULTADES if d == nivel), None)
+
+    def nivel_final(self) -> NivelDificultad | None:
+        """The level the turn ended at: the last escalation's, else the understanding step's."""
+        return self.escaladas[-1].hasta if self.escaladas else self.nivel_inicial()
 
 
 # Progress events the brain emits (``on_event``), on top of the advisor's own («thinking», «tool_call»…).
-EVENTO_PLAN = "plan"  # data: {"intencion": Intencion as JSON}
+# data: {"intencion": Intencion as JSON, "dificultad": Dificultad.como_dict() or None}; a replan adds "replan": true.
+EVENTO_PLAN = "plan"
 EVENTO_ESPECIALISTA = "especialista"  # data: {"clave", "nombre", "encargo_id", "estado": "start"|"done"|…}
 EVENTO_PETICION = "peticion"  # data: {"peticion": PeticionDato as JSON, "estado"}
 EVENTO_SINTESIS = "sintesis"  # data: {"especialistas": [...]}
@@ -530,6 +558,7 @@ __all__ = [
     "ContextoTurno",
     "Emit",
     "Encargo",
+    "EscaladaTurno",
     "Especialista",
     "EstadoInforme",
     "ExpedienteCompartido",
