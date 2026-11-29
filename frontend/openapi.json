@@ -932,6 +932,11 @@
             "title": "Coste Usd",
             "type": "string"
           },
+          "duracion_s": {
+            "default": 0.0,
+            "title": "Duracion S",
+            "type": "number"
+          },
           "input_tokens": {
             "default": 0,
             "title": "Input Tokens",
@@ -985,7 +990,8 @@
           "coste_usd",
           "proporcion_cache",
           "llamadas_lote",
-          "llamadas_escaladas"
+          "llamadas_escaladas",
+          "duracion_s"
         ],
         "title": "Agregado",
         "type": "object"
@@ -2999,6 +3005,185 @@
         "title": "ContenidoCandidato",
         "type": "object"
       },
+      "Conversacion": {
+        "additionalProperties": false,
+        "properties": {
+          "actualizada": {
+            "format": "date-time",
+            "title": "Actualizada",
+            "type": "string"
+          },
+          "case_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Case Id"
+          },
+          "creada": {
+            "format": "date-time",
+            "title": "Creada",
+            "type": "string"
+          },
+          "en_curso": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "En Curso"
+          },
+          "extra": {
+            "additionalProperties": true,
+            "title": "Extra",
+            "type": "object"
+          },
+          "extracto": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extracto"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "importada": {
+            "default": false,
+            "title": "Importada",
+            "type": "boolean"
+          },
+          "lista_turnos": {
+            "items": {
+              "$ref": "#/components/schemas/TurnoGuardado"
+            },
+            "title": "Lista Turnos",
+            "type": "array"
+          },
+          "periodo_fiscal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Periodo Fiscal"
+          },
+          "titulo": {
+            "title": "Titulo",
+            "type": "string"
+          },
+          "turnos": {
+            "title": "Turnos",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "titulo",
+          "case_id",
+          "periodo_fiscal",
+          "creada",
+          "actualizada",
+          "turnos",
+          "en_curso",
+          "importada",
+          "extracto",
+          "lista_turnos",
+          "extra"
+        ],
+        "title": "Conversacion",
+        "type": "object"
+      },
+      "ConversacionCliente": {
+        "additionalProperties": true,
+        "description": "``Conversation`` of the browser (``updatedAt`` in milliseconds since the epoch).",
+        "properties": {
+          "caseId": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caseid"
+          },
+          "facts": {
+            "items": {},
+            "title": "Facts",
+            "type": "array"
+          },
+          "id": {
+            "pattern": "^[A-Za-z0-9_-]{8,64}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "obligations": {
+            "items": {},
+            "title": "Obligations",
+            "type": "array"
+          },
+          "taxPeriod": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taxperiod"
+          },
+          "title": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Title",
+            "type": "string"
+          },
+          "turns": {
+            "items": {
+              "$ref": "#/components/schemas/TurnoCliente"
+            },
+            "maxItems": 1000,
+            "title": "Turns",
+            "type": "array"
+          },
+          "updatedAt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updatedat"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "ConversacionCliente",
+        "type": "object"
+      },
       "ConversacionDetalle": {
         "additionalProperties": false,
         "properties": {
@@ -3959,6 +4144,24 @@
         "title": "DetectarRequest",
         "type": "object"
       },
+      "DetencionTurno": {
+        "additionalProperties": false,
+        "properties": {
+          "detenido": {
+            "title": "Detenido",
+            "type": "boolean"
+          },
+          "turno": {
+            "$ref": "#/components/schemas/TurnoGuardado"
+          }
+        },
+        "required": [
+          "turno",
+          "detenido"
+        ],
+        "title": "DetencionTurno",
+        "type": "object"
+      },
       "Dictamen": {
         "additionalProperties": false,
         "properties": {
@@ -4488,6 +4691,48 @@
           "motivo"
         ],
         "title": "Encargo",
+        "type": "object"
+      },
+      "EncargoInvestigacion": {
+        "additionalProperties": false,
+        "properties": {
+          "encargo": {
+            "$ref": "#/components/schemas/FilaEncargo"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "informe": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Informe"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "peticion": {
+            "additionalProperties": true,
+            "title": "Peticion",
+            "type": "object"
+          }
+        },
+        "required": [
+          "encargo",
+          "peticion",
+          "informe",
+          "error"
+        ],
+        "title": "EncargoInvestigacion",
         "type": "object"
       },
       "EntidadGemelo": {
@@ -5238,6 +5483,31 @@
         ],
         "title": "EstadoExpediente",
         "type": "string"
+      },
+      "EstadoImportacion": {
+        "additionalProperties": false,
+        "properties": {
+          "hecha": {
+            "title": "Hecha",
+            "type": "boolean"
+          },
+          "importacion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Importacion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "hecha",
+          "importacion"
+        ],
+        "title": "EstadoImportacion",
+        "type": "object"
       },
       "EstadoInvestigacion": {
         "additionalProperties": false,
@@ -6062,6 +6332,145 @@
         "title": "FeedbackRespuesta",
         "type": "object"
       },
+      "FilaEncargo": {
+        "additionalProperties": false,
+        "description": "One row of «Encargos»: the same shape for every kind of job.",
+        "properties": {
+          "actualizado": {
+            "format": "date-time",
+            "title": "Actualizado",
+            "type": "string"
+          },
+          "api": {
+            "title": "Api",
+            "type": "string"
+          },
+          "case_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Case Id"
+          },
+          "coste_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coste Usd"
+          },
+          "creado": {
+            "format": "date-time",
+            "title": "Creado",
+            "type": "string"
+          },
+          "desenlace": {
+            "anyOf": [
+              {
+                "enum": [
+                  "completado",
+                  "cancelado",
+                  "descartado"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desenlace"
+          },
+          "enlace": {
+            "title": "Enlace",
+            "type": "string"
+          },
+          "estado": {
+            "enum": [
+              "en_marcha",
+              "espera_visto_bueno",
+              "terminado",
+              "fallido"
+            ],
+            "title": "Estado",
+            "type": "string"
+          },
+          "estado_detalle": {
+            "title": "Estado Detalle",
+            "type": "string"
+          },
+          "eventos": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eventos"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "progreso": {
+            "$ref": "#/components/schemas/Progreso"
+          },
+          "terminado": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Terminado"
+          },
+          "tipo": {
+            "enum": [
+              "investigacion",
+              "tarea",
+              "consejo",
+              "navegador"
+            ],
+            "title": "Tipo",
+            "type": "string"
+          },
+          "titulo": {
+            "title": "Titulo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tipo",
+          "titulo",
+          "estado",
+          "estado_detalle",
+          "desenlace",
+          "case_id",
+          "creado",
+          "actualizado",
+          "terminado",
+          "progreso",
+          "coste_usd",
+          "enlace",
+          "api",
+          "eventos"
+        ],
+        "title": "FilaEncargo",
+        "type": "object"
+      },
       "FilaResumen": {
         "additionalProperties": false,
         "properties": {
@@ -6879,6 +7288,54 @@
         "title": "IRPFResult",
         "type": "object"
       },
+      "Importacion": {
+        "additionalProperties": false,
+        "properties": {
+          "descartadas": {
+            "title": "Descartadas",
+            "type": "integer"
+          },
+          "importadas": {
+            "title": "Importadas",
+            "type": "integer"
+          },
+          "momento": {
+            "format": "date-time",
+            "title": "Momento",
+            "type": "string"
+          },
+          "ya_estaban": {
+            "title": "Ya Estaban",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "momento",
+          "importadas",
+          "ya_estaban",
+          "descartadas"
+        ],
+        "title": "Importacion",
+        "type": "object"
+      },
+      "ImportarRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "conversaciones": {
+            "items": {
+              "$ref": "#/components/schemas/ConversacionCliente"
+            },
+            "maxItems": 200,
+            "title": "Conversaciones",
+            "type": "array"
+          }
+        },
+        "required": [
+          "conversaciones"
+        ],
+        "title": "ImportarRequest",
+        "type": "object"
+      },
       "Informe": {
         "additionalProperties": false,
         "properties": {
@@ -7540,6 +7997,66 @@
           "casos"
         ],
         "title": "ListaAceptados",
+        "type": "object"
+      },
+      "ListaConversaciones": {
+        "additionalProperties": false,
+        "properties": {
+          "conversaciones": {
+            "items": {
+              "$ref": "#/components/schemas/ResumenConversacion"
+            },
+            "title": "Conversaciones",
+            "type": "array"
+          },
+          "siguiente": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Siguiente"
+          }
+        },
+        "required": [
+          "conversaciones",
+          "siguiente"
+        ],
+        "title": "ListaConversaciones",
+        "type": "object"
+      },
+      "ListaEncargos": {
+        "additionalProperties": false,
+        "properties": {
+          "encargos": {
+            "items": {
+              "$ref": "#/components/schemas/FilaEncargo"
+            },
+            "title": "Encargos",
+            "type": "array"
+          },
+          "no_disponibles": {
+            "items": {
+              "enum": [
+                "investigacion",
+                "tarea",
+                "consejo",
+                "navegador"
+              ],
+              "type": "string"
+            },
+            "title": "No Disponibles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "encargos",
+          "no_disponibles"
+        ],
+        "title": "ListaEncargos",
         "type": "object"
       },
       "ListaSesiones": {
@@ -10620,6 +11137,51 @@
         "title": "ProactiveRunResponse",
         "type": "object"
       },
+      "Progreso": {
+        "additionalProperties": false,
+        "properties": {
+          "hechos": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hechos"
+          },
+          "texto": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Texto"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "hechos",
+          "total",
+          "texto"
+        ],
+        "title": "Progreso",
+        "type": "object"
+      },
       "ProponerPlan": {
         "additionalProperties": false,
         "properties": {
@@ -12642,6 +13204,96 @@
         "title": "ResumenConsumo",
         "type": "object"
       },
+      "ResumenConversacion": {
+        "additionalProperties": false,
+        "properties": {
+          "actualizada": {
+            "format": "date-time",
+            "title": "Actualizada",
+            "type": "string"
+          },
+          "case_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Case Id"
+          },
+          "creada": {
+            "format": "date-time",
+            "title": "Creada",
+            "type": "string"
+          },
+          "en_curso": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "En Curso"
+          },
+          "extracto": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extracto"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "importada": {
+            "default": false,
+            "title": "Importada",
+            "type": "boolean"
+          },
+          "periodo_fiscal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Periodo Fiscal"
+          },
+          "titulo": {
+            "title": "Titulo",
+            "type": "string"
+          },
+          "turnos": {
+            "title": "Turnos",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "titulo",
+          "case_id",
+          "periodo_fiscal",
+          "creada",
+          "actualizada",
+          "turnos",
+          "en_curso",
+          "importada",
+          "extracto"
+        ],
+        "title": "ResumenConversacion",
+        "type": "object"
+      },
       "ResumenHipoteca": {
         "additionalProperties": false,
         "properties": {
@@ -13646,6 +14298,20 @@
         "title": "SitioInfo",
         "type": "object"
       },
+      "SobreCliente": {
+        "additionalProperties": true,
+        "description": "``AnswerEnvelope``: only the answer's text is read (for the search); the rest is kept.",
+        "properties": {
+          "answer": {
+            "default": "",
+            "maxLength": 200000,
+            "title": "Answer",
+            "type": "string"
+          }
+        },
+        "title": "SobreCliente",
+        "type": "object"
+      },
       "SourceCheck": {
         "additionalProperties": false,
         "description": "One citation of a claim: does it exist, and did it apply on the case date.",
@@ -14523,6 +15189,54 @@
         "title": "TurnResponse",
         "type": "object"
       },
+      "TurnoCliente": {
+        "additionalProperties": true,
+        "description": "``ChatTurn`` of the browser.",
+        "properties": {
+          "elapsedMs": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elapsedms"
+          },
+          "envelope": {
+            "$ref": "#/components/schemas/SobreCliente"
+          },
+          "errored": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Errored"
+          },
+          "id": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "userText": {
+            "maxLength": 40000,
+            "title": "Usertext",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "userText"
+        ],
+        "title": "TurnoCliente",
+        "type": "object"
+      },
       "TurnoGemeloRequest": {
         "additionalProperties": false,
         "properties": {
@@ -14600,6 +15314,165 @@
           "acciones_propuestas"
         ],
         "title": "TurnoGemeloResponse",
+        "type": "object"
+      },
+      "TurnoGuardado": {
+        "additionalProperties": false,
+        "properties": {
+          "actualizado": {
+            "format": "date-time",
+            "title": "Actualizado",
+            "type": "string"
+          },
+          "case_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Case Id"
+          },
+          "conversacion_id": {
+            "title": "Conversacion Id",
+            "type": "string"
+          },
+          "coste_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coste Usd"
+          },
+          "creado": {
+            "format": "date-time",
+            "title": "Creado",
+            "type": "string"
+          },
+          "duracion_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duracion Ms"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "estado": {
+            "enum": [
+              "en_curso",
+              "terminado",
+              "fallido",
+              "cancelado",
+              "interrumpido"
+            ],
+            "title": "Estado",
+            "type": "string"
+          },
+          "eventos": {
+            "default": 0,
+            "title": "Eventos",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "importado": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Importado"
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo"
+          },
+          "orden": {
+            "title": "Orden",
+            "type": "integer"
+          },
+          "pregunta": {
+            "title": "Pregunta",
+            "type": "string"
+          },
+          "resultado": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resultado"
+          },
+          "terminado": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Terminado"
+          }
+        },
+        "required": [
+          "id",
+          "conversacion_id",
+          "case_id",
+          "orden",
+          "pregunta",
+          "estado",
+          "motivo",
+          "creado",
+          "actualizado",
+          "terminado",
+          "duracion_ms",
+          "coste_usd",
+          "eventos",
+          "resultado",
+          "error",
+          "importado"
+        ],
+        "title": "TurnoGuardado",
         "type": "object"
       },
       "UsageResponse": {
@@ -15876,7 +16749,7 @@
     },
     "/agent/stream": {
       "post": {
-        "description": "Same as ``/agent``, streamed as Server-Sent Events (``text/event-stream``) so the UI shows live progress.",
+        "description": "Same as ``/agent``, streamed as Server-Sent Events (``text/event-stream``) so the UI shows live progress.\n\nThe turn is durable (``asistente/plataforma/turnos``): its first event, ``turno``, carries ``{turno_id,\nconversacion_id}``; it runs on whether or not this connection lasts (up to ``TURNO_MARGEN_DESCONEXION_SEGUNDOS``\nwith nobody listening) and ``GET /turnos/{turno_id}/eventos`` with ``Last-Event-ID`` resumes it. Only\n``POST /turnos/{turno_id}/detener`` stops it earlier. Without ``conversacion_id`` the server opens a new\nconversation and says its id in ``turno``.",
         "operationId": "post_agent_stream_agent_stream_post",
         "parameters": [
           {
@@ -19141,6 +20014,476 @@
         "summary": "Post Turn"
       }
     },
+    "/chats": {
+      "get": {
+        "operationId": "get_conversaciones_chats_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limite",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limite",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "antes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Antes"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "__Host-sesion",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "  Host-Sesion"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaConversaciones"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Conversaciones",
+        "tags": [
+          "turnos"
+        ]
+      }
+    },
+    "/chats/importacion": {
+      "get": {
+        "operationId": "get_importacion_chats_importacion_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "__Host-sesion",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "  Host-Sesion"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EstadoImportacion"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Importacion",
+        "tags": [
+          "turnos"
+        ]
+      }
+    },
+    "/chats/importar": {
+      "post": {
+        "operationId": "post_importar_chats_importar_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "__Host-sesion",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "  Host-Sesion"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportarRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Importacion"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Importar",
+        "tags": [
+          "turnos"
+        ]
+      }
+    },
+    "/chats/{conversacion_id}": {
+      "delete": {
+        "operationId": "delete_conversacion_chats__conversacion_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversacion_id",
+            "required": true,
+            "schema": {
+              "title": "Conversacion Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "__Host-sesion",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "  Host-Sesion"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Conversacion",
+        "tags": [
+          "turnos"
+        ]
+      },
+      "get": {
+        "operationId": "get_conversacion_chats__conversacion_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversacion_id",
+            "required": true,
+            "schema": {
+              "title": "Conversacion Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "__Host-sesion",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "  Host-Sesion"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conversacion"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Conversacion",
+        "tags": [
+          "turnos"
+        ]
+      }
+    },
     "/conversaciones": {
       "get": {
         "operationId": "get_conversaciones_conversaciones_get",
@@ -21220,6 +22563,702 @@
         "summary": "Delete Regla",
         "tags": [
           "cuenta"
+        ]
+      }
+    },
+    "/encargos": {
+      "get": {
+        "operationId": "get_encargos_encargos_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "case_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tipo",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "investigacion",
+                      "tarea",
+                      "consejo",
+                      "navegador"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tipo"
+            }
+          },
+          {
+            "in": "query",
+            "name": "estado",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "en_marcha",
+                      "espera_visto_bueno",
+                      "terminado",
+                      "fallido"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Estado"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limite",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limite",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "__Host-sesion",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "  Host-Sesion"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaEncargos"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Encargos",
+        "tags": [
+          "encargos"
+        ]
+      }
+    },
+    "/encargos/eventos": {
+      "get": {
+        "operationId": "get_eventos_encargos_encargos_eventos_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "case_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "__Host-sesion",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "  Host-Sesion"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Eventos Encargos",
+        "tags": [
+          "encargos"
+        ]
+      }
+    },
+    "/encargos/investigacion": {
+      "post": {
+        "operationId": "post_investigacion_encargos_investigacion_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "__Host-sesion",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "  Host-Sesion"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvestigarRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncargoInvestigacion"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Investigacion",
+        "tags": [
+          "encargos"
+        ]
+      }
+    },
+    "/encargos/investigacion/{encargo_id}": {
+      "delete": {
+        "operationId": "delete_investigacion_encargos_investigacion__encargo_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "encargo_id",
+            "required": true,
+            "schema": {
+              "title": "Encargo Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "__Host-sesion",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "  Host-Sesion"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Investigacion",
+        "tags": [
+          "encargos"
+        ]
+      },
+      "get": {
+        "operationId": "get_investigacion_encargos_investigacion__encargo_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "encargo_id",
+            "required": true,
+            "schema": {
+              "title": "Encargo Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "__Host-sesion",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "  Host-Sesion"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncargoInvestigacion"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Investigacion",
+        "tags": [
+          "encargos"
+        ]
+      }
+    },
+    "/encargos/investigacion/{encargo_id}/detener": {
+      "post": {
+        "operationId": "post_detener_encargos_investigacion__encargo_id__detener_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "encargo_id",
+            "required": true,
+            "schema": {
+              "title": "Encargo Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "__Host-sesion",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "  Host-Sesion"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncargoInvestigacion"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Detener",
+        "tags": [
+          "encargos"
+        ]
+      }
+    },
+    "/encargos/investigacion/{encargo_id}/eventos": {
+      "get": {
+        "operationId": "get_eventos_investigacion_encargos_investigacion__encargo_id__eventos_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "encargo_id",
+            "required": true,
+            "schema": {
+              "title": "Encargo Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "__Host-sesion",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "  Host-Sesion"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Eventos Investigacion",
+        "tags": [
+          "encargos"
         ]
       }
     },
@@ -27866,6 +29905,291 @@
         "summary": "Post Reintentar",
         "tags": [
           "tareas"
+        ]
+      }
+    },
+    "/turnos/{turno_id}": {
+      "get": {
+        "operationId": "get_turno_turnos__turno_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "turno_id",
+            "required": true,
+            "schema": {
+              "title": "Turno Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "__Host-sesion",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "  Host-Sesion"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TurnoGuardado"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Turno",
+        "tags": [
+          "turnos"
+        ]
+      }
+    },
+    "/turnos/{turno_id}/detener": {
+      "post": {
+        "operationId": "post_detener_turnos__turno_id__detener_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "turno_id",
+            "required": true,
+            "schema": {
+              "title": "Turno Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "__Host-sesion",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "  Host-Sesion"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetencionTurno"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Detener",
+        "tags": [
+          "turnos"
+        ]
+      }
+    },
+    "/turnos/{turno_id}/eventos": {
+      "get": {
+        "operationId": "get_eventos_turno_turnos__turno_id__eventos_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "turno_id",
+            "required": true,
+            "schema": {
+              "title": "Turno Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "desde",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Desde"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "__Host-sesion",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "  Host-Sesion"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Eventos Turno",
+        "tags": [
+          "turnos"
         ]
       }
     },

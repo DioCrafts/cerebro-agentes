@@ -94,6 +94,12 @@ export interface paths {
         /**
          * Post Agent Stream
          * @description Same as ``/agent``, streamed as Server-Sent Events (``text/event-stream``) so the UI shows live progress.
+         *
+         *     The turn is durable (``asistente/plataforma/turnos``): its first event, ``turno``, carries ``{turno_id,
+         *     conversacion_id}``; it runs on whether or not this connection lasts (up to ``TURNO_MARGEN_DESCONEXION_SEGUNDOS``
+         *     with nobody listening) and ``GET /turnos/{turno_id}/eventos`` with ``Last-Event-ID`` resumes it. Only
+         *     ``POST /turnos/{turno_id}/detener`` stops it earlier. Without ``conversacion_id`` the server opens a new
+         *     conversation and says its id in ``turno``.
          */
         post: operations["post_agent_stream_agent_stream_post"];
         delete?: never;
@@ -691,6 +697,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/chats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Conversaciones */
+        get: operations["get_conversaciones_chats_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chats/importacion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Importacion */
+        get: operations["get_importacion_chats_importacion_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chats/importar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Importar */
+        post: operations["post_importar_chats_importar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chats/{conversacion_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Conversacion */
+        get: operations["get_conversacion_chats__conversacion_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete Conversacion */
+        delete: operations["delete_conversacion_chats__conversacion_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/conversaciones": {
         parameters: {
             query?: never;
@@ -1011,6 +1086,109 @@ export interface paths {
         post?: never;
         /** Delete Regla */
         delete: operations["delete_regla_cuenta_reglas__regla_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/encargos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Encargos */
+        get: operations["get_encargos_encargos_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/encargos/eventos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Eventos Encargos */
+        get: operations["get_eventos_encargos_encargos_eventos_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/encargos/investigacion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Investigacion */
+        post: operations["post_investigacion_encargos_investigacion_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/encargos/investigacion/{encargo_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Investigacion */
+        get: operations["get_investigacion_encargos_investigacion__encargo_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete Investigacion */
+        delete: operations["delete_investigacion_encargos_investigacion__encargo_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/encargos/investigacion/{encargo_id}/detener": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Detener */
+        post: operations["post_detener_encargos_investigacion__encargo_id__detener_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/encargos/investigacion/{encargo_id}/eventos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Eventos Investigacion */
+        get: operations["get_eventos_investigacion_encargos_investigacion__encargo_id__eventos_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2180,6 +2358,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/turnos/{turno_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Turno */
+        get: operations["get_turno_turnos__turno_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/turnos/{turno_id}/detener": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Detener */
+        post: operations["post_detener_turnos__turno_id__detener_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/turnos/{turno_id}/eventos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Eventos Turno */
+        get: operations["get_eventos_turno_turnos__turno_id__eventos_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/usage": {
         parameters: {
             query?: never;
@@ -2522,6 +2751,11 @@ export interface components {
              * @default 0
              */
             coste_usd: string;
+            /**
+             * Duracion S
+             * @default 0
+             */
+            duracion_s: number;
             /**
              * Input Tokens
              * @default 0
@@ -3259,6 +3493,71 @@ export interface components {
             /** Variante */
             variante: string | null;
         };
+        /** Conversacion */
+        Conversacion: {
+            /**
+             * Actualizada
+             * Format: date-time
+             */
+            actualizada: string;
+            /** Case Id */
+            case_id: string | null;
+            /**
+             * Creada
+             * Format: date-time
+             */
+            creada: string;
+            /** En Curso */
+            en_curso: string | null;
+            /** Extra */
+            extra: {
+                [key: string]: unknown;
+            };
+            /** Extracto */
+            extracto: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Importada
+             * @default false
+             */
+            importada: boolean;
+            /** Lista Turnos */
+            lista_turnos: components["schemas"]["TurnoGuardado"][];
+            /** Periodo Fiscal */
+            periodo_fiscal: string | null;
+            /** Titulo */
+            titulo: string;
+            /** Turnos */
+            turnos: number;
+        };
+        /**
+         * ConversacionCliente
+         * @description ``Conversation`` of the browser (``updatedAt`` in milliseconds since the epoch).
+         */
+        ConversacionCliente: {
+            /** Caseid */
+            caseId?: string | null;
+            /** Facts */
+            facts?: unknown[];
+            /** Id */
+            id: string;
+            /** Obligations */
+            obligations?: unknown[];
+            /** Taxperiod */
+            taxPeriod?: string | null;
+            /**
+             * Title
+             * @default
+             */
+            title?: string;
+            /** Turns */
+            turns?: components["schemas"]["TurnoCliente"][];
+            /** Updatedat */
+            updatedAt?: number | null;
+        } & {
+            [key: string]: unknown;
+        };
         /** ConversacionDetalle */
         ConversacionDetalle: {
             conversacion: components["schemas"]["ConversacionVista"];
@@ -3599,6 +3898,12 @@ export interface components {
             /** Pregunta */
             pregunta: string;
         };
+        /** DetencionTurno */
+        DetencionTurno: {
+            /** Detenido */
+            detenido: boolean;
+            turno: components["schemas"]["TurnoGuardado"];
+        };
         /** Dictamen */
         Dictamen: {
             /** Acuerdo */
@@ -3770,6 +4075,17 @@ export interface components {
             motivo: string;
             /** Pregunta */
             pregunta: string;
+        };
+        /** EncargoInvestigacion */
+        EncargoInvestigacion: {
+            encargo: components["schemas"]["FilaEncargo"];
+            /** Error */
+            error: string | null;
+            informe: components["schemas"]["Informe"] | null;
+            /** Peticion */
+            peticion: {
+                [key: string]: unknown;
+            };
         };
         /**
          * EntidadGemelo
@@ -4045,6 +4361,12 @@ export interface components {
          * @enum {string}
          */
         EstadoExpediente: "open" | "in_review" | "closed";
+        /** EstadoImportacion */
+        EstadoImportacion: {
+            /** Hecha */
+            hecha: boolean;
+            importacion: components["schemas"]["Importacion"] | null;
+        };
         /** EstadoInvestigacion */
         EstadoInvestigacion: {
             /** Dominios Bloqueados */
@@ -4325,6 +4647,53 @@ export interface components {
             id: string;
             /** Mensaje */
             mensaje: string;
+        };
+        /**
+         * FilaEncargo
+         * @description One row of «Encargos»: the same shape for every kind of job.
+         */
+        FilaEncargo: {
+            /**
+             * Actualizado
+             * Format: date-time
+             */
+            actualizado: string;
+            /** Api */
+            api: string;
+            /** Case Id */
+            case_id: string | null;
+            /** Coste Usd */
+            coste_usd: string | null;
+            /**
+             * Creado
+             * Format: date-time
+             */
+            creado: string;
+            /** Desenlace */
+            desenlace: ("completado" | "cancelado" | "descartado") | null;
+            /** Enlace */
+            enlace: string;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "en_marcha" | "espera_visto_bueno" | "terminado" | "fallido";
+            /** Estado Detalle */
+            estado_detalle: string;
+            /** Eventos */
+            eventos: string | null;
+            /** Id */
+            id: string;
+            progreso: components["schemas"]["Progreso"];
+            /** Terminado */
+            terminado: string | null;
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "investigacion" | "tarea" | "consejo" | "navegador";
+            /** Titulo */
+            titulo: string;
         };
         /** FilaResumen */
         FilaResumen: {
@@ -4647,6 +5016,25 @@ export interface components {
              */
             tributacion: "individual" | "conjunta_biparental" | "conjunta_monoparental";
         };
+        /** Importacion */
+        Importacion: {
+            /** Descartadas */
+            descartadas: number;
+            /** Importadas */
+            importadas: number;
+            /**
+             * Momento
+             * Format: date-time
+             */
+            momento: string;
+            /** Ya Estaban */
+            ya_estaban: number;
+        };
+        /** ImportarRequest */
+        ImportarRequest: {
+            /** Conversaciones */
+            conversaciones: components["schemas"]["ConversacionCliente"][];
+        };
         /** Informe */
         Informe: {
             /** Afirmaciones */
@@ -4882,6 +5270,20 @@ export interface components {
         ListaAceptados: {
             /** Casos */
             casos: components["schemas"]["Aceptado"][];
+        };
+        /** ListaConversaciones */
+        ListaConversaciones: {
+            /** Conversaciones */
+            conversaciones: components["schemas"]["ResumenConversacion"][];
+            /** Siguiente */
+            siguiente: string | null;
+        };
+        /** ListaEncargos */
+        ListaEncargos: {
+            /** Encargos */
+            encargos: components["schemas"]["FilaEncargo"][];
+            /** No Disponibles */
+            no_disponibles: ("investigacion" | "tarea" | "consejo" | "navegador")[];
         };
         /** ListaSesiones */
         ListaSesiones: {
@@ -5934,6 +6336,15 @@ export interface components {
             /** Unread */
             unread: number;
         };
+        /** Progreso */
+        Progreso: {
+            /** Hechos */
+            hechos: number | null;
+            /** Texto */
+            texto: string | null;
+            /** Total */
+            total: number | null;
+        };
         /** ProponerPlan */
         ProponerPlan: {
             /** Case Id */
@@ -6600,6 +7011,38 @@ export interface components {
             por_usuario: components["schemas"]["Agregado"][];
             total: components["schemas"]["Agregado"];
         };
+        /** ResumenConversacion */
+        ResumenConversacion: {
+            /**
+             * Actualizada
+             * Format: date-time
+             */
+            actualizada: string;
+            /** Case Id */
+            case_id: string | null;
+            /**
+             * Creada
+             * Format: date-time
+             */
+            creada: string;
+            /** En Curso */
+            en_curso: string | null;
+            /** Extracto */
+            extracto: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Importada
+             * @default false
+             */
+            importada: boolean;
+            /** Periodo Fiscal */
+            periodo_fiscal: string | null;
+            /** Titulo */
+            titulo: string;
+            /** Turnos */
+            turnos: number;
+        };
         /** ResumenHipoteca */
         ResumenHipoteca: {
             /** Capital Pendiente */
@@ -6946,6 +7389,19 @@ export interface components {
             version: number;
         };
         /**
+         * SobreCliente
+         * @description ``AnswerEnvelope``: only the answer's text is read (for the search); the rest is kept.
+         */
+        SobreCliente: {
+            /**
+             * Answer
+             * @default
+             */
+            answer?: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
          * SourceCheck
          * @description One citation of a claim: does it exist, and did it apply on the case date.
          */
@@ -7251,6 +7707,23 @@ export interface components {
             /** Obligations */
             obligations: components["schemas"]["ObligationCandidate"][];
         };
+        /**
+         * TurnoCliente
+         * @description ``ChatTurn`` of the browser.
+         */
+        TurnoCliente: {
+            /** Elapsedms */
+            elapsedMs?: number | null;
+            envelope?: components["schemas"]["SobreCliente"];
+            /** Errored */
+            errored?: boolean | null;
+            /** Id */
+            id: string;
+            /** Usertext */
+            userText: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** TurnoGemeloRequest */
         TurnoGemeloRequest: {
             /** Consulta */
@@ -7279,6 +7752,59 @@ export interface components {
             respuesta: string;
             /** Version Gemelo */
             version_gemelo: number;
+        };
+        /** TurnoGuardado */
+        TurnoGuardado: {
+            /**
+             * Actualizado
+             * Format: date-time
+             */
+            actualizado: string;
+            /** Case Id */
+            case_id: string | null;
+            /** Conversacion Id */
+            conversacion_id: string;
+            /** Coste Usd */
+            coste_usd: string | null;
+            /**
+             * Creado
+             * Format: date-time
+             */
+            creado: string;
+            /** Duracion Ms */
+            duracion_ms: number | null;
+            /** Error */
+            error: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "en_curso" | "terminado" | "fallido" | "cancelado" | "interrumpido";
+            /**
+             * Eventos
+             * @default 0
+             */
+            eventos: number;
+            /** Id */
+            id: string;
+            /** Importado */
+            importado: {
+                [key: string]: unknown;
+            } | null;
+            /** Motivo */
+            motivo: string | null;
+            /** Orden */
+            orden: number;
+            /** Pregunta */
+            pregunta: string;
+            /** Resultado */
+            resultado: {
+                [key: string]: unknown;
+            } | null;
+            /** Terminado */
+            terminado: string | null;
         };
         /** UsageResponse */
         UsageResponse: {
@@ -9144,6 +9670,186 @@ export interface operations {
             };
         };
     };
+    get_conversaciones_chats_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                limite?: number;
+                antes?: string | null;
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                "__Host-sesion"?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListaConversaciones"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_importacion_chats_importacion_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                "__Host-sesion"?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EstadoImportacion"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_importar_chats_importar_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                "__Host-sesion"?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportarRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Importacion"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_conversacion_chats__conversacion_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+                authorization?: string | null;
+            };
+            path: {
+                conversacion_id: string;
+            };
+            cookie?: {
+                "__Host-sesion"?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversacion"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_conversacion_chats__conversacion_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+                authorization?: string | null;
+            };
+            path: {
+                conversacion_id: string;
+            };
+            cookie?: {
+                "__Host-sesion"?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_conversaciones_conversaciones_get: {
         parameters: {
             query?: {
@@ -9954,6 +10660,261 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_encargos_encargos_get: {
+        parameters: {
+            query?: {
+                case_id?: string | null;
+                tipo?: ("investigacion" | "tarea" | "consejo" | "navegador")[] | null;
+                estado?: ("en_marcha" | "espera_visto_bueno" | "terminado" | "fallido")[] | null;
+                limite?: number;
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                "__Host-sesion"?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListaEncargos"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_eventos_encargos_encargos_eventos_get: {
+        parameters: {
+            query?: {
+                case_id?: string | null;
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                "__Host-sesion"?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_investigacion_encargos_investigacion_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                "__Host-sesion"?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvestigarRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EncargoInvestigacion"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_investigacion_encargos_investigacion__encargo_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+                authorization?: string | null;
+            };
+            path: {
+                encargo_id: string;
+            };
+            cookie?: {
+                "__Host-sesion"?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EncargoInvestigacion"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_investigacion_encargos_investigacion__encargo_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+                authorization?: string | null;
+            };
+            path: {
+                encargo_id: string;
+            };
+            cookie?: {
+                "__Host-sesion"?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_detener_encargos_investigacion__encargo_id__detener_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+                authorization?: string | null;
+            };
+            path: {
+                encargo_id: string;
+            };
+            cookie?: {
+                "__Host-sesion"?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EncargoInvestigacion"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_eventos_investigacion_encargos_investigacion__encargo_id__eventos_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+                authorization?: string | null;
+            };
+            path: {
+                encargo_id: string;
+            };
+            cookie?: {
+                "__Host-sesion"?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
             };
             /** @description Validation Error */
             422: {
@@ -12669,6 +13630,116 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TareaDetalle"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_turno_turnos__turno_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+                authorization?: string | null;
+            };
+            path: {
+                turno_id: string;
+            };
+            cookie?: {
+                "__Host-sesion"?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TurnoGuardado"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_detener_turnos__turno_id__detener_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+                authorization?: string | null;
+            };
+            path: {
+                turno_id: string;
+            };
+            cookie?: {
+                "__Host-sesion"?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetencionTurno"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_eventos_turno_turnos__turno_id__eventos_get: {
+        parameters: {
+            query?: {
+                desde?: number | null;
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+                authorization?: string | null;
+            };
+            path: {
+                turno_id: string;
+            };
+            cookie?: {
+                "__Host-sesion"?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

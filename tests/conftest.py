@@ -88,6 +88,7 @@ _ALMACENES_POR_RUTA = (
     ("asistente.plataforma.api.routers.evaluacion", "_stores"),
     ("asistente.plataforma.api.routers.push", "_stores"),
     ("asistente.plataforma.cuenta.expediente", "CONEXIONES"),
+    ("asistente.plataforma.turnos", "_almacenes"),
 )
 
 
