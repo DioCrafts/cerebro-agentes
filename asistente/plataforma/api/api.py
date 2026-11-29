@@ -1030,6 +1030,10 @@ def put_case_fact(
     if case is None:
         raise HTTPException(status_code=404, detail="case not found")
     expected = SHARED_HOUSEHOLD_FACTS.get(fact_name)
+    # The tax year is the twin's own metadata (metadatos_dominio["fiscal"]["ejercicio"]), checked and kept below;
+    # since 0a6d6de it is also a fact of the tax module, whose generic path would store it without either.
+    if fact_name == "periodo_fiscal":
+        expected = FactValueType.STRING
     if expected is None:
         return _put_module_fact(case, fact_name, payload.value, store, access)
 
