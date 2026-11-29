@@ -1,22 +1,20 @@
-"""The central agent's specialists: one per household module (luz, hipoteca, suscripciones…).
+"""Consulting a household module's specialist outside a chat turn (luz, hipoteca, suscripciones…).
 
-The advisor calls the tools of a module flagged ``herramientas_directas`` (the tax module) directly (see
-:mod:`asistente.nucleo.agent.tools`). For every other module the user has switched on it gets ONE tool,
-``consultar_<clave>``, which runs that module's specialist: a bounded sub-agent (the same loop as the
-team's researchers, :func:`asistente.nucleo.agent.team.run_subagent`) whose tools are ONLY the module's tools
+In the chat the brain runs the module specialists itself (``cerebro/colaboracion/modulos.py``). A long-running task
+(``asistente.nucleo.tareas.motor``) asks one with :meth:`Coordinador.consultar`: a bounded sub-agent (the same loop
+as the team's researchers, :func:`asistente.nucleo.agent.team.run_subagent`) whose tools are ONLY the module's tools
 plus ``leer_expediente``, and whose system prompt carries the module's ``instrucciones``.
 
 What the core guarantees, whatever the module does:
 
 * every tool result is registered in the run's evidence ledger as a citable fragment (authority
-  ``CALCULADORA``), so the specialist's figures reach the final answer with ``[F#]`` ids that the verifier
-  checks like any other source;
+  ``CALCULADORA``), so the specialist's figures keep the ``[F#]`` of the calculation that produced them;
 * a tool with ``efecto="actua"`` is never executed here: the call becomes a pending action that only runs
   after the owner of the case confirms it (see :mod:`asistente.nucleo.modulos.acciones`);
 * a ``prepara`` tool runs, and its result is labelled as a draft;
 * a module can only write the facts it declared, validated (``ContextoModulo.registrar``);
 * the specialist sees the shared facts and its own module's, never another module's;
-* model calls are metered under the purpose ``especialista:<clave>`` against the same question budget;
+* model calls are metered under the purpose ``especialista:<clave>``;
 * a module tool that raises is reported to the model as an error, never crashes the turn.
 """
 
@@ -31,7 +29,7 @@ from typing import Any, Protocol
 from asistente.nucleo.agent.evidence import EvidenceLedger
 from asistente.nucleo.agent.providers.base import LLMProvider, ToolCall, ToolSpec
 from asistente.nucleo.agent.team import SubagentRun, run_subagent
-from asistente.nucleo.agent.tools import ExtraTool, ToolOutcome
+from asistente.nucleo.agent.tools import ToolOutcome
 from asistente.nucleo.decision.schemas import CaseState
 from asistente.nucleo.evaluacion.variantes import prompt_activo
 from asistente.nucleo.modulos.acciones import AccionPendiente, describir
@@ -60,38 +58,6 @@ READ_PROFILE_TOOL = ToolSpec(
 )
 
 
-def nombre_herramienta(modulo: Modulo) -> str:
-    return f"consultar_{modulo.clave}"
-
-
-def consult_spec(modulo: Modulo) -> ToolSpec:
-    return ToolSpec(
-        name=nombre_herramienta(modulo),
-        description=(
-            f"Consulta al especialista en «{modulo.nombre}». {modulo.descripcion.strip()} Devuelve su informe con "
-            "fragmentos citables [F#]. Formula una pregunta autosuficiente con los datos del usuario que necesite."
-        ),
-        input_schema={
-            "type": "object",
-            "additionalProperties": False,
-            "properties": {
-                "pregunta": {"type": "string", "description": "Lo que necesitas saber, en español."},
-                "contexto": {
-                    "type": "string",
-                    "description": "Datos del usuario o de la conversación que el especialista debe tener en cuenta.",
-                },
-            },
-            "required": ["pregunta"],
-        },
-    )
-
-
-def modules_addendum(modulos: Sequence[Modulo]) -> str:
-    lineas = "\n".join(f"- `{nombre_herramienta(m)}` — {m.nombre}: {' '.join(m.descripcion.split())}" for m in modulos)
-    # Active prompt variant (asistente/nucleo/evaluacion/variantes.py); by default prompts.MODULES_ADDENDUM.
-    return prompt_activo("modulos").format(especialistas=lineas)
-
-
 def _error(message: str) -> ToolOutcome:
     return ToolOutcome(content=message, summary=message[:120], is_error=True)
 
@@ -111,7 +77,7 @@ def _contiene_no_confiable(texto: str | None) -> bool:
 
 
 class CajaExpediente(Protocol):
-    """What the coordinator reads from the advisor's toolbox (:class:`Toolbox` or a task's own box)."""
+    """The case the specialists read and write (a task's own box)."""
 
     case: CaseState | None
     case_changed: bool
@@ -187,7 +153,7 @@ class ModuleToolbox:
 
 @dataclass
 class Coordinador:
-    """Per-run state of the central agent's specialists (one per user question)."""
+    """Per-run state of the module specialists consulted in one run (a task step)."""
 
     provider: LLMProvider
     ledger: EvidenceLedger
@@ -204,7 +170,7 @@ class Coordinador:
     def para(
         cls, provider: LLMProvider, ledger: EvidenceLedger, modulos: Sequence[Modulo] | None, emit: Emit
     ) -> Coordinador | None:
-        """A coordinator when at least one module without direct tools is on; None keeps the advisor as it was."""
+        """A coordinator when at least one of ``modulos`` has a specialist (the tax module does not); else None."""
         from asistente.nucleo.modulos.ganchos import tiene_especialista
 
         especialistas = [m for m in modulos or () if tiene_especialista(m)]
@@ -213,14 +179,8 @@ class Coordinador:
         return cls(provider=provider, ledger=ledger, modulos=especialistas, emit=emit)
 
     def vincular(self, toolbox: CajaExpediente) -> None:
-        """The advisor's toolbox: its case is the household profile the specialists read and write."""
+        """The box whose case is the household profile the specialists read and write."""
         self._toolbox = toolbox
-
-    def herramientas(self) -> list[ExtraTool]:
-        return [(consult_spec(m), self._consultor(m)) for m in self.modulos]
-
-    def addendum(self) -> str:
-        return modules_addendum(self.modulos)
 
     # ------------------------------------------------------------------ #
 
@@ -270,16 +230,13 @@ class Coordinador:
             summary=f"acción pendiente de confirmación: {herramienta.spec.name}",
         )
 
-    def _consultor(self, modulo: Modulo) -> Callable[[dict[str, Any]], ToolOutcome]:
-        def consultar(arguments: dict[str, Any]) -> ToolOutcome:
-            pregunta = arguments.get("pregunta")
-            if not isinstance(pregunta, str) or not pregunta.strip():
-                return _error("Falta 'pregunta' (texto no vacío).")
-            return self._consultar(modulo, pregunta.strip(), str(arguments.get("contexto") or "").strip())
-
-        return consultar
-
-    def _consultar(self, modulo: Modulo, pregunta: str, contexto: str) -> ToolOutcome:
+    def consultar(self, modulo: Modulo, pregunta: str, contexto: str = "") -> ToolOutcome:
+        """Ask ``modulo``'s specialist ``pregunta`` (``contexto``: what the caller knows that it needs). Its report,
+        with the fragments it registered, or an error outcome when it could not answer."""
+        pregunta = pregunta.strip()
+        contexto = contexto.strip()
+        if not pregunta:
+            return _error("Falta la pregunta (texto no vacío).")
         agente = f"especialista_{modulo.clave}"
         provider = self.provider
         con_proposito = getattr(provider, "con_proposito", None)
@@ -327,11 +284,4 @@ class Coordinador:
         )
 
 
-__all__ = [
-    "READ_PROFILE_TOOL",
-    "Coordinador",
-    "ModuleToolbox",
-    "consult_spec",
-    "modules_addendum",
-    "nombre_herramienta",
-]
+__all__ = ["READ_PROFILE_TOOL", "Coordinador", "ModuleToolbox"]

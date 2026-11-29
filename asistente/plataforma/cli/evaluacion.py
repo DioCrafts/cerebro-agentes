@@ -272,10 +272,11 @@ def _salida_por_defecto(variante_id: str) -> Path:
 @click.option("--yes", is_flag=True, help="No pide confirmación antes de llamar al modelo.")
 @click.option(
     "--motor",
-    type=click.Choice(["auto", "agente", "cerebro"]),
+    type=click.Choice(["auto", "cerebro"]),
     default="auto",
     show_default=True,
-    help="auto: el cerebro del hogar solo en los casos que lo requieren; cerebro: todos los casos por el cerebro.",
+    help="Todos los casos de chat van por el cerebro. auto: los de consejo, por el consejo; cerebro: también esos, "
+    "en una sola pasada del cerebro.",
 )
 @_CASOS_REALES
 def run(

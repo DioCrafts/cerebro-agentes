@@ -1271,7 +1271,7 @@ Un caso cuyo código no está instalado también se omite con el motivo. `valida
 ```bash
 uv run python -m asistente.plataforma.cli.evaluacion run --out reports/evaluacion/base.json            # variante activa
 uv run python -m asistente.plataforma.cli.evaluacion run --config candidata.json --baseline reports/evaluacion/base.json
-uv run python -m asistente.plataforma.cli.evaluacion run --motor cerebro --presupuesto-usd 10   # todo por el cerebro
+uv run python -m asistente.plataforma.cli.evaluacion run --motor cerebro --presupuesto-usd 10   # el consejo también, en una pasada
 uv run python -m asistente.plataforma.cli.evaluacion promote --config candidata.json --presupuesto-usd 10
 ```
 

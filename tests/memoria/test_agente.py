@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from asistente.ambitos.fiscal import MODULO as FISCAL
 from asistente.nucleo.agent.agent import TaxAgent
+from asistente.nucleo.agent.especialistas import Coordinador
+from asistente.nucleo.agent.evidence import EvidenceLedger
 from asistente.nucleo.memoria.almacen import tabla_existe
 from asistente.nucleo.memoria.servicio import decisiones_del_caso, registrar
 from tests.agent.fakes import FakeSearcher, corpus, text_turn, tool_turn, verdict
@@ -177,19 +181,18 @@ def test_a_specialist_sees_only_its_own_modules_decisions(db) -> None:
     registrar(db, case_id="c1", ambito="agua:tarifa", tipo="rechazo", razon="no cambio el agua", fuente="chat")
     registrar(db, case_id="c1", ambito="seguros:renovacion", tipo="rechazo", razon="lo del seguro", fuente="chat")
     registrar(db, case_id="c1", ambito="fiscal:donativo", tipo="rechazo", razon="lo fiscal", fuente="chat")
-    provider = RecordingProvider(
-        [
-            tool_turn(("consultar_agua", {"pregunta": "¿Me conviene otra tarifa de agua?"})),
-            text_turn("Informe: el usuario no quiere cambiar de tarifa."),
-            text_turn("No te propongo cambiar de tarifa, como me pediste."),
-        ],
-        [verdict("pregunta_aclaratoria")],
-    )
-    _agente(provider).run("¿Y el agua?", case=make_case("c1"), modulos=[FISCAL, *modulos])
+    provider = RecordingProvider([text_turn("Informe: el usuario no quiere cambiar de tarifa.")])
+    coordinador = Coordinador.para(provider, EvidenceLedger(), modulos, lambda *_a, **_k: None)
+    assert coordinador is not None
+    coordinador.vincular(SimpleNamespace(case=make_case("c1"), case_changed=False))
+    coordinador.consultar(modulos[0], "¿Me conviene otra tarifa de agua?")
 
-    principal, especialista = provider.starts
+    (especialista,) = provider.starts
     assert "no cambio el agua" in especialista["user_message"]
     assert "<decisiones_del_usuario_en_tu_ambito>" in especialista["user_message"]
     assert "lo del seguro" not in especialista["user_message"] and "lo fiscal" not in especialista["user_message"]
-    # The central agent sees all of them.
+    # The tax loop sees all of them.
+    fiscal = RecordingProvider([text_turn("¿Qué tarifa tienes?")], [verdict("pregunta_aclaratoria")])
+    _agente(fiscal).run("¿Y el agua?", case=make_case("c1"), modulos=[FISCAL, *modulos])
+    (principal,) = fiscal.starts
     assert all(t in principal["user_message"] for t in ("no cambio el agua", "lo del seguro", "lo fiscal"))

@@ -92,8 +92,8 @@ duplicado, nunca un bloqueo). La prueba `test_crossed_waits_never_deadlock` mont
 
 ## El especialista de un ámbito (`modulos.py`)
 
-`EspecialistaDeModulo(modulo)` es lo que hacía `Coordinador._consultar` (el modo `fiscal` lo sigue usando), para
-especialistas en paralelo: sub-agente acotado con las herramientas del ámbito + `leer_expediente` (+ `pedir_dato`
+`EspecialistaDeModulo(modulo)` es el especialista que `Coordinador.consultar` ejecuta para una tarea larga, rehecho
+para especialistas en paralelo: sub-agente acotado con las herramientas del ámbito + `leer_expediente` (+ `pedir_dato`
 si la pizarra aún puede responder), propósito `especialista:<clave>`, instrucciones del ámbito, memoria de
 decisiones solo de ese ámbito, `previos` como datos en el primer mensaje. Herramientas `actua` → acción pendiente
 de confirmación en `ContextoTurno.acciones`; `prepara` → borrador etiquetado; datos solo los declarados, escritos

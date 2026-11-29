@@ -186,7 +186,7 @@ def reproducir_capturas(
 
     con_guion = [c.model_copy(update={"guion": g, "requiere": []}) for c, g in casos if g is not None]
     consumo = ConsumoStore(str(Path(tempfile.mkdtemp(prefix="evaluacion-capturas-")) / "consumo.sqlite3"))
-    entorno = Entorno(proveedor=proveedor_reproduccion, consumo=consumo, modo="reproduccion", motor="agente")
+    entorno = Entorno(proveedor=proveedor_reproduccion, consumo=consumo, modo="reproduccion")
     informe = evaluar(con_guion, VARIANTE_BASE, entorno, casos_reales=len(con_guion), **kwargs)
     siguen_aprobando = [r.id for r in informe.casos if r.aprobado and not r.omitido]
     return informe, siguen_aprobando

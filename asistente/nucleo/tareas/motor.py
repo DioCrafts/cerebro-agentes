@@ -202,9 +202,8 @@ def consultor_por_defecto(modulo: Modulo, pregunta: str, case: CaseState) -> tup
     if coordinador is None:
         raise RuntimeError(f"el módulo {modulo.clave} no tiene especialista")
     coordinador.vincular(_Caja(case))
-    _spec, consultar = coordinador.herramientas()[0]
     with contexto_consumo(user_id=case.user_id, case_id=case.case_id):
-        salida = consultar({"pregunta": pregunta})
+        salida = coordinador.consultar(modulo, pregunta)
     if salida.is_error:
         raise RuntimeError(salida.content[:300])
     texto = salida.content

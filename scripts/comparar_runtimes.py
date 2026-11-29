@@ -98,13 +98,13 @@ def main() -> None:
     parser.add_argument("--solo", default="")
     args = parser.parse_args()
 
-    from asistente.nucleo.agent.agent import build_agent
+    from asistente.nucleo.cerebro.construir import construir_cerebro
     from asistente.nucleo.modulos.preferencias import modulos_activos_para
     from asistente.plataforma import settings
 
     runtime = os.environ.get("CEREBRO_RUNTIME", "propio")
     db = settings.DECISION_STATE_DB_PATH
-    cerebro = build_agent()
+    cerebro = construir_cerebro()
     modulos = modulos_activos_para(None, None)
     ultimo = coste_y_tokens(db, 0)[0]
     salida = []

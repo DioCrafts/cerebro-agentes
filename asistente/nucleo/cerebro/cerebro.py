@@ -436,8 +436,6 @@ class _Turno:
 class Cerebro:
     """The household brain. Build it with :func:`asistente.nucleo.cerebro.construir.construir_cerebro`."""
 
-    ES_CEREBRO = True
-
     def __init__(
         self,
         *,
@@ -478,10 +476,6 @@ class Cerebro:
             else bool(getattr(settings, "CEREBRO_INTENCION_MODELO", True))
         )
         self._hoy = hoy
-        # Compatibility with callers that reach into the advisor (cli/eval_agent.py): the tax advisor's parts.
-        self._provider = asesor._provider
-        self._searcher = asesor._searcher
-        self._verifier = asesor._verifier
 
     @property
     def asesor(self) -> TaxAgent:
@@ -556,17 +550,12 @@ class Cerebro:
         modulos: Sequence[Modulo] | None = None,
         conversacion_id: str | None = None,
         user_id: str | None = None,
-        **kwargs: Any,
     ) -> AgentResult:
         """Answer ``query`` for the household. Raises ``ProviderError`` (``PresupuestoAgotadoError`` included) only
         when nothing useful could be produced — exactly when the advisor alone would have raised.
 
         ``user_id``: the signed-in account (the API passes it); the conversation memory is read for it, the same owner
         the finished turn is stored under. Without it, the case's owner."""
-        if kwargs:  # the advisor's team internals (ledger, briefing, critic): they are the advisor's business
-            return self._asesor.run(
-                query, chat_history=chat_history, case=case, on_event=on_event, modulos=modulos, **kwargs
-            )
 
         def emit(event_type: str, **data: Any) -> None:
             if on_event is None:

@@ -100,8 +100,8 @@ AEAT, índice del corpus, reglas, calculadoras), que fue el origen del proyecto 
 El asistente ya no es un asesor fiscal con módulos añadidos: es un **cerebro generalista** que entiende la
 pregunta, decide a qué especialistas consultar (en paralelo si son independientes, uno tras otro si uno necesita una
 cifra de otro), une sus informes en una sola respuesta y la comprueba antes de enseñarla. El asesor fiscal es uno de
-sus especialistas, con su rigor intacto (citas del BOE y verificador). `CEREBRO_MODO=hogar` es el modo por defecto;
-`CEREBRO_MODO=fiscal` mantiene el asesor único de siempre.
+sus especialistas, con su rigor intacto (citas del BOE y verificador). Es el único agente que atiende `/agent`: el
+asesor fiscal no tiene entrada propia.
 
 - [**Arquitectura**](cerebro/arquitectura.md): el recorrido de un turno (memoria, intención con reglas primero
   y el modelo pequeño solo si hay duda, paso directo fiscal, colaboración, síntesis), las puertas que lo vigilan, su
@@ -521,8 +521,8 @@ curl -X POST "http://127.0.0.1:8000/cases/$CASE/turn" \
 
 ## 🏠 Ámbitos y capacidades
 
-El asesor fiscal es el **asistente central** de la administración del hogar. Lo que sabe hacer se reparte en
-dos clases de piezas, cada una con su contrato:
+El cerebro del hogar es el **asistente central** y el asesor fiscal, uno de sus especialistas. Lo que el asistente
+sabe hacer se reparte en dos clases de piezas, cada una con su contrato:
 
 - **Ámbitos** (dominios): `fiscal`, `luz`, `caducidades`, `ayudas`, `suscripciones`, `hipoteca`… Cada uno es
   dueño de sus **datos** (hechos del expediente), sus **calculadoras** deterministas (herramientas) y sus
@@ -536,18 +536,19 @@ dos clases de piezas, cada una con su contrato:
   pide con `pedir(capacidad, operación, argumentos, contexto)`.
 
 La parte de impuestos es un ámbito más (`fiscal`), sin trato especial por su clave: lo que la hace distinta
-(siempre activa, herramientas directas del asistente, su propia bandeja de avisos) lo **declara**.
+(siempre activa, herramientas directas del especialista fiscal, su propia bandeja de avisos) lo **declara**.
 
 ### Arquitectura
 
 ```
-                       ┌──────────── asistente central (agent/agent.py) ─────────────┐
- pregunta ──► /agent ──►│ herramientas directas de un ámbito (fiscal: calcular_irpf…) │──► respuesta
-                       │ consultar_luz / consultar_hipoteca / …  (una por ámbito)     │    citada [F#]
-                       └──────┬───────────────────────────────────────────────────────┘    y verificada
-                              │ especialista (sub-agente acotado, agent/especialistas.py)
-                              ▼
-                 solo las herramientas del ámbito + leer_expediente
+                       ┌──────────── cerebro del hogar (nucleo/cerebro) ─────────────┐
+ pregunta ──► /agent ──►│ entiende, reparte encargos, une informes, pasa las puertas  │──► respuesta
+                       └──────┬───────────────────────────────┬──────────────────────┘    citada [F#]
+                              │ especialista fiscal           │ especialista de ámbito    y verificada
+                              │ (cerebro/fiscal.py: corpus,   │ (sub-agente acotado,
+                              │  calcular_irpf…, verificador) │  colaboracion/modulos.py)
+                              ▼                               ▼
+                 herramientas directas del ámbito   solo las herramientas del ámbito + leer_expediente
                               │ una herramienta del ámbito pide una capacidad
                               ▼
              capacidades.pedir("navegador", "preparar_descarga_consumo", {...}, contexto)
@@ -566,9 +567,10 @@ La parte de impuestos es un ámbito más (`fiscal`), sin trato especial por su c
   las apaga para todos.
 - **Perfil del hogar** (`modulos/perfil.py`): los hechos del expediente son el perfil que comparten todos
   los ámbitos (`PUT /cases/{id}/facts/{nombre}` valida los de cada uno con su `validar`).
-- **Especialistas** (`agent/especialistas.py`): por cada ámbito activado que tiene especialista el asistente
-  recibe `consultar_<clave>` (sub-agente con sus herramientas y `leer_expediente`; propósito de medición
-  `especialista:<clave>`; cada resultado es un fragmento citable que el verificador comprueba).
+- **Especialistas** (`cerebro/colaboracion/modulos.py`): por cada ámbito activado que tiene especialista, el cerebro
+  puede encargarle una pregunta (sub-agente con sus herramientas, `leer_expediente` y `pedir_dato`; propósito de
+  medición `especialista:<clave>`; cada resultado es un fragmento citable que el verificador comprueba). Las tareas
+  largas consultan al mismo especialista con `agent/especialistas.py`.
 - **Bandeja única** (`proactive/bandeja.py`): `run-daily` ejecuta primero los ámbitos con bandeja propia
   (`fiscal`) y después `avisos` de cada ámbito activado (tipo `modulo:<clave>`, idempotente). `run-weekly`
   escribe el **resumen semanal** sin sumar nunca cifras de ámbitos distintos; la etiqueta de cada aviso sale
@@ -1325,7 +1327,7 @@ vigor manda sobre las cifras de la petición (ver «Memoria de decisiones»).
 
 **Dónde se usa**: `POST /planificar` (sin modelo de lenguaje; mismas reglas de acceso que `/optimize`: sesión,
 propiedad del expediente, 404 si no es tuyo, 422 con una frase en español; los datos de hipoteca y ayudas solo si el
-usuario tiene esos módulos activados; no guarda nada), la herramienta del agente `planificar_hogar` (con
+usuario tiene esos módulos activados; no guarda nada), la herramienta del cerebro `planificar_hogar` (con
 expediente y módulos del hogar activados; el plan es un fragmento citable `[F#]`) y el panel **Planificar** de la
 web.
 
@@ -2054,9 +2056,10 @@ aplica si **no la empeora** (`asistente/nucleo/evaluacion/`,
   cifras. Opcionalmente, una rúbrica para un juez LLM que solo cuenta si cita
   literalmente la respuesta. `importar-dgt` añade la categoría `dgt`.
 - **Ejecutar**: `validar` y `run --reproduccion` no usan modelo (los casos con
-  guion se reproducen por el agente, las herramientas y los especialistas
-  reales; los del cerebro, que requieren modelo, se omiten con el motivo);
-  `run [--config variante.json] [--motor cerebro]` usa un proveedor real y da
+  guion se reproducen por el cerebro, con sus herramientas y especialistas
+  reales; los que no tienen guion, que requieren modelo, se omiten con el motivo);
+  `run [--config variante.json] [--motor cerebro]` usa un proveedor real (con `--motor cerebro`, los casos de
+  consejo también van por el cerebro en una pasada) y da
   tasa por categoría, regresiones, coste y latencia.
 - **La puerta**: los *prompts* (también los del cerebro, el repaso y el consejo)
   están versionados por su huella y una variante es lo que el asistente
