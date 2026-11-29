@@ -14107,7 +14107,7 @@
     },
     "/agent": {
       "post": {
-        "description": "Tool-using advisor: searches the corpus, cites fragments, verifies claims.\n\nThe model decides what to\nlook up and how often, and every normative claim in the answer is checked\nagainst the fragment it cites before the response is labelled ``verified``.",
+        "description": "One turn of the household brain: it understands the request, consults the specialists it needs (the tax one\nsearches the corpus and cites fragments) and writes one answer, whose claims are checked against the fragments\nthey cite before the response is labelled ``verified``.",
         "operationId": "post_agent_agent_post",
         "parameters": [
           {

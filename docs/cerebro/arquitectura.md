@@ -7,8 +7,8 @@ to consult (in parallel when they are independent, one after another when one ne
 their reports into one answer, and **checks** that answer before the user sees it. The tax advisor is one of its
 specialists, with its rigour intact: the same loop, the same BOE citations, the same verifier.
 
-`CEREBRO_MODO=hogar` (the default) serves the brain; `CEREBRO_MODO=fiscal` serves the single advisor exactly as it
-was (the legacy mode, still tested). Decision record: [ADR 0003](../adr/0003-cerebro-del-hogar.md).
+The brain is the only agent behind `/agent`: the advisor has no entry of its own, and `cerebro/construir.py` builds it
+as the tax specialist. Decision record: [ADR 0003](../adr/0003-cerebro-del-hogar.md).
 
 ## Map
 
@@ -112,21 +112,24 @@ Below `CEREBRO_UMBRAL_CONFIANZA` (0.45) the result is ONE clarifying question in
 
 ## The tax specialist
 
-`EspecialistaFiscal` runs the advisor through three hooks of `TaxAgent` whose defaults keep the legacy advisor
-byte for byte:
+`EspecialistaFiscal` builds one `TeamAgent` per encargo from the base advisor (`construir_asesor_fiscal`: the
+metered provider, the corpus searcher, the verifier and the doctrine graph) and hands it three pieces of the turn:
 
-* `herramientas_del_hogar = False` — no `consultar_<x>`, tasks, research or planner: the brain coordinates those;
-* `_nuevo_ledger()` → the turn's **shared** ledger through `LedgerAnotado`, so fragment ids are unique across every
+* `ledger` — the turn's **shared** ledger through `LedgerAnotado`, so fragment ids are unique across every
   specialist of the turn, the tax answer may cite another specialist's `[F#]`, and the report knows its own ids;
-* `_aportes_del_turno()` → the encargo, earlier reports and the memory as a DATA block, plus `pedir_dato`.
+* `contexto` — the encargo, earlier reports and the memory as a DATA block, placed before the user's question;
+* `extras` — the tools of the turn, today `pedir_dato`.
+
+The tax loop never offers household tools: tasks, research, the planner and the other modules' specialists are the
+brain's (`cerebro/herramientas.py`, `colaboracion/modulos.py`).
 
 The user's question stays the advisor's `query` even for a sub-question: `registrar_hechos` records only what the
 user wrote and reads it from `query` and the history; an encargo is model-written and may carry other specialists'
 figures, so it travels in the data block and can never become «the user's words». Case changes are merged into the
 shared case (only the facts the advisor changed; a parallel specialist's facts are kept). `aceptar_propuesta` stays
 in the tax specialist: a module's proposal is a value for a TAX fact, offered when it matters to a tax question and
-used by its calculators. A request from another specialist runs the single advisor (no team), without requests of
-its own at the maximum depth. Its report carries `modo`, the warnings, the trace, its fragments and the figures of
+used by its calculators. A request from another specialist runs without the team, and without requests of its own at
+the maximum depth. Its report carries `modo`, the warnings, the trace, its fragments and the figures of
 its own calculations (read with `colaboracion.cifras.extraer_cifras`).
 
 ## The gates, and why
@@ -182,7 +185,6 @@ one per chat) for the conversation memory.
 
 | Setting | Default | What |
 |---|---|---|
-| `CEREBRO_MODO` | `hogar` | `hogar`: the brain; `fiscal`: the single advisor as it was. |
 | `CEREBRO_UMBRAL_CONFIANZA` | `0.45` | Below it, one clarifying question. |
 | `CEREBRO_INTENCION_MODELO` | `true` | `false`: rules only (no `cerebro:intencion` call ever). |
 | `CEREBRO_MAX_PASOS` | `6` | Model steps of the synthesis (tools included). |

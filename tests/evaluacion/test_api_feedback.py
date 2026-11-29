@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from asistente.nucleo.agent.agent import TaxAgent
+from asistente.nucleo.cerebro.cerebro import Cerebro
 from asistente.nucleo.decision.schemas import Fact, FactValueType
 from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
 from asistente.nucleo.evaluacion.captura import CONSENTIMIENTO_VERSION, FeedbackStore
@@ -66,9 +67,13 @@ class Env:
             [tool_turn(("calcular_irpf", {"ejercicio": 2025})), text_turn("Te sale a ingresar 9.999,00 € [F1].")],
             [verdict("respuesta", ("9.999,00 €", ["F1"], "no_respaldada"))],
         )
-        app.dependency_overrides[get_agent] = lambda: TaxAgent(
-            provider=provider, searcher=FakeSearcher(corpus()), max_revisions=0
+        # The brain; a tax question goes straight to its tax specialist (paso directo).
+        brain = Cerebro(
+            asesor=TaxAgent(provider=provider, searcher=FakeSearcher(corpus()), max_revisions=0),
+            proveedor=ScriptedProvider([]),
+            modelo_intencion=False,
         )
+        app.dependency_overrides[get_agent] = lambda: brain
         r = self.client.post("/agent", json={"query": PREGUNTA, "case_id": case_id}, headers=headers)
         assert r.status_code == 200, r.text
         return case_id

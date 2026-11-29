@@ -10,6 +10,8 @@ from fastapi.testclient import TestClient
 import pytest
 
 from asistente.nucleo.agent.agent import TaxAgent
+from asistente.nucleo.agent.verifier import Verifier
+from asistente.nucleo.cerebro.cerebro import Cerebro
 from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
 from asistente.nucleo.proactive.store import Notification, NotificationStore
 from asistente.plataforma import settings
@@ -155,17 +157,31 @@ def test_module_facts_are_validated_and_only_for_active_modules(env: Env) -> Non
     assert put("edad", 40).status_code == 200
 
 
+CAMBIA_TARIFA = "Cambia la tarifa del agua"
+
+
+def _cerebro(*, especialista: ScriptedProvider, sintesis: ScriptedProvider) -> Cerebro:
+    """The brain with the production household specialists (the water module's runs on ``especialista``) and
+    the intent by rules only."""
+    return Cerebro(
+        asesor=TaxAgent(provider=ScriptedProvider([]), searcher=FakeSearcher(corpus())),
+        proveedor=sintesis,
+        verificador=Verifier(ScriptedProvider([], [verdict("respuesta")])),
+        proveedores={"cerebro": sintesis, "especialista:agua": especialista},
+        modelo_intencion=False,
+    )
+
+
 def _agent_que_actua(env: Env) -> None:
-    provider = ScriptedProvider(
+    especialista = ScriptedProvider(
         [
-            tool_turn(("consultar_agua", {"pregunta": "Cambia mi tarifa"})),
             tool_turn(("agua_cambiar_tarifa", {"x": 1}), ("agua_cambiar_tarifa", {"x": 1})),
             text_turn("Queda pendiente de tu confirmación."),
-            text_turn("El cambio de tarifa queda pendiente de tu confirmación."),
-        ],
-        [verdict("respuesta")],
+        ]
     )
-    app.dependency_overrides[get_agent] = lambda: TaxAgent(provider=provider, searcher=FakeSearcher(corpus()))
+    sintesis = ScriptedProvider([text_turn("El cambio de tarifa queda pendiente de tu confirmación.")])
+    brain = _cerebro(especialista=especialista, sintesis=sintesis)
+    app.dependency_overrides[get_agent] = lambda: brain
 
 
 def test_pending_actions_run_only_after_the_owner_confirms_once(env: Env) -> None:
@@ -174,7 +190,7 @@ def test_pending_actions_run_only_after_the_owner_confirms_once(env: Env) -> Non
     env.client.put("/me/modulos/agua", json={"activo": True}, headers=ana)
     _agent_que_actua(env)
 
-    body = env.client.post("/agent", json={"query": "Cambia mi tarifa", "case_id": case_id}, headers=ana).json()
+    body = env.client.post("/agent", json={"query": CAMBIA_TARIFA, "case_id": case_id}, headers=ana).json()
 
     (accion,) = body["pending_actions"]  # the repeated identical call is one action
     assert accion["estado"] == "pendiente" and accion["herramienta"] == "agua_cambiar_tarifa"
@@ -202,26 +218,27 @@ def test_rejecting_and_switching_off_mean_it_never_runs(env: Env) -> None:
     case_id = env.new_case(ana)
     env.client.put("/me/modulos/agua", json={"activo": True}, headers=ana)
     _agent_que_actua(env)
-    first = env.client.post("/agent", json={"query": "x", "case_id": case_id}, headers=ana).json()["pending_actions"][0]
+    first = env.client.post("/agent", json={"query": CAMBIA_TARIFA, "case_id": case_id}, headers=ana).json()
+    first = first["pending_actions"][0]
     assert env.client.post(f"/acciones/{first['id']}/rechazar", headers=ana).json()["estado"] == "rechazada"
     assert env.client.post(f"/acciones/{first['id']}/confirmar", headers=ana).status_code == 409
 
     _agent_que_actua(env)
-    second = env.client.post("/agent", json={"query": "x", "case_id": case_id}, headers=ana).json()["pending_actions"][
-        0
-    ]
+    second = env.client.post("/agent", json={"query": CAMBIA_TARIFA, "case_id": case_id}, headers=ana).json()
+    second = second["pending_actions"][0]
     env.client.put("/me/modulos/agua", json={"activo": False}, headers=ana)
     assert env.client.post(f"/acciones/{second['id']}/confirmar", headers=ana).status_code == 409
     assert env.llamadas.nombres() == []
 
 
-def test_without_active_modules_the_agent_gets_no_specialists(env: Env) -> None:
+def test_without_active_modules_the_brain_consults_no_household_specialist(env: Env) -> None:
     ana = env.register("ana@example.com")
-    provider = ScriptedProvider([text_turn("Hola.")], [verdict("abstencion")])
-    app.dependency_overrides[get_agent] = lambda: TaxAgent(provider=provider, searcher=FakeSearcher(corpus()))
-    body = env.client.post("/agent", json={"query": "Hola"}, headers=ana).json()
+    especialista = ScriptedProvider([])
+    app.dependency_overrides[get_agent] = lambda: _cerebro(especialista=especialista, sintesis=ScriptedProvider([]))
+    body = env.client.post("/agent", json={"query": CAMBIA_TARIFA}, headers=ana).json()
     assert body["pending_actions"] == []
-    assert not any(t.name.startswith("consultar_agua") for t in provider.started["tools"])
+    assert "agua" not in [i["especialista"] for i in body["cerebro"]["informes"]]
+    assert especialista.started == {}  # never started
 
 
 def test_inbox_switching_off_and_erasing_a_module(env: Env) -> None:
@@ -261,7 +278,7 @@ def test_module_data_is_exported_and_erased_with_the_account(env: Env) -> None:
     env.client.put(f"/cases/{case_id}/facts/agua_compania", json={"value": "canal secreto"}, headers=ana)
     env.client.post(f"/cases/{case_id}/proactive/run", headers=ana)
     _agent_que_actua(env)
-    env.client.post("/agent", json={"query": "x", "case_id": case_id}, headers=ana)
+    env.client.post("/agent", json={"query": CAMBIA_TARIFA, "case_id": case_id}, headers=ana)
     other = env.new_case(luis)
 
     export = env.client.get("/me/export", headers=ana).json()

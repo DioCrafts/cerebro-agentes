@@ -1,8 +1,8 @@
 """A household module's specialist, as the brain's collaboration runtime runs it.
 
-``EspecialistaDeModulo(modulo)`` implements ``contrato.Especialista`` for any module that is not the tax advisor. It
-is what ``Coordinador._consultar`` (``agent/especialistas.py``, still used by the legacy single advisor) does for one
-``consultar_<clave>`` call, rebuilt for parallel, collaborating specialists:
+``EspecialistaDeModulo(modulo)`` implements ``contrato.Especialista`` for any module that is not the tax advisor: the
+specialist that ``Coordinador.consultar`` (``agent/especialistas.py``, used by the long-running tasks) runs for one
+question, rebuilt for parallel, collaborating specialists:
 
 * a bounded sub-agent (``team.run_subagent``) whose tools are ONLY the module's tools, ``leer_expediente`` and — when
   the switchboard can still answer — ``pedir_dato``; its system prompt is the ``especialista`` prompt with the

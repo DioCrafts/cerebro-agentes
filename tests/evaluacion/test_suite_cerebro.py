@@ -275,10 +275,12 @@ def test_cases_whose_code_is_missing_are_skipped_with_the_reason(
         seleccion, VARIANTE_BASE, _entorno(tmp_path, modo="modelo"), config=s.cargar_config(), suite_huella="h"
     )
     omitidos = [r for r in informe.casos if r.omitido]
-    assert {r.id for r in omitidos} == {c.id for c in seleccion if c.requiere}
+    # The brain is the only system for a chat case: without its code, a case that names no requirement is left out
+    # too.
+    assert {r.id for r in omitidos} == {c.id for c in seleccion}
     assert all("requiere" in (r.motivo_omision or "") for r in omitidos)
     # They count nowhere: the rate is over what ran, the reasons are listed.
-    assert informe.resumen.total == 1 and informe.resumen.omitidos == len(omitidos)
+    assert informe.resumen.total == 0 and informe.resumen.omitidos == len(omitidos)
     from asistente.nucleo.evaluacion.runner import formatear
 
     assert "Omitidos (no cuentan)" in formatear(informe)

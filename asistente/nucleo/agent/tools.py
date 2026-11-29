@@ -5,10 +5,10 @@ the law says, what the user declared, which rules fire — lives behind a tool,
 so the model orchestrates and reasons but never has to recall a figure.
 
 This file holds only the CORE tools: the corpus search, the doctrine validity graph, the case (read it,
-record facts with their provenance, evaluate the rules) and the household planner. Domain tools come from the
-modules through the registry (``modulos/contrato.py``): a module flagged ``herramientas_directas`` (the tax
-module) has its read-only tools offered right after the corpus search and run with the run's evidence ledger;
-the others are reached through their ``consultar_<clave>`` specialist (``agent/especialistas.py``).
+record facts with their provenance, evaluate the rules). Domain tools come from the modules through the registry
+(``modulos/contrato.py``): a module flagged ``herramientas_directas`` (the tax module) has its read-only tools
+offered right after the corpus search and run with the run's evidence ledger; the other modules are the brain's
+specialists (``cerebro/colaboracion/modulos.py``).
 """
 
 from __future__ import annotations
@@ -31,7 +31,6 @@ from asistente.nucleo.decision.interpreter import _merge_facts
 from asistente.nucleo.decision.rules_engine import evaluate_rules
 from asistente.nucleo.decision.schemas import CaseState, Fact
 from asistente.nucleo.modulos.contrato import ContextoModulo, ResultadoHerramienta
-from asistente.nucleo.planificador.agente import PLANIFICAR_TOOL, planificar_para_agente
 from asistente.nucleo.proactive.jobs import hoy_en_espana
 
 if TYPE_CHECKING:
@@ -344,7 +343,7 @@ class Toolbox:
         self.mensajes_usuario = (
             [m for m in mensajes_usuario if isinstance(m, str)] if mensajes_usuario is not None else None
         )
-        # Tools added by the core for this run (``consultar_<modulo>``…), after the direct and case ones.
+        # Tools added by the caller for this run (the memory, the modules' proposals, ``pedir_dato``…), last.
         self._extra = tuple(extra)
         self._graph = graph
         self._searcher = searcher
@@ -383,9 +382,6 @@ class Toolbox:
             specs.append(VALIDITY_TOOL)
         if self.case is not None:
             specs.extend([READ_CASE_TOOL, self._record_spec, EVALUATE_RULES_TOOL])
-            # The household planner crosses modules: offered with a case when household modules are on.
-            if any(spec.name.startswith("consultar_") for spec, _handler in self._extra):
-                specs.append(PLANIFICAR_TOOL)
         specs.extend(spec for spec, _handler in self._extra)
         if self._allowed is not None:
             specs = [spec for spec in specs if spec.name in self._allowed]
@@ -398,7 +394,6 @@ class Toolbox:
             SEARCH_TOOL.name: self._search,
             READ_ARTICLE_TOOL.name: self._read_article,
             LAW_INDEX_TOOL.name: self._law_index,
-            PLANIFICAR_TOOL.name: lambda a: ToolOutcome(*planificar_para_agente(a, case=self.case, ledger=self.ledger)),
             VALIDITY_TOOL.name: self._validity,
             READ_CASE_TOOL.name: self._read_case,
             RECORD_FACTS_TOOL.name: self._record_facts,

@@ -72,11 +72,9 @@ export interface paths {
         put?: never;
         /**
          * Post Agent
-         * @description Tool-using advisor: searches the corpus, cites fragments, verifies claims.
-         *
-         *     The model decides what to
-         *     look up and how often, and every normative claim in the answer is checked
-         *     against the fragment it cites before the response is labelled ``verified``.
+         * @description One turn of the household brain: it understands the request, consults the specialists it needs (the tax one
+         *     searches the corpus and cites fragments) and writes one answer, whose claims are checked against the fragments
+         *     they cite before the response is labelled ``verified``.
          */
         post: operations["post_agent_agent_post"];
         delete?: never;

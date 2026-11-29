@@ -102,7 +102,8 @@ need the brain's code declare `requiere`; the runner runs them through `ejecutor
 when the code is missing — and in a script replay (CI) when they have no script: they run with a model. The original
 cases are unchanged and still replay without a model.
 
-`run --motor cerebro` runs every case (the legacy ones too) through the brain: «does the brain keep them?».
+Every chat case runs through the brain. `run --motor cerebro` also sends the council cases through the brain in one
+pass instead of the council.
 
 ## The promotion gate
 

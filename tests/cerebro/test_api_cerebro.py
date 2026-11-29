@@ -4,10 +4,9 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
-from asistente.nucleo.agent.agent import TaxAgent
 from asistente.plataforma.api.api import app, get_agent
 from asistente.plataforma.api.sse import leer_eventos
-from tests.agent.fakes import FakeSearcher, ScriptedProvider, corpus, text_turn, tool_turn, verdict
+from tests.agent.fakes import text_turn, tool_turn, verdict
 from tests.cerebro.fakes import Grabador, MemoriaFalsa, cerebro
 
 client = TestClient(app)
@@ -96,13 +95,6 @@ def test_a_malformed_conversation_id_is_refused() -> None:
     app.dependency_overrides[get_agent] = lambda: cerebro()
     assert client.post("/agent", json={"query": "Hola", "conversacion_id": "x"}).status_code == 422
     assert client.post("/agent", json={"query": "Hola", "conversacion_id": "con espacios 123"}).status_code == 422
-
-
-def test_the_legacy_advisor_is_served_as_before_even_with_a_conversation_id() -> None:
-    provider = ScriptedProvider([text_turn("El plazo es de dos años.")], [verdict("respuesta")])
-    app.dependency_overrides[get_agent] = lambda: TaxAgent(provider=provider, searcher=FakeSearcher(corpus()))
-    cuerpo = client.post("/agent", json={"query": "¿Plazo?", "conversacion_id": CONVERSACION}).json()
-    assert cuerpo["cerebro"] is None and cuerpo["answer"] == "El plazo es de dos años."
 
 
 def test_a_thumbs_down_after_a_brain_turn_carries_its_plan() -> None:
