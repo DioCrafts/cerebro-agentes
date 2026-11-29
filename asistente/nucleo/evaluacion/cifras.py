@@ -30,6 +30,7 @@ from asistente.nucleo.evaluacion.modelos import CalculoEsperado, Expediente
 from asistente.nucleo.gemelo.modelo import GemeloDigital
 from asistente.nucleo.modulos.contrato import ContextoModulo, HerramientaModulo, Modulo
 from asistente.nucleo.modulos.perfil import perfil_de, tipo_esperado
+from asistente.nucleo.modulos.puertas import POLITICA_EVALUACION, ejecutar_herramienta
 from asistente.nucleo.proactive.jobs import hoy_en_espana
 
 
@@ -100,15 +101,14 @@ def herramientas_fiscales() -> frozenset[str]:
     return frozenset(spec.name for spec in caja.specs())
 
 
-def _herramienta_de_modulo(nombre: str, extra: Sequence[Modulo]) -> HerramientaModulo | None:
+def _herramienta_de_modulo(nombre: str, extra: Sequence[Modulo]) -> tuple[Modulo, HerramientaModulo] | None:
     from asistente.nucleo.modulos.registro import registro
 
     for modulo in extra:
         for herramienta in modulo.herramientas:
             if herramienta.spec.name == nombre:
-                return herramienta
-    encontrada = registro().herramienta(nombre)
-    return encontrada[1] if encontrada is not None else None
+                return modulo, herramienta
+    return registro().herramienta(nombre)
 
 
 def salida_de_herramienta(
@@ -126,13 +126,24 @@ def salida_de_herramienta(
         if salida.is_error:
             raise CalculoError(f"{nombre} devolvió un error: {salida.content[:300]}")
         return salida.content
-    herramienta = _herramienta_de_modulo(nombre, modulos_extra)
-    if herramienta is None:
+    encontrada = _herramienta_de_modulo(nombre, modulos_extra)
+    if encontrada is None:
         raise CalculoError(f"Herramienta desconocida: {nombre}.")
-    if herramienta.efecto == "actua":
+    modulo, herramienta = encontrada
+    salida = ejecutar_herramienta(
+        modulo,
+        herramienta,
+        argumentos,
+        ContextoModulo(perfil=perfil_de(caso), hoy=hoy_en_espana(), gemelo=caso),
+        politica=POLITICA_EVALUACION,
+    )
+    if salida.motivo_rechazo == "efecto":
         raise CalculoError(f"{nombre} actúa fuera de la aplicación: nunca se ejecuta para calcular una cifra.")
-    contexto = ContextoModulo(perfil=perfil_de(caso), hoy=hoy_en_espana(), gemelo=caso)
-    resultado = herramienta.ejecutar(dict(argumentos), contexto)
+    if salida.excepcion is not None:
+        raise salida.excepcion
+    resultado = salida.resultado
+    if resultado is None:
+        raise CalculoError(f"{nombre}: {salida.mensaje}")
     if resultado.es_error:
         raise CalculoError(f"{nombre} devolvió un error: {resultado.contenido[:300]}")
     return resultado.contenido

@@ -27,12 +27,12 @@ from asistente.nucleo.agent.lectura_completa import LEER_NORMA_TOOL, leer_norma
 from asistente.nucleo.agent.procedencia import AVISO_SIN_RESPALDO, sin_respaldo
 from asistente.nucleo.agent.providers.base import ToolCall, ToolSpec
 from asistente.nucleo.agent.search import CorpusSearcher, SearchFilters, normalize_date
-from asistente.nucleo.decision.fact_extractor import KNOWN_FACT_NAMES, SHARED_HOUSEHOLD_FACTS, _coerce_value
+from asistente.nucleo.decision.fact_extractor import SHARED_HOUSEHOLD_FACTS, _coerce_value
 from asistente.nucleo.decision.interpreter import _merge_facts
 from asistente.nucleo.decision.rules_engine import evaluate_rules
 from asistente.nucleo.decision.schemas import Fact
 from asistente.nucleo.gemelo.modelo import GemeloDigital
-from asistente.nucleo.modulos.contrato import ContextoModulo, ResultadoHerramienta
+from asistente.nucleo.modulos.contrato import ContextoModulo
 from asistente.nucleo.modulos.perfil import tipo_esperado
 from asistente.nucleo.proactive.jobs import hoy_en_espana
 
@@ -436,7 +436,9 @@ class Toolbox:
         """A direct module tool: it registers its own fragments in the run's ledger; its text goes as it is."""
 
         def ejecutar(arguments: dict[str, Any]) -> ToolOutcome:
+            from asistente.nucleo.agent.procedencia import ProcedenciaCifras
             from asistente.nucleo.modulos.perfil import perfil_de
+            from asistente.nucleo.modulos.puertas import POLITICA_DIRECTA, ejecutar_herramienta
 
             contexto = ContextoModulo(
                 perfil=perfil_de(self.gemelo),
@@ -444,10 +446,14 @@ class Toolbox:
                 case_id=self.gemelo.gemelo_id if self.gemelo is not None else None,
                 evidencia=self.ledger,
                 gemelo=self.gemelo,
+                procedencia=ProcedenciaCifras(textos_usuario=self.mensajes_usuario or (), ledger=self.ledger),
             )
-            resultado = herramienta.ejecutar(arguments, contexto)
-            if not isinstance(resultado, ResultadoHerramienta):
-                return _error(f"La herramienta {herramienta.spec.name} no devolvió un resultado válido.")
+            salida = ejecutar_herramienta(modulo, herramienta, arguments, contexto, politica=POLITICA_DIRECTA)
+            resultado = salida.resultado
+            if resultado is None:
+                if salida.excepcion is not None:
+                    return _error(f"La herramienta {herramienta.spec.name} falló: {salida.excepcion}")
+                return _error(salida.mensaje)
             contenido = resultado.contenido
             if resultado.citas:
                 contenido += "\nFuentes: " + "; ".join(resultado.citas)

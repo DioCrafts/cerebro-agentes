@@ -9,8 +9,10 @@ What the core guarantees, whatever the module does:
 
 * every tool result is registered in the run's evidence ledger as a citable fragment (authority
   ``CALCULADORA``), so the specialist's figures keep the ``[F#]`` of the calculation that produced them;
-* a tool with ``efecto="actua"`` is never executed here: the call becomes a pending action that only runs
-  after the owner of the case confirms it (see :mod:`asistente.nucleo.modulos.acciones`);
+* every tool runs through the effect gates (:mod:`asistente.nucleo.modulos.puertas`, ``POLITICA_ESPECIALISTA``): a
+  tool with ``efecto="actua"`` becomes a pending action that only runs after the owner of the case confirms it;
+  after third-party data, outbound reads and writes wait too (the run's ``marca_terceros``); every calculator
+  checks its figures against the consultation's question and the run's ledger (``procedencia``);
 * a ``prepara`` tool runs, and its result is labelled as a draft;
 * a module can only write the facts it declared, validated (``ContextoModulo.registrar``);
 * the specialist sees the shared facts and its own module's, never another module's;
@@ -21,24 +23,33 @@ What the core guarantees, whatever the module does:
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 import json
 import logging
+from threading import Event
 from typing import Any, Protocol
 
 from asistente.nucleo.agent.evidence import EvidenceLedger
+from asistente.nucleo.agent.procedencia import ProcedenciaCifras
 from asistente.nucleo.agent.providers.base import LLMProvider, ToolCall, ToolSpec
 from asistente.nucleo.agent.team import SubagentRun, run_subagent
 from asistente.nucleo.agent.tools import ToolOutcome
 from asistente.nucleo.evaluacion.variantes import prompt_activo
 from asistente.nucleo.gemelo.modelo import GemeloDigital
-from asistente.nucleo.modulos.acciones import AccionPendiente, describir
-from asistente.nucleo.modulos.contrato import ContextoModulo, HerramientaModulo, Modulo, ResultadoHerramienta
+from asistente.nucleo.modulos.acciones import AccionPendiente
+from asistente.nucleo.modulos.contrato import ContextoModulo, HerramientaModulo, Modulo
 from asistente.nucleo.modulos.perfil import (
     HechoInvalidoError,
     hechos_para_modulo,
     perfil_de,
     registrar_hechos_de_modulo,
+)
+from asistente.nucleo.modulos.puertas import (
+    POLITICA_ESPECIALISTA,
+    aviso_pendiente,
+    ejecutar_herramienta,
+    error_para_modelo,
+    renderizar,
 )
 from asistente.nucleo.proactive.jobs import hoy_en_espana
 from asistente.plataforma import settings
@@ -60,20 +71,6 @@ READ_PROFILE_TOOL = ToolSpec(
 
 def _error(message: str) -> ToolOutcome:
     return ToolOutcome(content=message, summary=message[:120], is_error=True)
-
-
-def _render(resultado: ResultadoHerramienta) -> str:
-    texto = resultado.contenido.strip()
-    # Some tools (Luz) already end their text with their own sources line: never write it twice.
-    if resultado.citas and not any(linea.startswith("Fuentes: ") for linea in texto.splitlines()):
-        texto += "\nFuentes: " + "; ".join(resultado.citas)
-    return texto
-
-
-def _contiene_no_confiable(texto: str | None) -> bool:
-    from asistente.capacidades.peticion import contiene_no_confiable
-
-    return contiene_no_confiable(texto)
 
 
 class CajaExpediente(Protocol):
@@ -102,42 +99,37 @@ class ModuleToolbox:
         herramienta = self._herramientas.get(call.name)
         if herramienta is None:
             return _error(f"Herramienta no disponible: {call.name}.")
-        if herramienta.efecto == "actua":
-            return self._coordinador.proponer_accion(self._modulo, herramienta, call.arguments)
-        # CaMeL privilege separation: allow safe public outbound reads without confidential case/PII secrets;
-        # escalate to pending user confirmation if secrets or injection patterns are detected (same as modulos.py).
-        if herramienta.sale_del_equipo and self._coordinador.leyo_no_confiable:
+        terceros = self._coordinador.marca_terceros
+        # CaMeL privilege separation (same as colaboracion/modulos.py): after third-party data, the guardian may let
+        # an outbound read through when its arguments carry no confidential case data or PII; otherwise the gates
+        # keep the run's mark and the call becomes a pending action the owner confirms.
+        if herramienta.sale_del_equipo and terceros.is_set():
             guardian = self._coordinador.obtener_guardian_camel()
-            if guardian is None:
-                return self._coordinador.proponer_accion(self._modulo, herramienta, call.arguments)
-            decision = guardian.evaluar_salida_externa(
-                call.name,
-                call.arguments,
-                leyo_no_confiable=True,
+            if guardian is not None:
+                decision = guardian.evaluar_salida_externa(call.name, call.arguments, leyo_no_confiable=True)
+                if decision.permitido and not decision.requiere_confirmacion:
+                    terceros = Event()
+        salida = ejecutar_herramienta(
+            self._modulo,
+            herramienta,
+            call.arguments,
+            self._coordinador.contexto(self._modulo),
+            politica=POLITICA_ESPECIALISTA,
+            terceros=terceros,
+            bandeja=self._coordinador.anotar_accion,
+        )
+        if terceros.is_set():  # what a let-through call read marks the whole run
+            self._coordinador.marca_terceros.set()
+        if salida.desenlace == "pendiente" and salida.accion is not None:
+            return ToolOutcome(
+                content=aviso_pendiente(salida.accion),
+                summary=f"acción pendiente de confirmación: {herramienta.spec.name}",
             )
-            if not decision.permitido or decision.requiere_confirmacion:
-                return self._coordinador.proponer_accion(self._modulo, herramienta, call.arguments)
-        # After third-party data a draft's writes are captured and wait for the user (see colaboracion/modulos.py).
-        retenidos: list[Mapping[str, Any]] = []
-        contexto = self._coordinador.contexto(self._modulo)
-        if herramienta.efecto == "prepara" and self._coordinador.leyo_no_confiable and contexto.registrar is not None:
-            contexto = replace(contexto, registrar=retenidos.append)
-        try:
-            resultado = herramienta.ejecutar(call.arguments, contexto)
-        except Exception as exc:  # a module bug is reported to the model, never crashes the turn
-            logger.exception("module tool %s failed", call.name)
-            return _error(f"La herramienta {call.name} falló: {type(exc).__name__}: {exc}")
-        if not isinstance(resultado, ResultadoHerramienta):
-            return _error(f"La herramienta {call.name} no devolvió un resultado válido.")
-        if _contiene_no_confiable(resultado.contenido):
-            self._coordinador.leyo_no_confiable = True
-        if resultado.es_error:
-            return _error(resultado.contenido or resultado.resumen or f"La herramienta {call.name} devolvió un error.")
-        if retenidos:
-            return self._coordinador.proponer_accion(self._modulo, herramienta, call.arguments)
-        texto = _render(resultado)
-        if herramienta.efecto == "prepara":
-            texto = "BORRADOR (no se ha enviado, firmado ni contratado nada):\n" + texto
+        error = error_para_modelo(salida, call.name)
+        if error is not None or salida.resultado is None:
+            return _error(error or f"La herramienta {call.name} no devolvió un resultado válido.")
+        resultado = salida.resultado
+        texto = renderizar(resultado, herramienta)
         fragment = self._coordinador.ledger.register(
             text=texto,
             metadata={
@@ -171,9 +163,12 @@ class Coordinador:
     max_steps: int = field(default_factory=lambda: settings.ESPECIALISTA_MAX_STEPS)
     runs: list[SubagentRun] = field(default_factory=list)
     acciones: list[AccionPendiente] = field(default_factory=list)
-    # True once a specialist of this run read third-party data (see ModuleToolbox.execute).
-    leyo_no_confiable: bool = False
+    # Set once a specialist of this run read third-party data (the gates in ``modulos/puertas.py``).
+    marca_terceros: Event = field(default_factory=Event, repr=False, compare=False)
     guardian_camel: Any | None = None
+    # The origins this run vouches for (the consultation's question and the run's own ledger): a calculator refuses
+    # any other figure. Set by :meth:`consultar`, read by :meth:`contexto`.
+    procedencia: ProcedenciaCifras | None = None
     _toolbox: CajaExpediente | None = None
 
     @classmethod
@@ -226,34 +221,14 @@ class Coordinador:
             hoy=hoy_en_espana(),
             case_id=gemelo.gemelo_id if gemelo is not None else None,
             registrar=registrar if gemelo is not None else None,
+            procedencia=self.procedencia or ProcedenciaCifras(ledger=self.ledger),
             gemelo=gemelo,
         )
 
-    def proponer_accion(
-        self, modulo: Modulo, herramienta: HerramientaModulo, argumentos: Mapping[str, Any]
-    ) -> ToolOutcome:
-        gemelo = self._toolbox.gemelo if self._toolbox is not None else None
-        if gemelo is None:
-            return _error(
-                "Esta herramienta actúa fuera de la aplicación y solo puede quedar pendiente de confirmación en un "
-                "expediente; esta conversación no tiene expediente. No se ha hecho nada."
-            )
-        accion = AccionPendiente(
-            case_id=gemelo.gemelo_id,
-            modulo=modulo.clave,
-            herramienta=herramienta.spec.name,
-            argumentos=dict(argumentos),
-            resumen=describir(modulo.nombre, herramienta.spec.description, argumentos),
-        )
+    def anotar_accion(self, accion: AccionPendiente) -> AccionPendiente:
+        """The run's tray of pending actions (``puertas.Bandeja``)."""
         self.acciones.append(accion)
-        return ToolOutcome(
-            content=(
-                "ACCIÓN PENDIENTE DE CONFIRMACIÓN — NO se ha ejecutado. Queda en «Acciones pendientes» del usuario, "
-                f"que puede confirmarla o rechazarla: {accion.resumen} Di al usuario que está pendiente de su "
-                "confirmación; no digas que se ha hecho."
-            ),
-            summary=f"acción pendiente de confirmación: {herramienta.spec.name}",
-        )
+        return accion
 
     def consultar(self, modulo: Modulo, pregunta: str, contexto: str = "") -> ToolOutcome:
         """Ask ``modulo``'s specialist ``pregunta`` (``contexto``: what the caller knows that it needs). Its report,
@@ -268,6 +243,9 @@ class Coordinador:
         if callable(con_proposito):
             provider = con_proposito(f"especialista:{modulo.clave}")
         antes = len(self.ledger)
+        # What this consultation vouches for: its question (written from the user's objective) and what the run's
+        # tools and sources put in the ledger. Nothing else reaches a calculator as a figure.
+        self.procedencia = ProcedenciaCifras(textos_usuario=[pregunta], ledger=self.ledger)
         mensaje = f"<consulta>\n{pregunta}\n</consulta>"
         if contexto:
             mensaje += f"\n\n<contexto_del_asistente>\n{contexto}\n</contexto_del_asistente>"

@@ -2,9 +2,10 @@
 
 The corpus keeps, for each consolidated norm, the text the BOE's open-data API serves
 (``<ID>.boe.xml``, written by ``boe_seed`` / ``boe_watch``) and a small sidecar with its title and sigla
-(``<ID>.boe.json``). That XML already is the structure Docling had to guess from the rendered page: one block per
-article or provision, the headings above it, and every version with the date it came into force
-(:mod:`asistente.conocimiento.boe.bloques`).
+(``<ID>.boe.json``). That XML already is the structure of the law: one block per article or provision, the
+headings above it, and every version with the date it came into force (:mod:`asistente.conocimiento.boe.bloques`).
+:func:`fragmentos_de` also cuts the consolidated page (``act.php``) when that is the copy the corpus has
+(:mod:`.boe`).
 
 What this strategy indexes:
 
@@ -23,49 +24,22 @@ sits in, so the same law under two snapshot folders is one set of fragments, not
 from __future__ import annotations
 
 from collections.abc import Sequence
-import json
 import logging
 from pathlib import Path
-import re
 
-from asistente.conocimiento.boe.bloques import Bloque, Norma, Version, es_xml_de_bloques, leer_norma, trocear
-from asistente.conocimiento.boe.siglas import sigla_de
+from asistente.conocimiento.boe.bloques import Bloque, Norma, Version, es_xml_de_bloques, trocear
+from asistente.conocimiento.boe.cargar import SUFIJO_BLOQUES, cargar_norma
 from asistente.conocimiento.fragmento import FragmentoRecuperado
 from asistente.conocimiento.processor.strategies.base import IngestStrategy
 
 logger = logging.getLogger(__name__)
 
-SUFIJO = ".boe.xml"
-_BOE_ID = re.compile(r"BOE-[A-Z]-\d{4}-\d+")
+_ESTRATEGIA = "boe-bloques-v1"
 _PROBE_BYTES = 4096
 
 
 def es_fichero_de_bloques(ruta: str | Path) -> bool:
-    return str(ruta).lower().endswith(SUFIJO)
-
-
-def cargar_norma(ruta: str | Path) -> Norma:
-    """The norm of a ``<ID>.boe.xml`` file, with the title and sigla of its sidecar (``<ID>.boe.json``) if any."""
-    ruta = Path(ruta)
-    m = _BOE_ID.search(ruta.name)
-    if m is None:
-        raise ValueError(f"{ruta.name}: el nombre no lleva el identificador del BOE.")
-    boe_id = m.group(0)
-    datos: dict = {}
-    sidecar = ruta.with_suffix(".json")
-    if sidecar.is_file():
-        try:
-            leido = json.loads(sidecar.read_text(encoding="utf-8"))
-            datos = leido if isinstance(leido, dict) else {}
-        except (OSError, ValueError) as exc:
-            logger.warning("Sidecar %s ilegible (%s); se sigue sin título.", sidecar, exc)
-    return leer_norma(
-        ruta.read_bytes(),
-        boe_id=boe_id,
-        titulo=str(datos.get("titulo") or ""),
-        sigla=str(datos.get("sigla") or sigla_de(boe_id)),
-        actualizada=str(datos["actualizada"]) if datos.get("actualizada") else None,
-    )
+    return str(ruta).lower().endswith(SUFIJO_BLOQUES)
 
 
 def version_indexable(bloque: Bloque) -> Version | None:
@@ -74,7 +48,9 @@ def version_indexable(bloque: Bloque) -> Version | None:
     return next((v for v in reversed(bloque.versiones) if not v.sin_contenido), None)
 
 
-def fragmentos_de(norma: Norma, ruta: str) -> list[FragmentoRecuperado]:
+def fragmentos_de(norma: Norma, ruta: str, *, estrategia: str = _ESTRATEGIA) -> list[FragmentoRecuperado]:
+    """Los fragmentos de ``norma`` leída de ``ruta``. ``estrategia`` es el ``_strategy_id`` que llevan: el
+    manifiesto lo guarda por fichero, y la página (``act.php``) y el texto por bloques tienen cada uno el suyo."""
     fragmentos: list[FragmentoRecuperado] = []
     titulo = norma.titulo or norma.nombre_corto
     for bloque in norma.preceptos:
@@ -94,7 +70,7 @@ def fragmentos_de(norma: Norma, ruta: str) -> list[FragmentoRecuperado]:
                 "norma_id": norma.boe_id,
                 "bloque_id": bloque.bloque_id,
                 "vigente_desde": version.vigente_desde,
-                "_strategy_id": BoeBloquesStrategy.strategy_id,
+                "_strategy_id": estrategia,
             }
             if norma.sigla:
                 metadatos["norma"] = norma.sigla
@@ -115,7 +91,7 @@ def fragmentos_de(norma: Norma, ruta: str) -> list[FragmentoRecuperado]:
 class BoeBloquesStrategy(IngestStrategy):
     """Claims ``<ID>.boe.xml`` files: the BOE API's consolidated text by blocks."""
 
-    strategy_id = "boe-bloques-v1"
+    strategy_id = _ESTRATEGIA
 
     def probe(self, file_path: str) -> bool:
         if not es_fichero_de_bloques(file_path):
@@ -140,9 +116,7 @@ class BoeBloquesStrategy(IngestStrategy):
 
 
 __all__ = [
-    "SUFIJO",
     "BoeBloquesStrategy",
-    "cargar_norma",
     "es_fichero_de_bloques",
     "fragmentos_de",
     "version_indexable",

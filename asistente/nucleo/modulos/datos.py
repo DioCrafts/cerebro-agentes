@@ -67,13 +67,15 @@ def pedir_dato(
     )
     if herramienta is None or herramienta.efecto != "lectura":
         raise DatoNoDeclaradoError(f"{modulo}.{dato}: {nombre!r} no es una herramienta de lectura del ámbito")
-    solo_lectura = replace(contexto, registrar=None)
-    try:
-        resultado = herramienta.ejecutar(dict(oferta.argumentos), solo_lectura)
-    except Exception as exc:  # the owner's failure is reported, never raised into the asker
-        resultado = ResultadoHerramienta(
-            contenido=f"No se pudo obtener {modulo}.{dato}: {exc}", resumen="error", es_error=True
-        )
+    from asistente.nucleo.modulos.puertas import POLITICA_DATO_DECLARADO, ejecutar_herramienta
+
+    salida = ejecutar_herramienta(
+        duenio, herramienta, oferta.argumentos, replace(contexto, registrar=None), politica=POLITICA_DATO_DECLARADO
+    )
+    # The owner's failure is reported, never raised into the asker.
+    resultado = salida.resultado or ResultadoHerramienta(
+        contenido=f"No se pudo obtener {modulo}.{dato}: {salida.mensaje}", resumen="error", es_error=True
+    )
     return RespuestaDato(modulo=modulo, dato=dato, origen=oferta.origen, resultado=resultado)
 
 

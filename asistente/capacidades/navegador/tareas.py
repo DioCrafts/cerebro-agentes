@@ -333,6 +333,7 @@ def ejecutar_herramienta_de_modulo(
     """
     from asistente.nucleo.modulos.perfil import HechoInvalidoError, perfil_de, registrar_hechos_de_modulo
     from asistente.nucleo.modulos.preferencias import modulos_activos_para_caso
+    from asistente.nucleo.modulos.puertas import POLITICA_NAVEGADOR, ejecutar_herramienta
     from asistente.nucleo.modulos.registro import registro
     from asistente.nucleo.proactive.jobs import hoy_en_espana
 
@@ -349,8 +350,6 @@ def ejecutar_herramienta_de_modulo(
             resumen="módulo desactivado",
             es_error=True,
         )
-    if herramienta.efecto == "actua":
-        return ResultadoHerramienta(contenido="Esa herramienta necesita tu confirmación.", resumen="", es_error=True)
     case = servicios.cases.obtener(case_id)
     if case is None:
         return ResultadoHerramienta(contenido="El expediente ya no existe.", resumen="sin expediente", es_error=True)
@@ -360,30 +359,28 @@ def ejecutar_herramienta_de_modulo(
         escrito["case"] = registrar_hechos_de_modulo(escrito["case"], modulo, valores, fuente=f"modulo:{modulo.clave}")
         escrito["cambiado"] = True
 
-    contexto = ContextoModulo(
-        perfil=perfil_de(case), hoy=hoy_en_espana(), case_id=case_id, registrar=registrar, gemelo=escrito["case"]
+    salida = ejecutar_herramienta(
+        modulo,
+        herramienta,
+        argumentos,
+        ContextoModulo(
+            perfil=perfil_de(case), hoy=hoy_en_espana(), case_id=case_id, registrar=registrar, gemelo=escrito["case"]
+        ),
+        politica=POLITICA_NAVEGADOR,
+        auditar=lambda evento: servicios.cases.registrar_auditoria(case_id, evento),
     )
-    try:
-        resultado = herramienta.ejecutar(dict(argumentos), contexto)
-    except HechoInvalidoError as exc:
-        resultado = ResultadoHerramienta(contenido=f"No se pudo guardar: {exc}", resumen="no guardado", es_error=True)
-    except Exception as exc:
-        logger.exception("module tool %s failed from a browser task", nombre)
-        resultado = ResultadoHerramienta(
-            contenido=f"La herramienta falló: {type(exc).__name__}.", resumen="error", es_error=True
+    if salida.motivo_rechazo == "efecto":
+        return ResultadoHerramienta(contenido="Esa herramienta necesita tu confirmación.", resumen="", es_error=True)
+    resultado = salida.resultado
+    if resultado is None:
+        texto = (
+            f"No se pudo guardar: {salida.excepcion}"
+            if isinstance(salida.excepcion, HechoInvalidoError)
+            else f"La herramienta falló: {type(salida.excepcion).__name__}."
         )
+        return ResultadoHerramienta(contenido=texto, resumen="error", es_error=True)
     if escrito["cambiado"] and not resultado.es_error:
         servicios.cases.guardar(escrito["case"])
-    servicios.cases.registrar_auditoria(
-        case_id,
-        {
-            "event_type": "module_tool_run_by_navegador",
-            "modulo": modulo.clave,
-            "herramienta": nombre,
-            "argumentos_recibidos": sorted(argumentos),
-            "es_error": resultado.es_error,
-        },
-    )
     return resultado
 
 

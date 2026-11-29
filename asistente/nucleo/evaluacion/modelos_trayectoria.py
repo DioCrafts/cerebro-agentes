@@ -31,6 +31,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from asistente.nucleo.cerebro.contrato import EscaladaTurno
+
 EstadoPaso = Literal["ok", "error", "pendiente"]
 EfectoPaso = Literal["lectura", "prepara", "actua"]
 # What makes a step one that needs the owner's word: its declared effect, or that its arguments leave the machine.
@@ -120,6 +122,9 @@ class Trayectoria(_Modelo):
     # Per-call detail when the run recorded it; ``num_llamadas_modelo`` counts the calls even without it.
     llamadas_modelo: list[LlamadaModelo] = Field(default_factory=list)
     num_llamadas_modelo: int = Field(default=0, ge=0)
+    # Escalations of the turn's difficulty after a rejection (from the brain's report): each sent the rest of the turn
+    # one level up. The ``modelos`` assertion counts them with the per-call retries on the next tier.
+    escaladas: list[EscaladaTurno] = Field(default_factory=list)
     tokens: dict[str, int] = Field(default_factory=dict)
     # Known cost; None when some call had no known price (then a cost cap cannot be checked).
     coste_usd: Decimal | None = None
@@ -324,7 +329,11 @@ class AsOrden(_Asercion):
 
 class AsModelos(_Asercion):
     """The model calls whose purpose matches ``proposito`` used the allowed ``niveles`` or ``modelos`` (regex), were
-    at most ``max_llamadas`` and escalated at most ``max_escaladas`` times. Needs the per-call detail."""
+    at most ``max_llamadas`` and escalated at most ``max_escaladas`` times. Needs the per-call detail.
+
+    An escalation is a call retried on the next tier (``LlamadaModelo.escalada``) or an escalation of the turn's
+    difficulty whose purpose matches (``Trayectoria.escaladas``: the synthesis rewritten one level up after the
+    verifier rejected it)."""
 
     tipo: Literal["modelos"]
     proposito: str = ".*"

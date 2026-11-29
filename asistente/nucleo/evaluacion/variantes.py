@@ -3,7 +3,6 @@
 A **prompt version** is an id ``<rol>@<version>`` for one of the prompts a variant can change:
 
 * ``agente`` — the central agent's system prompt (``AGENT_SYSTEM_PROMPT``);
-* ``modulos`` — the addendum listing the household specialists (``MODULES_ADDENDUM``, a format template);
 * ``especialista`` — a module specialist's system prompt (``SPECIALIST_SYSTEM_PROMPT``, a format template);
 * ``cerebro``, ``cerebro_intencion``, ``cerebro_sintesis`` — the household brain's prompts
   (``asistente.nucleo.cerebro.prompts``: ``CEREBRO_SYSTEM_PROMPT``, ``INTENCION_SYSTEM_PROMPT``,
@@ -15,7 +14,7 @@ A **prompt version** is an id ``<rol>@<version>`` for one of the prompts a varia
 * ``consejo_expediente`` — the council's dossier builder (``asistente.nucleo.consejo.prompts_expediente.
   EXPEDIENTE_SYSTEM_PROMPT``).
 
-The first three live in :mod:`asistente.nucleo.agent.prompts` (imported here, as always). The others live in
+The first two live in :mod:`asistente.nucleo.agent.prompts` (imported here, as always). The others live in
 packages that may not be installed or may not exist yet: they are imported LAZILY, the first time their text is
 needed, so this module stays dependency-light and free of import cycles. A role whose module or attribute is
 missing is **not available**: :func:`texto_integrado` raises :class:`RolNoDisponibleError` (a clear Spanish
@@ -70,7 +69,6 @@ logger = logging.getLogger(__name__)
 
 Rol = Literal[
     "agente",
-    "modulos",
     "especialista",
     "cerebro",
     "cerebro_intencion",
@@ -101,7 +99,6 @@ REGISTRO_PROMPTS = PROMPTS_DIR / "registro.json"
 # The roles whose text lives in asistente/nucleo/agent/prompts.py (imported above, as it always was).
 _ATRIBUTOS: dict[Rol, str] = {
     "agente": "AGENT_SYSTEM_PROMPT",
-    "modulos": "MODULES_ADDENDUM",
     "especialista": "SPECIALIST_SYSTEM_PROMPT",
 }
 # The roles whose text lives in another package, imported lazily: (module, attribute).
