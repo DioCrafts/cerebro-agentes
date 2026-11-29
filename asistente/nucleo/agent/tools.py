@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 from asistente.conocimiento.doctrine.citas import extract_citations, identify_document
 from asistente.conocimiento.doctrine.grafo import DoctrineGraph
 from asistente.nucleo.agent.evidence import SOURCE_TYPES, EvidenceLedger, Fragment
+from asistente.nucleo.agent.lectura_completa import LEER_NORMA_TOOL, leer_norma
 from asistente.nucleo.agent.procedencia import AVISO_SIN_RESPALDO, sin_respaldo
 from asistente.nucleo.agent.providers.base import ToolCall, ToolSpec
 from asistente.nucleo.agent.search import CorpusSearcher, SearchFilters, normalize_date
@@ -377,7 +378,7 @@ class Toolbox:
         # Reading by identifier needs a corpus indexed by articles (the BOE's blocks): offered when the searcher
         # can do it, right after the search.
         if self._lee_por_articulos():
-            specs.extend([READ_ARTICLE_TOOL, LAW_INDEX_TOOL])
+            specs.extend([READ_ARTICLE_TOOL, LAW_INDEX_TOOL, LEER_NORMA_TOOL])
         specs.extend(herramienta.spec for _modulo, herramienta in self._directas.values())
         if self._graph is not None:
             specs.append(VALIDITY_TOOL)
@@ -398,6 +399,7 @@ class Toolbox:
             SEARCH_TOOL.name: self._search,
             READ_ARTICLE_TOOL.name: self._read_article,
             LAW_INDEX_TOOL.name: self._law_index,
+            LEER_NORMA_TOOL.name: lambda a: ToolOutcome(*leer_norma(a, buscador=self._searcher, ledger=self.ledger)),
             PLANIFICAR_TOOL.name: lambda a: ToolOutcome(*planificar_para_agente(a, case=self.case, ledger=self.ledger)),
             VALIDITY_TOOL.name: self._validity,
             READ_CASE_TOOL.name: self._read_case,
@@ -413,7 +415,8 @@ class Toolbox:
             or (self._allowed is not None and call.name not in self._allowed)
         ) or (call.name == VALIDITY_TOOL.name and self._graph is None)
         unavailable = unavailable or (
-            call.name in (READ_ARTICLE_TOOL.name, LAW_INDEX_TOOL.name) and not self._lee_por_articulos()
+            call.name in (READ_ARTICLE_TOOL.name, LAW_INDEX_TOOL.name, LEER_NORMA_TOOL.name)
+            and not self._lee_por_articulos()
         )
         if handler is None or unavailable:
             return _error(f"Herramienta no disponible: {call.name}.")

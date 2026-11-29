@@ -21,17 +21,37 @@ from asistente.nucleo.agent.providers.base import (
     ToolSpec,
     Usage,
     UsageCallback,
+    estimar_tokens,
     normalize_history,
     report_usage,
     schema_in_prompt,
     token_count,
 )
 
-# Every call is streamed (``_create`` and ``_stream``), so the HTTP timeout does not bound the length of an answer
-# and there is one ceiling for all of them. Adaptive thinking counts against ``max_tokens``: a tight ceiling cuts a
-# long reasoning step before its answer, and the retry pays for that thinking again. Batch requests
-# (``peticion_json``) are not streamed, and they have no client waiting on them either.
-_MAX_TOKENS = 64000
+# Output ceiling: the model's own maximum. Every call is streamed (``_create`` and ``_stream``), so the HTTP timeout
+# does not bound the length of an answer, and batch requests (``peticion_json``) have no client waiting on them.
+# Adaptive thinking counts against ``max_tokens``, and it grows with what the model has to read: with a whole law
+# title in context (``agent/lectura_completa.py``) a careful step can think for tens of thousands of tokens. A
+# ceiling below that cuts the step before its answer and the retry pays for the same thinking again; a ceiling is
+# not billed, only what the model writes. The current family (Claude 5, Opus 4.6 and later, Sonnet 4.6) writes up
+# to 128K tokens; older models, 64K.
+_SALIDA_128K = (
+    "claude-opus-5",
+    "claude-sonnet-5",
+    "claude-haiku-5",
+    "claude-fable-5",
+    "claude-mythos-5",
+    "claude-opus-4-6",
+    "claude-opus-4-7",
+    "claude-opus-4-8",
+    "claude-sonnet-4-6",
+)
+
+
+def max_tokens_de(model: str) -> int:
+    """The ``max_tokens`` every request to ``model`` carries: the most that model can write in one answer."""
+    return 128_000 if model.startswith(_SALIDA_128K) else 64_000
+
 
 # HTTP retries of the SDK on a failed call: each one may wait up to the timeout again.
 _REINTENTOS = 1
@@ -57,11 +77,21 @@ def limites_cliente() -> tuple[float, int]:
 _FALLBACK_MODEL_PREFIXES = ("claude-opus-5", "claude-sonnet-5-5", "claude-fable-5-1", "claude-fable-5-2")
 _FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
-# A ``cache_control`` marker on a prefix shorter than the model's minimum cacheable
-# length (512 tokens on the current models) is silently ignored. Spanish prose runs at
-# roughly 3.5 characters per token, so below this size an explicit marker on the
-# system prompt is a wasted breakpoint and is not sent.
-_CACHE_MIN_CARACTERES = 2048
+# Prompt caching, as Anthropic documents it (prompt caching reference, read on 2026-11-29):
+#
+# * at most four ``cache_control`` breakpoints per request, and top-level automatic caching takes one of them;
+# * a breakpoint on a prefix shorter than the model's minimum (512 tokens on the current family; up to 4096 on Opus
+#   4.6 and Haiku 4.5) is silently ignored: no error, no entry;
+# * each breakpoint looks back at most 20 positions for an earlier entry, so a turn that appends more than that
+#   misses the previous one unless a breakpoint lands closer;
+# * an entry with the 1-hour TTL must come before any 5-minute one (every marker here uses the same TTL).
+#
+# Below this many tokens a prefix is not worth a breakpoint (the minimum of the current models).
+_CACHE_MIN_TOKENS = 512
+# A block of the conversation this long (a law title read whole, a page of search results, a specialist's report)
+# gets an explicit breakpoint of its own, not only the automatic one at the end of the request.
+_BLOQUE_ESTABLE_TOKENS = 2048
+_MAX_PUNTOS_DE_CORTE = 4
 CACHE_TTLS = ("5m", "1h")
 
 # What ``output_config.format`` takes of JSON Schema, from Anthropic's documentation of structured outputs
@@ -220,6 +250,116 @@ def _wrap_errors(exc: Exception) -> ProviderError:
     return ProviderError(f"Claude: {exc}")
 
 
+# --------------------------------------------------------------------------------------------------------------
+# Cache breakpoints
+# --------------------------------------------------------------------------------------------------------------
+
+
+def _tokens_de_bloque(bloque: Any) -> int:
+    """Estimated size of a user-side content block (a string, or a block as a dict)."""
+    if isinstance(bloque, str):
+        return estimar_tokens(bloque)
+    if not isinstance(bloque, dict):
+        return 0
+    tipo = bloque.get("type")
+    if tipo == "text":
+        return estimar_tokens(str(bloque.get("text") or ""))
+    if tipo == "tool_result":
+        contenido = bloque.get("content")
+        if isinstance(contenido, list):
+            return sum(_tokens_de_bloque(parte) for parte in contenido)
+        return estimar_tokens(contenido) if isinstance(contenido, str) else 0
+    if tipo == "document":
+        # A PDF page runs from 1,500 to 3,000 tokens (its text plus its image): any document is a stable block.
+        return _BLOQUE_ESTABLE_TOKENS
+    return 0
+
+
+def marcar_bloques_estables(
+    messages: list[dict[str, Any]], *, libres: int, marca: dict[str, str]
+) -> list[dict[str, Any]]:
+    """``messages`` with an explicit breakpoint on each of the last ``libres`` long user-side blocks.
+
+    A long block (a law title read whole, a page of search results, the specialists' reports handed to the
+    synthesis) is what the rest of the conversation keeps re-sending. The automatic breakpoint at the end of the
+    request already caches it, but only while every later request finds the previous entry within its 20-position
+    lookback; a breakpoint on the block itself is an exact read point that survives whatever comes after it. The
+    most recent ones are marked because each entry covers everything before it as well.
+
+    The last block of the request is never marked: the automatic breakpoint sits there already. A copy is returned
+    and the history is not touched, so the markers move with each request and never pile up past the API's limit
+    (where a marker sits is not part of the cached prefix: moving one invalidates nothing).
+    """
+    if libres <= 0 or not messages:
+        return messages
+    candidatos: list[tuple[int, int]] = []
+    ultimo = len(messages) - 1
+    for i, mensaje in enumerate(messages):
+        if mensaje.get("role") != "user":
+            continue
+        contenido = mensaje.get("content")
+        bloques = [contenido] if isinstance(contenido, str) else list(contenido or [])
+        for j, bloque in enumerate(bloques):
+            if i == ultimo and j == len(bloques) - 1:
+                continue
+            if _tokens_de_bloque(bloque) >= _BLOQUE_ESTABLE_TOKENS:
+                candidatos.append((i, j))
+    elegidos = candidatos[-libres:]
+    if not elegidos:
+        return messages
+    salida = list(messages)
+    for i, j in elegidos:
+        contenido = salida[i]["content"]
+        bloques: list[Any] = [{"type": "text", "text": contenido}] if isinstance(contenido, str) else list(contenido)
+        bloques[j] = {**bloques[j], "cache_control": marca}
+        salida[i] = {**salida[i], "content": bloques}
+    return salida
+
+
+# --------------------------------------------------------------------------------------------------------------
+# Replaying a turn after a refusal fallback
+# --------------------------------------------------------------------------------------------------------------
+
+# Server-side tool calls: replayed from before a fallback boundary only together with their result.
+_USOS_DE_SERVIDOR = frozenset({"server_tool_use", "mcp_tool_use"})
+
+
+def _tipo(bloque: Any) -> str:
+    return str(getattr(bloque, "type", None) or (bloque.get("type") if isinstance(bloque, dict) else "") or "")
+
+
+def _campo(bloque: Any, nombre: str) -> Any:
+    return getattr(bloque, nombre, None) if not isinstance(bloque, dict) else bloque.get(nombre)
+
+
+def tras_el_fallback(content: Sequence[Any]) -> tuple[list[Any], int]:
+    """(the blocks to replay in the history, where the serving model's own output starts).
+
+    When a model declines halfway and the server-side fallback hands the turn to another one, ``content`` holds
+    the declined partial, a ``fallback`` block, and what the next model wrote. Anthropic's reference says how to
+    echo that turn back: before the last ``fallback`` block, drop ``thinking``, ``redacted_thinking`` and
+    ``tool_use`` blocks, any server tool call without its result, and any other model-internal block; keep text,
+    the paired server tool blocks and the ``fallback`` block itself, exactly where it was. The dropped ``tool_use``
+    blocks are calls of a model that stopped answering: they are never run and never answered.
+
+    Without a ``fallback`` block, the content as it came and 0.
+    """
+    corte = max((i for i, bloque in enumerate(content) if _tipo(bloque) == "fallback"), default=-1)
+    if corte < 0:
+        return list(content), 0
+    antes = content[:corte]
+    respondidos = {_campo(b, "tool_use_id") for b in antes if _tipo(b).endswith("_tool_result")}
+    pares = {_campo(b, "id") for b in antes if _tipo(b) in _USOS_DE_SERVIDOR and _campo(b, "id") in respondidos}
+    conservados = [
+        bloque
+        for bloque in antes
+        if _tipo(bloque) == "text"
+        or (_tipo(bloque) in _USOS_DE_SERVIDOR and _campo(bloque, "id") in pares)
+        or (_tipo(bloque).endswith("_tool_result") and _campo(bloque, "tool_use_id") in pares)
+    ]
+    return [*conservados, *content[corte:]], len(conservados) + 1
+
+
 class AnthropicProvider:
     name = "anthropic"
 
@@ -293,25 +433,27 @@ class AnthropicProvider:
         # The 5-minute TTL is the API's default: sent without ``ttl``.
         return {"type": "ephemeral", "ttl": "1h"} if self.cache_ttl == "1h" else {"type": "ephemeral"}
 
-    def _system(self, system: str) -> str | list[dict[str, Any]]:
-        """The system prompt, with an explicit cache breakpoint when it is long enough to cache.
+    def _system(self, system: str, tools: Sequence[dict[str, Any]] = ()) -> str | list[dict[str, Any]]:
+        """The system prompt, with an explicit cache breakpoint when tools + system are long enough to cache.
 
         The breakpoint on the (last) system block caches tools + system together, which
         is the long stable prefix of every request: the agent's and the specialists'
         instructions with the tool schemas, the recodificación rules and schema, the
         verifier's and the formats' instructions. It holds whatever happens later in
         ``messages``, and it is shared by independent requests with the same prefix.
+        The tool schemas count: a short system prompt after a long list of tools is a long prefix.
         """
-        if len(system) < _CACHE_MIN_CARACTERES:
+        prefijo = estimar_tokens(system) + estimar_tokens(json.dumps(list(tools), ensure_ascii=False) if tools else "")
+        if prefijo < _CACHE_MIN_TOKENS:
             return system
         return [{"type": "text", "text": system, "cache_control": self._cache_control()}]
 
-    def _params(self, kwargs: dict[str, Any], *, max_tokens: int, cache_automatica: bool = True) -> dict[str, Any]:
-        """Request parameters with adaptive thinking, effort and caching set."""
+    def _params(self, kwargs: dict[str, Any], *, cache_automatica: bool = True) -> dict[str, Any]:
+        """Request parameters with the output ceiling, adaptive thinking, effort and caching set."""
         output_config = {"effort": self.effort, **kwargs.pop("output_config", {})}
         params: dict[str, Any] = {
             "model": self.model,
-            "max_tokens": max_tokens,
+            "max_tokens": max_tokens_de(self.model),
             "thinking": {"type": "adaptive"},
             "output_config": output_config,
         }
@@ -335,7 +477,7 @@ class AnthropicProvider:
         import anthropic
 
         client = self._ensure_client()
-        params = self._params(kwargs, max_tokens=_MAX_TOKENS, cache_automatica=cache_automatica)
+        params = self._params(kwargs, cache_automatica=cache_automatica)
         try:
             if self._refusal_fallback:
                 manager = client.beta.messages.stream(betas=[_FALLBACK_BETA], fallbacks="default", **params)
@@ -351,7 +493,7 @@ class AnthropicProvider:
         import anthropic
 
         client = self._ensure_client()
-        params = self._params(kwargs, max_tokens=_MAX_TOKENS)
+        params = self._params(kwargs)
         try:
             if self._refusal_fallback:
                 manager = client.beta.messages.stream(betas=[_FALLBACK_BETA], fallbacks="default", **params)
@@ -399,6 +541,10 @@ class AnthropicProvider:
                 }
                 for item in attachments
             ]
+            # The same scan is often read more than once (classified, then extracted, then asked again): a
+            # breakpoint after the last file caches system + files, and only the question that follows changes.
+            # A short image below the cacheable minimum just leaves the marker unused (the API ignores it).
+            content[-1]["cache_control"] = self._cache_control()
             content.append({"type": "text", "text": user})
         messages = [{"role": "user", "content": content}]
         adaptado = esquema_para_claude(schema)
@@ -438,7 +584,7 @@ class AnthropicProvider:
         """
         del schema_name
         kwargs = self._json_kwargs(system=system, user=user, schema=schema)
-        return self._params(kwargs, max_tokens=_MAX_TOKENS, cache_automatica=False)
+        return self._params(kwargs, cache_automatica=False)
 
     def crear_lote(self, peticiones: Sequence[tuple[str, dict[str, Any]]]) -> str:
         """Submit ``(custom_id, params)`` requests as one Message Batch; returns its id."""
@@ -551,8 +697,22 @@ class AnthropicConversation:
         ]
         self._messages = messages
 
+    def _peticion(self) -> dict[str, Any]:
+        """System and messages of the next request, with every cache breakpoint it carries.
+
+        Up to four, the API's limit: the automatic one at the end of the request (``_params``), one on the system
+        prompt when tools + system are long enough, and the rest on the most recent long blocks of the
+        conversation (``marcar_bloques_estables``).
+        """
+        system = self._provider._system(self._system, self._tools)
+        usados = 1 + (0 if isinstance(system, str) else 1)
+        messages = marcar_bloques_estables(
+            self._messages, libres=_MAX_PUNTOS_DE_CORTE - usados, marca=self._provider._cache_control()
+        )
+        return {"system": system, "messages": messages}
+
     def step(self, *, allow_tools: bool = True, on_text: TextCallback | None = None) -> ModelTurn:
-        kwargs: dict[str, Any] = {"system": self._provider._system(self._system), "messages": self._messages}
+        kwargs = self._peticion()
         if self._tools:
             # The tool list never changes between steps (that would invalidate
             # the prompt cache); "none" is how the loop asks for a final answer.
@@ -570,17 +730,19 @@ class AnthropicConversation:
                 kwargs["tools"] = [{**tool, "eager_input_streaming": True} for tool in self._tools]
             response = self._provider._stream(on_text, **kwargs)
 
-        # Replay the full content (thinking blocks included) on the next call.
-        self._messages.append({"role": "assistant", "content": response.content})
+        # Replay the full content (thinking blocks included) on the next call, minus what a model that declined
+        # halfway left before the fallback boundary (``tras_el_fallback``).
+        contenido, inicio = tras_el_fallback(response.content)
+        self._messages.append({"role": "assistant", "content": contenido})
 
-        text_parts: list[str] = []
-        tool_calls: list[ToolCall] = []
-        for block in response.content:
-            if block.type == "text":
-                text_parts.append(block.text)
-            elif block.type == "tool_use":
-                arguments = block.input if isinstance(block.input, dict) else {}
-                tool_calls.append(ToolCall(id=block.id, name=block.name, arguments=arguments))
+        # The text is the whole answer (the fallback model continues the declined partial, which the user has
+        # already seen streamed); the tool calls are only those of the model that served the turn.
+        text_parts = [block.text for block in contenido if block.type == "text"]
+        tool_calls = [
+            ToolCall(id=block.id, name=block.name, arguments=block.input if isinstance(block.input, dict) else {})
+            for block in contenido[inicio:]
+            if block.type == "tool_use"
+        ]
 
         return ModelTurn(
             text="".join(text_parts).strip(),

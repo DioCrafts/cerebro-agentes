@@ -400,6 +400,7 @@ Las rutas relativas lo son al directorio de trabajo del proceso (`WorkingDirecto
 | `LLM_ROUTE_<PROPOSITO>` | vacío | Lo mismo para un propósito. |
 | `LLM_ESCALATION` | `true` | Reintentar en el nivel siguiente una salida inválida. |
 | `LLM_CACHE_TTL` | `5m` | Vida de la caché de prompts de Claude (`5m` o `1h`). |
+| `LECTURA_COMPLETA_MAX_TOKENS` | `100000` | Tope de una lectura de `leer_norma` (ver `docs/cerebro/contexto-largo.md`). |
 | `LLM_DAILY_BUDGET_USD` | vacío | Presupuesto diario del servicio. |
 | `LLM_DAILY_BUDGET_USD_PER_USER` | vacío | Presupuesto diario por usuario. |
 | `LLM_MAX_CALLS_PER_QUESTION` | vacío | Llamadas máximas por pregunta. |
