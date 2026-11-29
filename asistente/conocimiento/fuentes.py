@@ -106,6 +106,12 @@ def comunidad_de(nombre: str | None) -> str | None:
     return next((key for key, c in params.comunidades.items() if c is comunidad), None)
 
 
+def nombre_de_comunidad(clave: str) -> str:
+    """Official name of a loaded community ("Castilla-La Mancha"); the key in title case when it is not loaded."""
+    comunidad = load_params(max(ejercicios_disponibles())).comunidades.get(clave)
+    return comunidad.nombre if comunidad is not None else clave.replace("_", " ").title()
+
+
 def desactualizadas(fechas_boe: dict[str, date]) -> list[tuple[NormaParametros, date]]:
     """Laws the BOE has updated after the parameters were read from them."""
     out = [
