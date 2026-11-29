@@ -25,6 +25,7 @@ from asistente.plataforma.migraciones.catalogo import (
     recuerdos,
     repaso,
     tareas,
+    turnos,
 )
 from asistente.plataforma.migraciones.motor import Propietario
 
@@ -47,6 +48,7 @@ PROPIETARIOS: tuple[Propietario, ...] = (
     recuerdos.PROPIETARIO,
     repaso.PROPIETARIO,
     consejo.PROPIETARIO,
+    turnos.PROPIETARIO,
 )
 
 __all__ = ["PROPIETARIOS"]

@@ -254,9 +254,10 @@ function isProgressEvent(value: unknown): value is ProgressEvent {
 /**
  * Run one agent turn over its Server-Sent Events stream, reporting live progress.
  *
- * Events: `progress` (data: the agent's event), `cola` (the server waits for a free slot), then one
- * terminal `result` (data: AgentResponse) or `error` (data: {status, detail}); `: ping` comments keep
- * the connection alive. Aborting `signal` closes the stream, and the server then stops the turn.
+ * Events: `turno` (id 1, data: {turno_id, conversacion_id}), `progress` (data: the agent's event), `cola`
+ * (the server waits for a free slot), then one terminal `result` (data: AgentResponse) or `error` (data:
+ * {status, detail}); `: ping` comments keep the connection alive. Aborting `signal` closes the stream; the
+ * turn keeps running on the server (apiTurnos.ts resumes it) until `detenerTurno` or its margin runs out.
  *
  * Resolves with the final AgentResponse; rejects with ApiError on a server
  * error (HTTP or in-stream), a dead connection, or a malformed stream.
@@ -268,6 +269,8 @@ export async function streamAgent(
     caseId?: string | null;
     conversacionId?: string | null;
     signal?: AbortSignal;
+    // The durable turn's ids (first event): keep them to resume or stop it (apiTurnos.ts).
+    onTurno?: (turno: { turno_id: string; conversacion_id: string }) => void;
   },
   onProgress: (event: ProgressEvent) => void,
 ): Promise<AgentResponse> {
@@ -299,6 +302,13 @@ export async function streamAgent(
     await leerCuerpoSse(
       resp.body,
       ({ event, data }) => {
+        if (event === "turno") {
+          const parsed: unknown = JSON.parse(data);
+          if (isRecord(parsed) && typeof parsed.turno_id === "string" && typeof parsed.conversacion_id === "string") {
+            opts.onTurno?.({ turno_id: parsed.turno_id, conversacion_id: parsed.conversacion_id });
+          }
+          return "seguir";
+        }
         if (event === "progress") {
           const parsed: unknown = JSON.parse(data);
           if (isProgressEvent(parsed)) onProgress(parsed);

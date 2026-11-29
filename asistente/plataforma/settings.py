@@ -59,6 +59,17 @@ API_RATE_LIMIT_PER_MIN = int(os.environ.get("API_RATE_LIMIT_PER_MIN", "300"))
 # spends model tokens; a turn over the cap waits (up to AGENT_STREAM_ESPERA_SEGUNDOS) before it is refused.
 AGENT_MAX_TURNOS_SIMULTANEOS = max(1, int(os.environ.get("AGENT_MAX_TURNOS_SIMULTANEOS", "4")))
 AGENT_STREAM_ESPERA_SEGUNDOS = float(os.environ.get("AGENT_STREAM_ESPERA_SEGUNDOS", "30"))
+# Durable turns (asistente/plataforma/turnos, docs/adr/0010-turnos-duraderos.md). A turn whose last client left
+# keeps running this long, waiting for one to come back (GET /turnos/{id}/eventos); then it is cancelled. 0 keeps
+# the old behaviour: the turn stops as soon as nobody is listening. Only «Detener» stops it before that.
+TURNO_MARGEN_DESCONEXION_SEGUNDOS = max(0.0, float(os.environ.get("TURNO_MARGEN_DESCONEXION_SEGUNDOS", "300")))
+# A turn that took at least this long, and finished with nobody watching it, sends a push notice (if the user
+# opted in on a device). Research jobs always do when nobody is watching.
+TURNO_AVISO_LARGO_SEGUNDOS = max(0.0, float(os.environ.get("TURNO_AVISO_LARGO_SEGUNDOS", "30")))
+# Events kept per turn for the replay (a long answer streams many text fragments; the final answer is kept apart).
+TURNO_MAX_EVENTOS = max(50, int(os.environ.get("TURNO_MAX_EVENTOS", "4000")))
+# Research jobs (POST /encargos/investigacion) run by this process at once; the rest wait in the queue.
+ENCARGOS_MAX_INVESTIGACIONES_SIMULTANEAS = max(1, int(os.environ.get("ENCARGOS_MAX_INVESTIGACIONES_SIMULTANEAS", "2")))
 
 # --- Agent (tool-using advisor) ---------------------------------------------
 # Which LLM drives the agent loop and the verifier:
