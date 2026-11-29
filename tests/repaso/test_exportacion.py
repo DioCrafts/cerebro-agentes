@@ -15,7 +15,7 @@ from .conftest import HOY, aviso
 def _pasada(api: Env, headers: dict, titulo: str) -> str:
     case_id = api.new_case(headers)
     aviso(api.notifications, "plazo:130", kind="plazo", case_id=case_id, title=titulo, due_date=date(2026, 11, 20))
-    case = api.cases.get_case(case_id)
+    case = api.cases.obtener(case_id)
     resultado = servicio.repasar(
         case, hoy=HOY, db_path=api.db_path, store=api.notifications, proveedor=None, modulos_activos=None
     )

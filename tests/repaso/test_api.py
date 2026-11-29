@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import pytest
 
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.nucleo.repaso import servicio
 from asistente.plataforma.api.routers.repaso import build_router
 from asistente.plataforma.auth.deps import CaseAccess, get_case_access
@@ -22,7 +22,7 @@ from .conftest import HOY, Guionizado, accion, aviso, valida
 @pytest.fixture
 def cliente(db: str) -> TestClient:
     app = FastAPI()
-    app.include_router(build_router(get_case_store=lambda: SQLiteCaseStateStore(db)))
+    app.include_router(build_router(get_case_store=lambda: AlmacenGemelo(db)))
     return TestClient(app)
 
 

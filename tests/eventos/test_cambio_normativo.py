@@ -7,8 +7,8 @@ import sqlite3
 
 import pytest
 
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
 from asistente.nucleo.eventos.tipos import CAMBIO_NORMATIVO
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.nucleo.proactive.impacto import procesar_eventos
 from asistente.nucleo.proactive.store import NotificationStore
 from asistente.plataforma import settings
@@ -38,20 +38,20 @@ def _procesar(db: str) -> dict:
 
 def test_each_analysed_change_is_one_global_event_and_inline_notices_are_unchanged(tmp_path) -> None:
     db = str(tmp_path / "e.sqlite3")
-    casos = SQLiteCaseStateStore(db)
+    casos = AlmacenGemelo(db)
     for case in CASES:
-        casos.save_case(case)
+        casos.guardar(case)
     summary = _procesar(db)
     assert summary["analizados"] == 1 and summary["notificaciones"] == len(CASES)
     notas = NotificationStore(db)
-    antes = {case.case_id: [n.key for n in notas.list(case.case_id)] for case in CASES}
+    antes = {case.gemelo_id: [n.key for n in notas.list(case.gemelo_id)] for case in CASES}
     assert all(claves == [CLAVE] for claves in antes.values())
     assert _eventos_en(db) == [(CAMBIO_NORMATIVO, None, f"{CAMBIO_NORMATIVO}:BOE-A-2006-20764:20221222T090000Z")]
 
     # The bus delivers it to the tax module of every open case: same notice key, so nothing is repeated.
     drenado = crear_bus(db, modulos=[FISCAL]).drenar()
     assert drenado["eventos"] == 1 and drenado["entregas"] == drenado["hecho"] == len(CASES)
-    assert {case.case_id: [n.key for n in notas.list(case.case_id)] for case in CASES} == antes
+    assert {case.gemelo_id: [n.key for n in notas.list(case.gemelo_id)] for case in CASES} == antes
     # A re-run (the CLI state file normally prevents it) neither re-notifies nor emits again.
     assert _procesar(db)["notificaciones"] == 0
     assert len(_eventos_en(db)) == 1
@@ -62,5 +62,5 @@ def test_without_the_bus_the_inline_notices_are_exactly_the_same(tmp_path, monke
     db = str(tmp_path / "e.sqlite3")
     summary = _procesar(db)
     assert summary["notificaciones"] == len(CASES)
-    assert all([n.key for n in NotificationStore(db).list(case.case_id)] == [CLAVE] for case in CASES)
+    assert all([n.key for n in NotificationStore(db).list(case.gemelo_id)] == [CLAVE] for case in CASES)
     assert _eventos_en(db) == []

@@ -112,10 +112,10 @@ def test_variant_files_load_prompt_texts_next_to_them(tmp_path: Path) -> None:
 
 
 def test_case_addendum_still_follows_the_active_prompt() -> None:
-    from asistente.nucleo.decision.schemas import CaseState
+    from tests.gemelos import gemelo
 
-    case = CaseState(case_id="c1", user_id="u", jurisdiction="ES", tax_period="2025")
-    assert _system(_run(case=case)) == AGENT_SYSTEM_PROMPT + CASE_TOOLS_ADDENDUM
+    case = gemelo("c1", "u", ejercicio="2025", ambito_territorial="ES")
+    assert _system(_run(gemelo=case)) == AGENT_SYSTEM_PROMPT + CASE_TOOLS_ADDENDUM
 
 
 def test_the_active_variant_references_its_prompts_by_content(

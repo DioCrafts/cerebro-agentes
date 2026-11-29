@@ -10,13 +10,16 @@ from typing import Any
 
 import pytest
 
+from asistente.ambitos.fiscal import MODULO as MODULO_FISCAL
+from asistente.ambitos.fiscal.modulo import resolver_calendario_fiscal
 from asistente.nucleo.agent.providers.base import ToolSpec
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
 from asistente.nucleo.eventos import despacho, productores
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.nucleo.memoria import reloj as reloj_memoria
 from asistente.nucleo.memoria.almacen import olvidar_almacenes
 from asistente.nucleo.modulos import registro as registro_mod
 from asistente.nucleo.modulos.contrato import ContextoModulo, HerramientaModulo, ModuloBase, ResultadoHerramienta
+from asistente.nucleo.modulos.ganchos import Ganchos, GanchosEventos
 from asistente.nucleo.tareas.capacidades import CapacidadInvestigacion, capacidades_por_defecto
 from asistente.nucleo.tareas.motor import Configuracion, Motor
 from asistente.plataforma import settings
@@ -79,8 +82,22 @@ class Llamadas:
         return [n for n, _a in self.registro]
 
 
+@dataclass
+class FiscalFalso(ModuloBase):
+    """A fake tax module with the real one's hooks: unprefixed tool names and the real filing calendar."""
+
+    ganchos: Ganchos = field(
+        default_factory=lambda: Ganchos(
+            nombres_sin_prefijo=True, eventos=GanchosEventos(resolver_calendario=resolver_calendario_fiscal)
+        )
+    )
+
+    def ids_calendario(self) -> frozenset[str]:
+        return MODULO_FISCAL.ids_calendario()
+
+
 def _modulo(clave: str, nombre: str, herramientas: list[HerramientaModulo]) -> ModuloBase:
-    return ModuloBase(
+    return (FiscalFalso if clave == "fiscal" else ModuloBase)(
         clave=clave,
         nombre=nombre,
         descripcion=f"Módulo de pruebas {nombre}.",
@@ -92,7 +109,7 @@ def _modulo(clave: str, nombre: str, herramientas: list[HerramientaModulo]) -> M
 @dataclass
 class Entorno:
     db: str
-    casos: SQLiteCaseStateStore
+    casos: AlmacenGemelo
     dia: Dia
     llamadas: Llamadas
     modulos: dict[str, ModuloBase]
@@ -132,11 +149,11 @@ class Entorno:
         return f"Informe del especialista de {modulo.clave}.", ("modulo://test",)
 
     def caso(self, case_id: str = "c1", **hechos: Any) -> str:
-        actual = self.casos.get_case(case_id)
+        actual = self.casos.obtener(case_id)
         case = make_case(case_id, **hechos)
         if actual is not None:
             case = case.model_copy(update={"version": actual.version})
-        self.casos.save_case(case)
+        self.casos.guardar(case)
         return case_id
 
     def cerrar(self) -> None:
@@ -147,7 +164,7 @@ class Entorno:
 @pytest.fixture
 def entorno(tmp_path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Entorno]:
     db = str(tmp_path / "estado.sqlite3")
-    casos = SQLiteCaseStateStore(db)
+    casos = AlmacenGemelo(db)
     monkeypatch.setattr(settings, "DECISION_STATE_DB_PATH", db)
     monkeypatch.setattr(settings, "AUTH_MODE", "off")
     monkeypatch.setattr(settings, "NAVEGADOR_ACTIVO", False)

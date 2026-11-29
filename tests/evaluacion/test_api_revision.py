@@ -11,9 +11,9 @@ from fastapi.testclient import TestClient
 import pytest
 
 from asistente.nucleo.decision.schemas import Fact, FactValueType
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
 from asistente.nucleo.evaluacion import privado, revision
 from asistente.nucleo.evaluacion.captura import CONSENTIMIENTO_VERSION
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.nucleo.proactive.store import NotificationStore
 from asistente.plataforma import settings
 from asistente.plataforma.api.api import app, get_case_store, get_notification_store
@@ -32,7 +32,7 @@ OPERADOR = "clave-del-operador-larga"
 class Env:
     client: TestClient
     db_path: str
-    cases: SQLiteCaseStateStore
+    cases: AlmacenGemelo
 
     def register(self, email: str) -> dict[str, str]:
         r = self.client.post("/auth/register", json={"email": email, "password": PASSWORD, "consents": CONSENTS})
@@ -40,10 +40,10 @@ class Env:
         return {"Authorization": f"Bearer {r.json()['token']}"}
 
     def caso_con_turno(self, headers: dict[str, str], pregunta: str = PREGUNTA, **extra) -> str:  # type: ignore[no-untyped-def]
-        r = self.client.post("/cases", json={"user_id": "x", "tax_period": "2026"}, headers=headers)
+        r = self.client.post("/cases", json={"user_id": "x", "periodo_fiscal": "2026"}, headers=headers)
         assert r.status_code == 200, r.text
-        case_id = r.json()["case_id"]
-        case = self.cases.get_case(case_id)
+        case_id = r.json()["gemelo_id"]
+        case = self.cases.obtener(case_id)
         assert case is not None
         hecho = Fact(
             fact_id="fact_hipoteca_prestamo",
@@ -53,7 +53,7 @@ class Env:
             source="usuario",
             confidence=1.0,
         )
-        self.cases.save_case(case.model_copy(update={"facts": [hecho]}))
+        self.cases.guardar(case.model_copy(update={"facts": [hecho]}))
         evento = {
             "event_type": "agent_answer",
             "input": pregunta,
@@ -65,7 +65,7 @@ class Env:
             "cerebro": informe_cerebro(),
             **extra,
         }
-        self.cases.append_audit_event(case_id, evento)
+        self.cases.registrar_auditoria(case_id, evento)
         return case_id
 
     def negativa(  # type: ignore[type-arg]
@@ -93,7 +93,7 @@ def env(tmp_path, monkeypatch) -> Iterator[Env]:  # type: ignore[no-untyped-def]
     monkeypatch.delenv("HACIENDA_API_KEY", raising=False)
     monkeypatch.setenv("HACIENDA_OPERATOR_KEY", OPERADOR)
     db_path = str(tmp_path / "state.sqlite3")
-    auth, cases, notifications = AuthStore(db_path), SQLiteCaseStateStore(db_path), NotificationStore(db_path)
+    auth, cases, notifications = AuthStore(db_path), AlmacenGemelo(db_path), NotificationStore(db_path)
     overrides = {
         get_auth_store: lambda: auth,
         get_case_store: lambda: cases,
@@ -222,7 +222,7 @@ def test_the_standing_consent_turns_votes_and_weak_signals_into_candidates(env: 
         == 404
     )
     # A turn after the consent with the figures gate unhappy, and a plain 👎 on it.
-    env.cases.append_audit_event(
+    env.cases.registrar_auditoria(
         case_id,
         {
             "event_type": "agent_answer",
@@ -239,7 +239,7 @@ def test_the_standing_consent_turns_votes_and_weak_signals_into_candidates(env: 
     # Withdrawing it deletes the pending candidates it produced; the audit trail says so.
     r = env.client.put("/evaluacion/aprendizaje", json={"case_id": case_id, "activo": False}, headers=ana)
     assert r.json()["activo"] is False and r.json()["candidatos_pendientes"] == 0
-    assert any(e["event_type"] == "evaluacion_aprendizaje" for e in env.cases.list_audit_events(case_id))
+    assert any(e["event_type"] == "evaluacion_aprendizaje" for e in env.cases.listar_auditoria(case_id))
 
 
 def test_withdrawing_a_feedback_removes_its_candidate_and_accepted_case(env: Env) -> None:

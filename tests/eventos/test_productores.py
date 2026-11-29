@@ -7,7 +7,6 @@ import sqlite3
 
 import pytest
 
-from asistente.nucleo.decision.state_store import CaseVersionConflictError
 from asistente.nucleo.eventos import emitir, emitir_cambio_modulo, emitir_indices, emitir_novedades, productores
 from asistente.nucleo.eventos.bus import Bus
 from asistente.nucleo.eventos.tipos import (
@@ -19,6 +18,7 @@ from asistente.nucleo.eventos.tipos import (
     EventoInvalidoError,
     validar,
 )
+from asistente.nucleo.gemelo import ConflictoVersionGemeloError
 from asistente.nucleo.proactive.novedades import Novedad
 from asistente.plataforma import settings
 from tests.proactive import make_case
@@ -34,11 +34,11 @@ def _eventos(db: str) -> list[tuple[str, str | None, dict]]:
 def test_a_fact_change_emits_names_only_in_the_same_transaction(tmp_path) -> None:
     db, cases, _ = stores(tmp_path)
     productores.instalar()
-    case = cases.save_case(make_case("c1", agua_personas=3, comunidad_autonoma="Madrid"))
+    case = cases.guardar(make_case("c1", agua_personas=3, comunidad_autonoma="Madrid"))
     cambiado = make_case("c1", agua_personas=4, comunidad_autonoma="Madrid").model_copy(
         update={"version": case.version}
     )
-    cases.save_case(cambiado)
+    cases.guardar(cambiado)
 
     eventos = _eventos(db)
     assert [(t, c) for t, c, _ in eventos] == [(PERFIL_CAMBIADO, "c1"), (PERFIL_CAMBIADO, "c1")]
@@ -54,21 +54,21 @@ def test_a_fact_change_emits_names_only_in_the_same_transaction(tmp_path) -> Non
 def test_no_change_no_event_and_a_rolled_back_save_leaves_no_event(tmp_path) -> None:
     db, cases, _ = stores(tmp_path)
     productores.instalar()
-    case = cases.save_case(make_case("c1", agua_personas=3))
-    cases.save_case(case)  # saved again with the same facts
+    case = cases.guardar(make_case("c1", agua_personas=3))
+    cases.guardar(case)  # saved again with the same facts
     assert len(_eventos(db)) == 1  # the creation only
 
     viejo = make_case("c1", agua_personas=9)  # version 1, but the stored one is 2 now
-    with pytest.raises(CaseVersionConflictError):
-        cases.save_case(viejo.model_copy(update={"version": 0}))
+    with pytest.raises(ConflictoVersionGemeloError):
+        cases.guardar(viejo.model_copy(update={"version": 0}))
     assert len(_eventos(db)) == 1
 
 
 def test_removed_facts_and_detected_charges(tmp_path) -> None:
     db, cases, _ = stores(tmp_path)
     productores.instalar()
-    case = cases.save_case(make_case("c1", agua_personas=3, seguros_poliza="X"))
-    case = cases.save_case(
+    case = cases.guardar(make_case("c1", agua_personas=3, seguros_poliza="X"))
+    case = cases.guardar(
         make_case("c1", agua_personas=3, suscripciones_servicios="[]").model_copy(update={"version": case.version})
     )
     tipos = [(t, p) for t, _c, p in _eventos(db)][1:]
@@ -81,17 +81,19 @@ def test_removed_facts_and_detected_charges(tmp_path) -> None:
 def test_the_fiscal_year_counts_as_a_fact(tmp_path) -> None:
     db, cases, _ = stores(tmp_path)
     productores.instalar()
-    case = cases.save_case(make_case("c1", tax_period="2025", agua_personas=3))
-    cases.save_case(case.model_copy(update={"tax_period": "2026"}))
+    case = cases.guardar(make_case("c1", ejercicio="2025", agua_personas=3))
+    cases.guardar(
+        case.model_copy(update={"metadatos_dominio": {"fiscal": {"ejercicio": "2026", "ambito_territorial": "ES"}}})
+    )
     assert _eventos(db)[-1][2] == {"hechos": ["periodo_fiscal"], "borrados": []}
 
 
 def test_switched_off_writes_nothing_and_without_hooks_nothing_is_written(tmp_path, monkeypatch) -> None:
     db, cases, _ = stores(tmp_path)
-    cases.save_case(make_case("c1", agua_personas=3))  # not installed
+    cases.guardar(make_case("c1", agua_personas=3))  # not installed
     productores.instalar()
     monkeypatch.setattr(settings, "EVENTOS_ACTIVOS", False)
-    cases.save_case(make_case("c2", agua_personas=3))
+    cases.guardar(make_case("c2", agua_personas=3))
     with sqlite3.connect(db) as conn:
         tablas = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert "eventos" not in tablas
@@ -105,19 +107,19 @@ def test_a_broken_bus_never_blocks_the_save(tmp_path, monkeypatch) -> None:
         raise sqlite3.OperationalError("disk I/O error")
 
     monkeypatch.setattr(productores, "emitir_en", roto)
-    assert cases.save_case(make_case("c1", agua_personas=3)).case_id == "c1"
-    assert cases.get_case("c1") is not None
+    assert cases.guardar(make_case("c1", agua_personas=3)).gemelo_id == "c1"
+    assert cases.obtener("c1") is not None
 
 
 def test_erasing_a_case_erases_its_events_deliveries_and_timers(tmp_path) -> None:
     db, cases, _ = stores(tmp_path)
     productores.instalar()
-    cases.save_case(make_case("c-borrar", agua_personas=3))
-    cases.save_case(make_case("c-queda", agua_personas=3))
+    cases.guardar(make_case("c-borrar", agua_personas=3))
+    cases.guardar(make_case("c-queda", agua_personas=3))
     bus = Bus(db, modulos_activos=lambda _c: [])
     bus.programar("c-borrar", "agua", bus.dia())
     bus.programar("c-queda", "agua", bus.dia())
-    assert cases.delete_case("c-borrar")
+    assert cases.borrar("c-borrar")
     with sqlite3.connect(db) as conn:
         volcado = "\n".join(
             str(conn.execute(f"SELECT * FROM {t}").fetchall())

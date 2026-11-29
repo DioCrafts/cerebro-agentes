@@ -10,10 +10,11 @@ import pytest
 
 from asistente.nucleo.agent.evidence import EvidenceLedger
 from asistente.nucleo.agent.tools import Toolbox, ToolOutcome
-from asistente.nucleo.decision.fact_extractor import EXPECTED_FACT_TYPE
-from asistente.nucleo.decision.schemas import CaseState, Fact, FactValueType
+from asistente.nucleo.decision.schemas import Fact, FactValueType
+from asistente.nucleo.gemelo import GemeloDigital
 from asistente.nucleo.planificador import agente
 from asistente.nucleo.planificador.agente import PLANIFICAR_TOOL
+from tests.gemelos import TIPOS_DE_HECHO, gemelo
 from .test_planificador import FAMILIA, HIPOTECA_FIJA
 
 HOY = date(2026, 11, 16)
@@ -24,7 +25,7 @@ class _NoSearch:
         return []
 
 
-def _case() -> CaseState:
+def _case() -> GemeloDigital:
     facts = []
     for nombre, valor in FAMILIA.items():
         if nombre == "hipoteca_prestamo":
@@ -44,20 +45,22 @@ def _case() -> CaseState:
                     fact_id=f"fact_{nombre}",
                     name=nombre,
                     value=valor,
-                    value_type=EXPECTED_FACT_TYPE[nombre],
+                    value_type=TIPOS_DE_HECHO[nombre],
                     source="t",
                     confidence=1.0,
                 )
             )
-    return CaseState(case_id="c-plan", user_id="u", jurisdiction="ES", tax_period="2026", facts=facts)
+    return gemelo("c-plan", "u", ejercicio="2026", ambito_territorial="ES", facts=facts)
 
 
-def planificar(arguments: dict, ledger: EvidenceLedger | None = None, *, case: CaseState | None = None) -> ToolOutcome:
+def planificar(
+    arguments: dict, ledger: EvidenceLedger | None = None, *, case: GemeloDigital | None = None
+) -> ToolOutcome:
     """One ``planificar_hogar`` call as the brain's tool box runs it (on :func:`_case` unless another is given)."""
     return ToolOutcome(
         *agente.planificar_para_agente(
             arguments,
-            case=case if case is not None else _case(),
+            gemelo=case if case is not None else _case(),
             ledger=ledger if ledger is not None else EvidenceLedger(),
         )
     )
@@ -73,7 +76,7 @@ def test_the_tool_is_offered_and_registers_the_plan_as_evidence(monkeypatch: pyt
     ledger = EvidenceLedger()
     # The tax loop's tool box never offers the planner, with or without a case.
     assert PLANIFICAR_TOOL.name not in {
-        spec.name for spec in Toolbox(searcher=_NoSearch(), ledger=ledger, case=_case()).specs()
+        spec.name for spec in Toolbox(searcher=_NoSearch(), ledger=ledger, gemelo=_case()).specs()
     }
     resultado = planificar(
         {

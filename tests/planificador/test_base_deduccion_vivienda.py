@@ -11,9 +11,9 @@ from decimal import Decimal
 
 from asistente.ambitos.hipoteca.deduccion import base_deducible, cargar_fundamento, pagos_del_ano
 from asistente.ambitos.hipoteca.modelo import Prestamo
-from asistente.nucleo.decision.schemas import CaseState
 from asistente.nucleo.modulos.puentes import _hipoteca
 from asistente.nucleo.planificador.hipoteca import Crecimiento, PalancaHipoteca
+from tests.gemelos import gemelo
 
 D = Decimal
 HOY = date(2026, 6, 1)
@@ -30,7 +30,7 @@ PRESTAMO = {
     "comisiones_pactadas": [{"porcentaje": "0.5"}],
     "amortizaciones_realizadas": [{"fecha": "2026-03-10", "importe": "3000", "comision_pagada": "15"}],
 }
-CASO = CaseState(case_id="c1", user_id="u1", jurisdiction="ES", tax_period="2026", facts=[])
+CASO = gemelo("c1", "u1", ejercicio="2026", ambito_territorial="ES", facts=[])
 
 
 def _puente(prestamo: dict) -> Decimal:

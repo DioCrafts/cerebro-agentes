@@ -78,9 +78,9 @@ def _rechazo(pasos: list[Any]) -> str:
             {"id": "e", "titulo": "Espera", "tipo": "espera", "espera": {"dias": 3, "fecha": "2027-01-01"}},
             "exactamente una",
         ),
-        # No specialist for the tax module (its tools are the advisor's).
+        # Only a registered module has a specialist (since 0a6d6de the tax module is an ordinary one with its own).
         (
-            {"id": "q", "titulo": "Pregunta", "tipo": "consulta", "modulo": "fiscal", "pregunta": "¿Cuánto pago?"},
+            {"id": "q", "titulo": "Pregunta", "tipo": "consulta", "modulo": "hacienda", "pregunta": "¿Cuánto pago?"},
             "especialista",
         ),
         # Fields of another step type.

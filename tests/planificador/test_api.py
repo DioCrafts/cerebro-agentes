@@ -34,17 +34,17 @@ def _caso_con_hipoteca(env: Env, headers: dict) -> str:
 def test_the_owner_gets_the_plan_from_the_case_and_nothing_is_stored(env: Env) -> None:
     ana = env.register("ana@example.com")
     case_id = _caso_con_hipoteca(env, ana)
-    antes = env.cases.get_case(case_id)
-    eventos = len(env.cases.list_audit_events(case_id))
+    antes = env.cases.obtener(case_id)
+    eventos = len(env.cases.listar_auditoria(case_id))
     respuesta = env.client.post("/planificar", json={**PETICION, "case_id": case_id}, headers=ana)
     assert respuesta.status_code == 200, respuesta.text
     plan = respuesta.json()
     assert plan["valoracion"]["asignacion"]["amortizar_hipoteca"] not in ("0", "0.00")
     assert plan["busqueda"]["metodo"] == "exhaustiva"
-    despues = env.cases.get_case(case_id)
+    despues = env.cases.obtener(case_id)
     assert despues is not None and antes is not None
     assert despues.facts == antes.facts and despues.version == antes.version
-    assert len(env.cases.list_audit_events(case_id)) == eventos
+    assert len(env.cases.listar_auditoria(case_id)) == eventos
 
 
 def test_someone_elses_case_is_not_found(env: Env) -> None:
