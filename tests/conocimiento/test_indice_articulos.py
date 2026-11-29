@@ -13,13 +13,14 @@ import pytest
 pytest.importorskip("sqlite_vec")
 pytest.importorskip("lxml")
 
+from asistente.conocimiento.boe.cargar import cargar_norma  # noqa: E402
 from asistente.conocimiento.fragmento import FragmentoRecuperado  # noqa: E402
 from asistente.conocimiento.indice import Fragmento, IndiceHibrido, consulta_fts  # noqa: E402
 from asistente.conocimiento.indice.buscador import SqliteCorpusSearcher  # noqa: E402
 from asistente.conocimiento.indice.ingesta import EscritorSqlite  # noqa: E402
 from asistente.conocimiento.indice.lexico import lematizar, terminos  # noqa: E402
 from asistente.conocimiento.processor.document_loader import descubrir_ficheros  # noqa: E402
-from asistente.conocimiento.processor.strategies.boe_bloques import cargar_norma, fragmentos_de  # noqa: E402
+from asistente.conocimiento.processor.strategies.boe_bloques import fragmentos_de  # noqa: E402
 from asistente.nucleo.agent.search import SearchFilters  # noqa: E402
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "boe_bloques"

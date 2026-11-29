@@ -193,14 +193,15 @@ def test_registering_a_prompt_version(tmp_path: Path, monkeypatch: pytest.Monkey
     ambos = runner.invoke(cli, ["prompts", "registrar", "--rol", "agente"])
     assert ambos.exit_code != 0 and "uno de los dos" in ambos.output
 
-    # The current text of the module addendum is already registered: nothing to do.
+    # The current text of the specialist prompt is already registered: nothing to do.
     with pytest.raises(ValueError, match="no ha cambiado"):
-        v.registrar_version("modulos", nota="x", ruta=registro)
-    monkeypatch.setattr(v._prompts, "MODULES_ADDENDUM", v.texto_integrado("modulos") + "\nNuevo.")
-    nueva = v.registrar_version("modulos", nota="Probado sin modelo", ruta=registro)
-    assert nueva.version == "modulos@2" and v.cargar_registro(registro)["modulos"][-1].nota == "Probado sin modelo"
+        v.registrar_version("especialista", nota="x", ruta=registro)
+    monkeypatch.setattr(v._prompts, "SPECIALIST_SYSTEM_PROMPT", v.texto_integrado("especialista") + "\nNuevo.")
+    nueva = v.registrar_version("especialista", nota="Probado sin modelo", ruta=registro)
+    assert nueva.version == "especialista@2"
+    assert v.cargar_registro(registro)["especialista"][-1].nota == "Probado sin modelo"
     # The repository's registry was not touched.
-    assert v.cargar_registro()["modulos"][-1].version == "modulos@1"
+    assert v.cargar_registro()["especialista"][-1].version == "especialista@1"
 
 
 SINTETICOS = Path(__file__).parent / "datos" / "casos_reales_sinteticos.json"

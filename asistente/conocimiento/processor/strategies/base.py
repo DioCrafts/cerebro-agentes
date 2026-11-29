@@ -56,7 +56,7 @@ class IngestStrategy(ABC):
     """
 
     #: Stable identifier persisted in the manifest. Bump the suffix
-    #: (e.g. ``"boe-consolidado-table-v1"`` → ``"...-v2"``) when changing
+    #: (e.g. ``"boe-consolidado-html-v1"`` → ``"...-v2"``) when changing
     #: the strategy's behaviour, so the manifest layer treats already-
     #: indexed files as "modified" and re-ingests them with the new code.
     strategy_id: str

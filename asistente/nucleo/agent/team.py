@@ -34,6 +34,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from asistente.conocimiento.fragmento import FragmentoRecuperado
 from asistente.nucleo.agent.evidence import EvidenceLedger, Fragment
+from asistente.nucleo.agent.lectura_completa import LEER_NORMA_TOOL
+from asistente.nucleo.agent.navegacion import ESPECIFICACIONES as ESPECIFICACIONES_NAVEGACION
 from asistente.nucleo.agent.prompts import (
     CRITIC_SYSTEM_PROMPT,
     PLANNER_SCHEMA,
@@ -52,7 +54,19 @@ logger = logging.getLogger(__name__)
 
 Emit = Callable[..., None]
 
-RESEARCH_TOOLS = frozenset({"buscar_fuentes", "leer_articulo", "indice_norma", "consultar_vigencia"})
+# What a researcher (and the critic) may use: search, read an article or a whole norm, the norm's index and graph
+# (references, regulatory development, doctrine on an article, literal search) and the doctrine validity. Never the
+# case tools: a researcher must not edit the case. A tool the corpus cannot serve is simply not offered (Toolbox.specs).
+RESEARCH_TOOLS = frozenset(
+    {
+        "buscar_fuentes",
+        "leer_articulo",
+        "indice_norma",
+        LEER_NORMA_TOOL.name,
+        *(spec.name for spec in ESPECIFICACIONES_NAVEGACION),
+        "consultar_vigencia",
+    }
+)
 NO_OBJECTIONS = "SIN OBJECIONES"
 
 # Taxes a question may involve, by the words people use for them.

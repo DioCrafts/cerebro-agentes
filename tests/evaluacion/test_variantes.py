@@ -11,7 +11,6 @@ from asistente.nucleo.agent.agent import TaxAgent
 from asistente.nucleo.agent.prompts import (
     AGENT_SYSTEM_PROMPT,
     CASE_TOOLS_ADDENDUM,
-    MODULES_ADDENDUM,
     SPECIALIST_SYSTEM_PROMPT,
 )
 from asistente.nucleo.evaluacion import variantes as v
@@ -44,7 +43,6 @@ def test_the_prompt_registry_and_the_code_agree() -> None:
         if registro[rol]:
             assert registro[rol][-1].huella == v.huella(v.texto_integrado(rol))
     assert v.texto_integrado("agente") == AGENT_SYSTEM_PROMPT
-    assert v.texto_integrado("modulos") == MODULES_ADDENDUM
     assert v.texto_integrado("especialista") == SPECIALIST_SYSTEM_PROMPT
 
 
@@ -83,16 +81,20 @@ def test_usar_variante_overrides_the_active_one_only_inside_the_block() -> None:
 
 
 def test_template_prompts_must_keep_their_fields(tmp_path: Path) -> None:
-    mala = v.Variante(id="mala", prompts={"modulos": "modulos@mala"}, textos={"modulos@mala": "Sin campos."})
-    with pytest.raises(v.VarianteInvalidaError, match="especialistas"):
-        v.texto_prompt(mala, "modulos")
+    mala = v.Variante(
+        id="mala", prompts={"especialista": "especialista@mala"}, textos={"especialista@mala": "Sin campos."}
+    )
+    with pytest.raises(v.VarianteInvalidaError, match="instrucciones"):
+        v.texto_prompt(mala, "especialista")
     # In the agent, a bad variant never breaks a turn: the integrated text is used.
     with v.usar_variante(mala):
-        assert v.prompt_activo("modulos") == MODULES_ADDENDUM
+        assert v.prompt_activo("especialista") == SPECIALIST_SYSTEM_PROMPT
     buena = v.Variante(
-        id="buena", prompts={"modulos": "modulos@b"}, textos={"modulos@b": "Especialistas:\n{especialistas}"}
+        id="buena",
+        prompts={"especialista": "especialista@b"},
+        textos={"especialista@b": "Especialista en {nombre}.\n{instrucciones}"},
     )
-    assert v.texto_prompt(buena, "modulos").endswith("{especialistas}")
+    assert v.texto_prompt(buena, "especialista").endswith("{instrucciones}")
 
 
 def test_variant_files_load_prompt_texts_next_to_them(tmp_path: Path) -> None:
@@ -102,11 +104,11 @@ def test_variant_files_load_prompt_texts_next_to_them(tmp_path: Path) -> None:
     ruta.write_text(json.dumps({"id": "corto", "prompts": {"agente": "agente@corto"}}), encoding="utf-8")
     variante = v.cargar_variante(ruta)
     assert variante.textos == {"agente@corto": "Prompt corto."}
-    assert variante.prompts["modulos"] == "modulos@1"
+    assert variante.prompts["especialista"] == "especialista@1"
     with pytest.raises(v.VarianteInvalidaError):
         v.cargar_variante(tmp_path / "no-existe.json")
     with pytest.raises(ValueError):
-        v.Variante(id="x", prompts={"agente": "modulos@1"})
+        v.Variante(id="x", prompts={"agente": "especialista@1"})
 
 
 def test_case_addendum_still_follows_the_active_prompt() -> None:
@@ -123,7 +125,7 @@ def test_the_active_variant_references_its_prompts_by_content(
     v.escribir_activa(candidata, frente_a="base", resumen=None)
     activa = v.variante_activa()
     assert activa.huellas["agente"] == v.huella("Texto evaluado.")
-    assert activa.huellas["modulos"] == v.huella(MODULES_ADDENDUM)
+    assert activa.huellas["especialista"] == v.huella(SPECIALIST_SYSTEM_PROMPT)
     assert v.desajustes(activa) == []
 
     # An embedded text that is not the evaluated one is refused (the agent then uses the integrated text).
@@ -132,7 +134,9 @@ def test_the_active_variant_references_its_prompts_by_content(
         v.texto_prompt(manipulada, "agente")
 
     # prompts.py changing after the evaluation is reported, never fatal: the code's text is used.
-    monkeypatch.setattr(v._prompts, "MODULES_ADDENDUM", MODULES_ADDENDUM + "\nNuevo: {especialistas}")
+    monkeypatch.setattr(
+        v._prompts, "SPECIALIST_SYSTEM_PROMPT", SPECIALIST_SYSTEM_PROMPT + "\nNuevo: {nombre} {instrucciones}"
+    )
     (aviso,) = v.desajustes(activa)
-    assert "«modulos»" in aviso and "vuelve a evaluarla" in aviso
-    assert v.texto_prompt(activa, "modulos").endswith("Nuevo: {especialistas}")
+    assert "«especialista»" in aviso and "vuelve a evaluarla" in aviso
+    assert v.texto_prompt(activa, "especialista").endswith("Nuevo: {nombre} {instrucciones}")

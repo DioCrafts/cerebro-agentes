@@ -122,3 +122,10 @@ Lo que sí se ve es que OpenHands no evitó ningún error, no mejoró ningún mo
 - `docs/cerebro/openhands.md` queda como registro histórico de la auditoría; el diferencial propio que enumera
   (enrutado, puerta de cifras, verificador, pizarra, garantías de módulos) no cambia.
 - `scripts/comparar_runtimes.py` se queda para repetir la medición si algún día se evalúa otro runtime.
+
+Nota del 29 de noviembre de 2026. El punto 1 habla del bucle de subagente, y sigue siendo uno. Pero el producto tiene
+otros tres bucles con modelo: el del asesor fiscal (`agent/agent.py`), la síntesis del cerebro
+(`cerebro/cerebro.py`) y las misiones del navegador. La auditoría del 28 de noviembre leyó este ADR como si dijera
+que había un solo bucle en total, y no es así. Lo que sí es único desde el 29 de noviembre es la ejecución de una
+herramienta de módulo: todos los bucles y los demás llamadores pasan por `modulos/puertas.py`
+([borrador](borrador-puertas-de-efecto.md)).

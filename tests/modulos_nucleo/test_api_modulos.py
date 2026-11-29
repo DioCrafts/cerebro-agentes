@@ -427,3 +427,21 @@ def test_a_module_proposes_a_tax_fact_and_only_the_user_writes_it(env: Env, monk
     assert get() == []  # the fact exists now
     other = env.register("luis@example.com")
     assert env.client.get("/propuestas", params={"case_id": case_id}, headers=other).status_code == 404
+
+
+def test_a_read_the_gates_held_can_be_confirmed(env: Env) -> None:
+    """A connector read held after third-party data, or a read whose writes were held, is a ``lectura`` waiting for
+    the owner. Until 29 November 2026 confirming it answered 409 («ya no es una acción»): it could never run."""
+    from asistente.nucleo.modulos.acciones import AccionPendiente, AccionStore
+
+    ana = env.register("ana@example.com")
+    case_id = env.new_case(ana)
+    env.client.put("/me/modulos/agua", json={"activo": True}, headers=ana)
+    accion = AccionStore(env.db_path).add(
+        AccionPendiente(case_id=case_id, modulo="agua", herramienta="agua_anotar", argumentos={"x": 3}, resumen="r")
+    )
+    done = env.client.post(f"/acciones/{accion.id}/confirmar", headers=ana)
+    assert done.status_code == 200, done.text
+    assert done.json()["estado"] == "ejecutada" and env.llamadas.nombres() == ["agua_anotar"]
+    hechos = {h["name"]: h["value"] for h in env.client.get(f"/cases/{case_id}", headers=ana).json()["facts"]}
+    assert hechos["agua_personas"] in (3, "3", 3.0)

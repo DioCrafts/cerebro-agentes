@@ -18,7 +18,9 @@ from asistente.conocimiento.indice.buscador import SqliteCorpusSearcher  # noqa:
 from asistente.nucleo.agent.evidence import EvidenceLedger  # noqa: E402
 from asistente.nucleo.agent.navegacion import ESPECIFICACIONES  # noqa: E402
 from asistente.nucleo.agent.providers.base import ToolCall  # noqa: E402
+from asistente.nucleo.agent.team import RESEARCH_TOOLS, new_toolbox_factory  # noqa: E402
 from asistente.nucleo.agent.tools import Toolbox  # noqa: E402
+from tests.cerebro.fakes import caso  # noqa: E402
 from tests.conocimiento.corpus_grafo import corpus_completo  # noqa: E402
 from tests.conocimiento.test_indice_articulos import EmbeddingsDePrueba  # noqa: E402
 from .fakes import FakeSearcher  # noqa: E402
@@ -48,6 +50,24 @@ def test_se_ofrecen_tras_la_lectura_por_articulos_y_solo_si_hay_grafo(toolbox: T
         searcher=toolbox._searcher, ledger=EvidenceLedger(), modulos=(), allowed=frozenset({"buscar_fuentes"})
     )
     assert acotado.execute(_call("ver_desarrollo", norma="LIRPF", articulo="38")).is_error
+
+
+def test_los_investigadores_del_equipo_leen_la_norma_entera_y_la_navegan(toolbox: Toolbox) -> None:
+    # The team's researchers and its critic get their tools from make_toolbox(RESEARCH_TOOLS), with the turn's case.
+    hacer = new_toolbox_factory(
+        searcher=toolbox._searcher, ledger=EvidenceLedger(), case=caso(), default_k=6, graph=None
+    )
+    investigador = hacer(RESEARCH_TOOLS)
+    nombres = [spec.name for spec in investigador.specs()]
+    assert nombres == ["buscar_fuentes", "leer_articulo", "indice_norma", *NAVEGACION, "leer_norma"]
+    # The case is there, but a researcher never edits it (nor reads it: the brief carries what it needs).
+    assert not {"consultar_expediente", "registrar_hechos", "evaluar_obligaciones"} & set(nombres)
+    remisiones = investigador.execute(_call("seguir_remisiones", norma="LIRPF", articulo="38"))
+    desarrollo = investigador.execute(_call("ver_desarrollo", norma="LIRPF", articulo="38"))
+    assert not remisiones.is_error and not desarrollo.is_error
+    assert "41 bis" in desarrollo.content
+    lectura = investigador.execute(_call("leer_norma", norma="LIRPF", capitulo="II", titulo="III"))
+    assert not lectura.is_error and "[F" in lectura.content
 
 
 def test_la_guia_de_uso_va_en_la_descripcion_de_cada_herramienta() -> None:

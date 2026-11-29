@@ -15,7 +15,6 @@ specialised strategy claimed.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
 
 from asistente.conocimiento.fragmento import FragmentoRecuperado
 from asistente.conocimiento.processor.strategies.base import IngestStrategy
@@ -50,37 +49,4 @@ class DefaultDoclingStrategy(IngestStrategy):
         return _docling_parse_default(file_path)
 
 
-def parse_with_default(file_path: str) -> Sequence[FragmentoRecuperado]:
-    """Module-level convenience for callers that don't want to instantiate.
-
-    Useful for strategies that delegate the **chunking** step to the
-    default Docling path after doing their own pre-processing (e.g. the
-    BOE strategy splits a giant HTML into smaller chunks then runs the
-    default chunker on each).
-    """
-    return DefaultDoclingStrategy().parse(file_path)
-
-
-def docling_parse_files(file_paths: list[str]) -> list[FragmentoRecuperado]:
-    """Run Docling on a list of files in one go, return all chunks.
-
-    Thin wrapper around the loader's batched-Docling helper so strategies
-    can ask "parse these N pre-split fragments" without re-implementing
-    the chunker initialisation. Used by ``BoeConsolidadoTableStrategy``
-    after it has produced the temp sub-files.
-    """
-    from asistente.conocimiento.processor.document_loader import _docling_parse_paths
-
-    return _docling_parse_paths(file_paths)
-
-
-# Internal helper signature surfaced for strategies that want it without
-# importing from ``document_loader`` directly — keeps the dependency
-# direction strategies → loader rather than the reverse.
-def _stable_chunk_id_for(file_path: str, idx: int) -> str:
-    from asistente.conocimiento.processor.document_loader import _stable_chunk_id
-
-    return _stable_chunk_id(file_path, idx)
-
-
-__all__: list[Any] = ["DefaultDoclingStrategy", "parse_with_default", "docling_parse_files"]
+__all__ = ["DefaultDoclingStrategy"]
