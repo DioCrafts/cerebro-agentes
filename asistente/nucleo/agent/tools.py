@@ -381,7 +381,7 @@ class Toolbox:
         # can do it, right after the search.
         if self._lee_por_articulos():
             specs.extend(
-                [READ_ARTICLE_TOOL, LAW_INDEX_TOOL, LEER_NORMA_TOOL, *especificaciones_navegacion(self._searcher)]
+                [READ_ARTICLE_TOOL, LAW_INDEX_TOOL, *especificaciones_navegacion(self._searcher), LEER_NORMA_TOOL]
             )
         specs.extend(herramienta.spec for _modulo, herramienta in self._directas.values())
         if self._graph is not None:

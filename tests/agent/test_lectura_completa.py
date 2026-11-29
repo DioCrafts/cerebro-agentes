@@ -141,7 +141,10 @@ def _leer(buscador: SqliteCorpusSearcher, ledger: EvidenceLedger | None = None, 
 
 def test_se_ofrece_junto_a_la_lectura_por_articulos_y_solo_con_ella(buscador: SqliteCorpusSearcher) -> None:
     caja = Toolbox(searcher=buscador, ledger=EvidenceLedger(), modulos=())
-    assert [s.name for s in caja.specs()][:4] == ["buscar_fuentes", "leer_articulo", "indice_norma", "leer_norma"]
+    nombres = [s.name for s in caja.specs()]
+    assert nombres[:3] == ["buscar_fuentes", "leer_articulo", "indice_norma"]
+    # Va en el bloque de lectura por artículos, después de las herramientas de navegación del grafo.
+    assert "leer_norma" in nombres
     resultado = caja.execute(ToolCall(id="c1", name="leer_norma", arguments={"norma": "LPR", "titulo": "II"}))
     assert not resultado.is_error and "Artículo 5. Escala." in resultado.content
 
