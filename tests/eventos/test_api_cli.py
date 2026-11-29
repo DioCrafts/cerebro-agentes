@@ -99,15 +99,25 @@ def test_switching_a_module_on_and_editing_its_fact_wake_only_it_and_erasure_lea
     bus = Bus(env.db_path, hoy=lambda: HOY)  # the real routing: the owner's choices in the auth store
     bus.drenar()
     entregas = [(f["tipo"], f["modulo"], f["estado"]) for f in bus._leer("SELECT * FROM eventos_entregas")]
-    assert entregas == [(MODULO_ACTIVADO, "agua", "hecho"), ("perfil.cambiado", "agua", "hecho")]
-    assert [n.key for n in env.notifications.list(case_id)] == ["modulo:agua:factura"]
+    # The tax module, on by default, declares hechos_leidos=("*",) since 0a6d6de: every profile change wakes it too.
+    # No other module is woken.
+    assert sorted(entregas) == sorted(
+        [
+            (MODULO_ACTIVADO, "agua", "hecho"),
+            ("perfil.cambiado", "agua", "hecho"),
+            ("perfil.cambiado", "fiscal", "hecho"),
+        ]
+    )
+    # The water module's own notice; the tax module (woken above) adds only its year-end plan.
+    claves = [n.key for n in env.notifications.list(case_id)]
+    assert [k for k in claves if not k.startswith("fin_de_ejercicio:")] == ["modulo:agua:factura"]
     assert "3.0" not in str(bus._leer("SELECT payload_json FROM eventos"))
 
     # Off again: the timer and the pending work of the module go.
     bus.programar(case_id, "agua", HOY)
     assert env.client.put("/me/modulos/agua", json={"activo": False}, headers=ana).status_code == 200
     bus.avanzar_consumidores()
-    assert bus.temporizadores() == []
+    assert [t for t in bus.temporizadores() if t[1] == "agua"] == []  # the tax module keeps its own review date
 
     assert env.client.request("DELETE", "/me", json={"password": PASSWORD}, headers=ana).status_code == 204
     bus.close()
