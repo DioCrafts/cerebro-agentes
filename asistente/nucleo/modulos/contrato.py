@@ -27,6 +27,7 @@ from asistente.nucleo.agent.providers.base import ToolSpec
 
 if TYPE_CHECKING:
     from asistente.nucleo.agent.evidence import EvidenceLedger
+    from asistente.nucleo.agent.procedencia import ProcedenciaCifras
     from asistente.nucleo.decision.schemas import CaseState
 
 Efecto = Literal["lectura", "prepara", "actua"]
@@ -83,6 +84,10 @@ class ContextoModulo:
     with ``herramientas_directas``): ``evidencia`` is the run's evidence ledger, where the tool registers its
     own citable fragments (its ``contenido`` then reaches the model as it is, ``[F#]`` ids included), and
     ``caso`` the user's case as stored (None in a conversation without one).
+
+    ``procedencia`` is set when the tool runs for the model (a specialist's encargo): the origins the turn vouches for
+    (``agent/procedencia.ProcedenciaCifras``), so a calculator can refuse a figure the model made up. A tool run
+    directly by the user (the API, the MCP server) has none: its arguments are the user's own.
     """
 
     perfil: Mapping[str, Any]
@@ -91,6 +96,7 @@ class ContextoModulo:
     registrar: Callable[[Mapping[str, Any]], None] | None = None
     evidencia: EvidenceLedger | None = None
     caso: CaseState | None = None
+    procedencia: ProcedenciaCifras | None = None
 
 
 @dataclass(frozen=True)

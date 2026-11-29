@@ -1,9 +1,8 @@
-"""Deterministic calculations over figures the user gives in the conversation.
+"""The calculator's shared types (``Resultado``, number reading and Spanish writing) and the fixed-rate loan.
 
-Two families, both pure (no I/O, no model, no ``eval``), in ``Decimal`` with explicit rounding:
+Pure (no I/O, no model, no ``eval``), in ``Decimal`` with explicit rounding:
 
-* amounts: add, subtract, multiply, monthly ↔ yearly, a percentage of a base and the percentage change between two
-  amounts (:func:`calcular_importes`);
+* the arithmetic over figures of known origin lives in ``aritmetica.py``;
 * a fixed-rate loan (French system): instalment, schedule, total interest and the interest saved by an early
   repayment that reduces the instalment or the term (:func:`calcular_prestamo`). The schedule itself is the mortgage
   module's (``ambitos/hipoteca/calculo.calcular_cuadro``) over a fixed-rate ``Prestamo`` built from the user's
@@ -15,20 +14,19 @@ tool layer can declare them to the figures gate, and the assumptions taken, so t
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from functools import lru_cache
 import re
-from typing import Any, Literal
+from typing import Any
+
+from asistente.nucleo.modulos.contrato import UnidadCifra
 
 CENT = Decimal("0.01")
-MAX_IMPORTES = 50
 MAX_VALOR = Decimal("1000000000000")  # 10^12: anything above is a typo, not a household amount
 
-Periodicidad = Literal["mes", "año", "unico"]
-UnidadSalida = Literal["EUR", "EUR/mes", "EUR/año", "%", "meses", "unidades"]
+UnidadSalida = UnidadCifra
 
 
 class CalculoError(ValueError):
@@ -51,6 +49,7 @@ class Resultado:
     lineas: list[Linea] = field(default_factory=list)
     detalle: list[str] = field(default_factory=list)  # extra text lines (schedule rows…) whose figures are declared too
     supuestos: list[str] = field(default_factory=list)
+    procedencia: list[str] = field(default_factory=list)  # where each input came from (the audit trail)
 
     def anadir(self, concepto: str, valor: Decimal, unidad: UnidadSalida | None, decimales: int = 2) -> Linea:
         redondeado = redondear(valor, decimales)
@@ -99,7 +98,18 @@ def redondear(valor: Decimal, decimales: int = 2) -> Decimal:
     return valor.quantize(Decimal(1).scaleb(-decimales), rounding=ROUND_HALF_UP)
 
 
-_SUFIJO = {"EUR": " €", "EUR/mes": " €/mes", "EUR/año": " €/año", "%": " %", "meses": " meses", "unidades": ""}
+_SUFIJO = {
+    "EUR": " €",
+    "EUR/mes": " €/mes",
+    "EUR/año": " €/año",
+    "%": " %",
+    "kWh": " kWh",
+    "kW": " kW",
+    "dias": " días",
+    "meses": " meses",
+    "años": " años",
+    "unidades": "",
+}
 
 
 def escribir(valor: Decimal, unidad: str | None, decimales: int = 2) -> str:
@@ -110,163 +120,10 @@ def escribir(valor: Decimal, unidad: str | None, decimales: int = 2) -> str:
     return texto + _SUFIJO.get(unidad or "", "")
 
 
-# --------------------------------------------------------------------------------------------------------------
-# Amounts
-# --------------------------------------------------------------------------------------------------------------
-
-OPERACIONES = ("sumar", "restar", "multiplicar", "anualizar", "mensualizar", "porcentaje", "variacion")
-_UNIDAD_DE: dict[str, UnidadSalida] = {"mes": "EUR/mes", "año": "EUR/año", "unico": "EUR"}
-
-
-def _periodicidad(valor: Any) -> Periodicidad:
-    texto = str(valor or "unico").strip().lower()
-    if texto in ("mes", "mensual", "al mes", "mensuales"):
-        return "mes"
-    if texto in ("año", "ano", "anual", "al año", "anuales"):
-        return "año"
-    if texto in ("unico", "único", "puntual", ""):
-        return "unico"
-    raise CalculoError(f"Periodicidad «{valor}» no válida: usa mes, año o unico.")
-
-
-@dataclass(frozen=True)
-class Importe:
-    concepto: str
-    valor: Decimal
-    periodicidad: Periodicidad = "unico"
-
-
-def leer_importes(crudos: Any) -> list[Importe]:
-    if not isinstance(crudos, Sequence) or isinstance(crudos, str) or not crudos:
-        raise CalculoError("Indica los importes (lista «importes» con concepto y valor).")
-    if len(crudos) > MAX_IMPORTES:
-        raise CalculoError(f"Como mucho {MAX_IMPORTES} importes por cálculo.")
-    importes: list[Importe] = []
-    for i, crudo in enumerate(crudos, start=1):
-        if isinstance(crudo, Mapping):
-            concepto = str(crudo.get("concepto") or f"importe {i}").strip()[:80]
-            valor = leer_decimal(crudo.get("valor"), concepto)
-            periodicidad = _periodicidad(crudo.get("periodicidad"))
-        else:
-            concepto, valor, periodicidad = f"importe {i}", leer_decimal(crudo, f"importe {i}"), "unico"
-        importes.append(Importe(concepto, valor, periodicidad))
-    return importes
-
-
-def calcular_importes(
-    operacion: str,
-    importes: Sequence[Importe],
-    *,
-    factor: Decimal | None = None,
-    porcentaje: Decimal | None = None,
-    decimales: int = 2,
-) -> Resultado:
-    """One arithmetic operation over the user's amounts. See :data:`OPERACIONES`."""
-    if operacion not in OPERACIONES:
-        raise CalculoError(f"Operación «{operacion}» desconocida. Válidas: {', '.join(OPERACIONES)}.")
-    if not 0 <= decimales <= 6:
-        raise CalculoError("«decimales» debe estar entre 0 y 6.")
-    res = Resultado(titulo=f"Cálculo ({operacion})")
-    res.supuestos.append(
-        f"Importes tal como los ha dado el usuario; resultado redondeado a {decimales} decimales (mitad hacia arriba)."
-    )
-
-    if operacion == "sumar":
-        periodos = {i.periodicidad for i in importes}
-        if periodos <= {"unico"} or len(periodos) == 1:
-            unidad = _UNIDAD_DE[importes[0].periodicidad]
-            total = sum((i.valor for i in importes), Decimal(0))
-            res.anadir("total", total, unidad, decimales)
-            if periodos == {"mes"}:
-                res.anadir("total al año (×12)", total * 12, "EUR/año", decimales)
-                res.supuestos.append("Al año = importe mensual × 12 (todos los meses se paga lo mismo).")
-            elif periodos == {"año"}:
-                res.anadir("total al mes (÷12)", total / 12, "EUR/mes", decimales)
-                res.supuestos.append("Al mes = importe anual ÷ 12 (prorrateo lineal).")
-        else:
-            if "unico" in periodos:
-                raise CalculoError(
-                    "No se pueden sumar importes únicos con importes periódicos: indica su periodicidad."
-                )
-            mensual = sum((i.valor if i.periodicidad == "mes" else i.valor / 12 for i in importes), Decimal(0))
-            anual = sum((i.valor * 12 if i.periodicidad == "mes" else i.valor for i in importes), Decimal(0))
-            res.anadir("total al mes", mensual, "EUR/mes", decimales)
-            res.anadir("total al año", anual, "EUR/año", decimales)
-            res.supuestos.append("Mensual ↔ anual con el factor 12 (prorrateo lineal).")
-            for i in importes:
-                otro: tuple[Decimal, UnidadSalida] = (
-                    (i.valor * 12, "EUR/año") if i.periodicidad == "mes" else (i.valor / 12, "EUR/mes")
-                )
-                res.anadir(
-                    f"{i.concepto} ({'al año' if otro[1] == 'EUR/año' else 'al mes'})", otro[0], otro[1], decimales
-                )
-        if periodos == {"mes"} and len(importes) > 1:
-            for i in importes:
-                res.anadir(f"{i.concepto} al año", i.valor * 12, "EUR/año", decimales)
-        return res
-
-    if operacion == "restar":
-        if len(importes) < 2:
-            raise CalculoError("Para restar hacen falta al menos dos importes (el primero menos los demás).")
-        if len({i.periodicidad for i in importes}) > 1:
-            raise CalculoError("Para restar, todos los importes deben tener la misma periodicidad.")
-        total = importes[0].valor - sum((i.valor for i in importes[1:]), Decimal(0))
-        res.anadir("diferencia", total, _UNIDAD_DE[importes[0].periodicidad], decimales)
-        return res
-
-    if operacion == "multiplicar":
-        if factor is None:
-            raise CalculoError("Para multiplicar indica «factor».")
-        for i in importes:
-            res.anadir(
-                f"{i.concepto} × {escribir(factor, None, _decimales_de(factor))}",
-                i.valor * factor,
-                _UNIDAD_DE[i.periodicidad],
-                decimales,
-            )
-        return res
-
-    if operacion in ("anualizar", "mensualizar"):
-        destino: Periodicidad = "año" if operacion == "anualizar" else "mes"
-        for i in importes:
-            if i.periodicidad == destino:
-                valor = i.valor
-            elif destino == "año":
-                valor = i.valor * 12
-            else:
-                valor = i.valor / 12
-            res.anadir(
-                f"{i.concepto} {'al año' if destino == 'año' else 'al mes'}", valor, _UNIDAD_DE[destino], decimales
-            )
-        res.supuestos.append("Mensual ↔ anual con el factor 12 (prorrateo lineal, sin pagas extra ni meses distintos).")
-        return res
-
-    if operacion == "porcentaje":
-        if porcentaje is None:
-            raise CalculoError("Indica «porcentaje» (por ejemplo 21 para el 21 %).")
-        for i in importes:
-            parte = i.valor * porcentaje / 100
-            pct = escribir(porcentaje, "%", _decimales_de(porcentaje))
-            unidad = _UNIDAD_DE[i.periodicidad]
-            res.anadir(f"{pct} de {i.concepto}", parte, unidad, decimales)
-            res.anadir(f"{i.concepto} + {pct}", i.valor + parte, unidad, decimales)
-            res.anadir(f"{i.concepto} − {pct}", i.valor - parte, unidad, decimales)
-        return res
-
-    # variacion: from the first amount to the second
-    if len(importes) != 2:
-        raise CalculoError("Para la variación indica exactamente dos importes: el inicial y el final.")
-    inicial, final = importes
-    if inicial.valor == 0:
-        raise CalculoError("El importe inicial es 0: no hay variación porcentual.")
-    res.anadir("diferencia", final.valor - inicial.valor, _UNIDAD_DE[inicial.periodicidad], decimales)
-    res.anadir("variación porcentual", (final.valor - inicial.valor) / abs(inicial.valor) * 100, "%", decimales)
-    return res
-
-
-def _decimales_de(valor: Decimal) -> int:
+def decimales_de(valor: Decimal) -> int:
+    """How many decimals ``valor`` is written with (at most 6)."""
     exponente = valor.normalize().as_tuple().exponent
-    return max(0, -exponente) if isinstance(exponente, int) else 0
+    return min(6, max(0, -exponente)) if isinstance(exponente, int) else 0
 
 
 # --------------------------------------------------------------------------------------------------------------
@@ -327,7 +184,7 @@ def calcular_prestamo(
         return calcular_cuadro(prestamo, _serie(), Supuestos(hoy=inicio, amortizaciones=extra))
 
     base = cuadro()
-    tipo_txt = escribir(tipo_anual, "%", max(2, _decimales_de(tipo_anual)))
+    tipo_txt = escribir(tipo_anual, "%", max(2, decimales_de(tipo_anual)))
     res = Resultado(titulo=f"Préstamo de {escribir(capital, 'EUR')} al {tipo_txt} fijo a {plazo_meses} meses")
     res.supuestos += [
         f"Tipo fijo del {tipo_txt} nominal anual durante toda la vida del préstamo (si es variable o mixto, el "
@@ -391,15 +248,12 @@ def calcular_prestamo(
 
 
 __all__ = [
-    "OPERACIONES",
     "CalculoError",
-    "Importe",
     "Linea",
     "Resultado",
-    "calcular_importes",
     "calcular_prestamo",
+    "decimales_de",
     "escribir",
     "leer_decimal",
-    "leer_importes",
     "redondear",
 ]

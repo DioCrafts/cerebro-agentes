@@ -1,9 +1,11 @@
-"""The deterministic calculator: amounts and fixed-rate loans, and its figures through the figures gate."""
+"""The audited calculator and the fixed-rate loan: typed inputs, provenance of every operand, and their figures
+through the figures gate. No model is called: the specialists run on scripted providers."""
 
 from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+import logging
 from typing import Any
 
 import pytest
@@ -11,38 +13,67 @@ import pytest
 from asistente.ambitos.hipoteca import MODULO as HIPOTECA
 from asistente.ambitos.suscripciones import MODULO as SUSCRIPCIONES
 from asistente.nucleo.agent.evidence import EvidenceLedger
+from asistente.nucleo.agent.procedencia import ProcedenciaCifras, auditar_cifras
+from asistente.nucleo.calculo.esquemas import EntradaAritmetica, EntradaPrestamo, esquema_herramienta
 from asistente.nucleo.calculo.herramientas import (
-    IMPORTES,
+    ARITMETICA,
     PRESTAMO,
-    ejecutar_importes,
+    SPEC_ARITMETICA,
+    SPEC_PRESTAMO,
+    CalculadoraCerebro,
+    ejecutar_aritmetica,
     ejecutar_prestamo,
-    herramientas_para_cerebro,
 )
-from asistente.nucleo.calculo.operaciones import (
-    CalculoError,
-    Importe,
-    calcular_importes,
-    calcular_prestamo,
-    leer_decimal,
-)
-from asistente.nucleo.cerebro.cerebro import cifras_de_herramienta
+from asistente.nucleo.calculo.operaciones import CalculoError, calcular_prestamo, leer_decimal
 from asistente.nucleo.cerebro.colaboracion import Despachador, EspecialistaDeModulo, revisar_cifras
 from asistente.nucleo.cerebro.colaboracion.modulos import cifra_de_herramienta
 from asistente.nucleo.cerebro.contrato import Encargo, InformeEspecialista
-from tests.cerebro.colaboracion.fakes import ProveedorGuion, herramientas, texto, turno
+from tests.cerebro.colaboracion.fakes import ProveedorGuion, cifra, herramientas, texto, turno
 
 D = Decimal
-SUSCRIPCIONES_MES = [
-    {"concepto": "Netflix", "valor": 13.99, "periodicidad": "mes"},
-    {"concepto": "Spotify", "valor": "10,99", "periodicidad": "mes"},
-    {"concepto": "HBO", "valor": "9.99", "periodicidad": "mes"},
-    {"concepto": "gimnasio", "valor": 39.90, "periodicidad": "mes"},
-]
-HIPOTECA_ARGS = {"capital": "180.000", "tipo_anual_pct": "3,2", "plazo_anos": 25, "amortizacion": 20000}
+USUARIO_SUSC = "Netflix 13,99, Spotify 10,99, HBO 9,99, gimnasio 39,90 al mes, ¿cuánto gasto al año?"
+USUARIO = ProcedenciaCifras(textos_usuario=[USUARIO_SUSC])
+SUSCRIPCIONES_PASOS = {
+    "pasos": [
+        {
+            "nombre": "mes",
+            "concepto": "gasto total al mes",
+            "operacion": "sumar",
+            "operandos": [
+                {"valor": 13.99, "unidad": "EUR/mes", "origen": "usuario"},
+                {"valor": "10,99", "unidad": "EUR/mes", "origen": "usuario"},
+                {"valor": "9.99", "unidad": "EUR/mes", "origen": "usuario"},
+                {"valor": 39.90, "unidad": "EUR/mes", "origen": "usuario"},
+            ],
+        },
+        {"nombre": "ano", "concepto": "gasto total al año", "operacion": "anualizar", "operandos": [{"paso": "mes"}]},
+    ]
+}
+USUARIO_HIPOTECA = "hipoteca 180.000 € al 3,2 % a 25 años, ¿amortizo 20.000 € en cuota o plazo?"
+HIPOTECA_ARGS = {"capital_eur": "180.000", "tipo_anual_pct": "3,2", "plazo_anos": 25, "amortizacion_eur": 20000}
 
 
 def valores(resultado: Any) -> dict[str, Decimal]:
     return {c.concepto: c.valor for c in resultado.cifras}
+
+
+def un_paso(operacion: str, *operandos: dict[str, Any], decimales: int = 2) -> dict[str, Any]:
+    return {
+        "pasos": [
+            {
+                "nombre": "r",
+                "concepto": "resultado",
+                "operacion": operacion,
+                "operandos": list(operandos),
+                "decimales": decimales,
+            }
+        ]
+    }
+
+
+def v(valor: Any, unidad: str | None = "EUR") -> dict[str, Any]:
+    """An operand typed by the user (no provenance object: the direct-call path, the user's own arguments)."""
+    return {"valor": valor, "unidad": unidad} if unidad else {"valor": valor, "origen": "constante", "motivo": "factor"}
 
 
 # --- numbers in --------------------------------------------------------------------------------------------------
@@ -50,15 +81,7 @@ def valores(resultado: Any) -> dict[str, Decimal]:
 
 @pytest.mark.parametrize(
     ("entrada", "esperado"),
-    [
-        (13.99, "13.99"),
-        ("13,99", "13.99"),
-        ("180.000", "180000"),
-        ("1.234,56 €", "1234.56"),
-        ("3.2", "3.2"),
-        (7, "7"),
-        ("3,2 %", "3.2"),
-    ],
+    [(13.99, "13.99"), ("13,99", "13.99"), ("180.000", "180000"), ("1.234,56 €", "1234.56"), ("3.2", "3.2"), (7, "7")],
 )
 def test_numbers_are_read_exactly(entrada: Any, esperado: str) -> None:
     assert leer_decimal(entrada, "x") == D(esperado)
@@ -70,86 +93,195 @@ def test_nothing_is_evaluated(entrada: Any) -> None:
         leer_decimal(entrada, "x")
 
 
-# --- amounts -----------------------------------------------------------------------------------------------------
+# --- typed schemas -----------------------------------------------------------------------------------------------
 
 
-def test_the_subscriptions_question_gives_898_44_a_year() -> None:
-    r = ejecutar_importes({"operacion": "sumar", "importes": SUSCRIPCIONES_MES})
-    assert not r.es_error
-    v = valores(r)
-    assert v["total"] == D("74.87") and v["total al año (×12)"] == D("898.44")
-    assert v["gimnasio al año"] == D("478.80")
-    assert "898,44 €/año" in r.contenido and "× 12" in r.contenido  # the assumption is said
-    assert {c.unidad for c in r.cifras} == {"EUR/mes", "EUR/año"}
+def _objetos(nodo: Any) -> list[dict[str, Any]]:
+    if isinstance(nodo, list):
+        return [o for n in nodo for o in _objetos(n)]
+    if not isinstance(nodo, dict):
+        return []
+    return ([nodo] if nodo.get("type") == "object" else []) + [o for n in nodo.values() for o in _objetos(n)]
 
 
-def test_mixed_periods_are_converted_and_one_offs_refused() -> None:
-    r = calcular_importes("sumar", [Importe("luz", D("50"), "mes"), Importe("seguro", D("300"), "año")])
-    assert [(x.concepto, x.valor) for x in r.lineas[:2]] == [
-        ("total al mes", D("75.00")),
-        ("total al año", D("900.00")),
-    ]
-    with pytest.raises(CalculoError):
-        calcular_importes("sumar", [Importe("a", D(1), "mes"), Importe("b", D(2), "unico")])
+@pytest.mark.parametrize(("spec", "modelo"), [(SPEC_ARITMETICA, EntradaAritmetica), (SPEC_PRESTAMO, EntradaPrestamo)])
+def test_the_schemas_are_generated_from_the_validators_and_closed(spec: Any, modelo: Any) -> None:
+    assert spec.input_schema == esquema_herramienta(modelo)
+    objetos = _objetos(spec.input_schema)
+    assert objetos and all(o["additionalProperties"] is False for o in objetos)
+    assert "$ref" not in str(spec.input_schema) and "$defs" not in spec.input_schema
 
 
-@pytest.mark.parametrize(
-    ("operacion", "importes", "extra", "concepto", "valor"),
-    [
-        ("restar", [100, "30,5"], {}, "diferencia", "69.50"),
-        ("multiplicar", [{"concepto": "cuota", "valor": "10,005"}], {"factor": 3}, "cuota × 3", "30.02"),
-        ("anualizar", [{"concepto": "luz", "valor": 50, "periodicidad": "mes"}], {}, "luz al año", "600.00"),
-        ("mensualizar", [{"concepto": "IBI", "valor": 400, "periodicidad": "año"}], {}, "IBI al mes", "33.33"),
-        ("porcentaje", [{"concepto": "base", "valor": 100}], {"porcentaje": 21}, "21 % de base", "21.00"),
-        ("variacion", [80, 100], {}, "variación porcentual", "25.00"),
-    ],
-)
-def test_each_operation(operacion: str, importes: list[Any], extra: dict[str, Any], concepto: str, valor: str) -> None:
-    r = ejecutar_importes({"operacion": operacion, "importes": importes, **extra})
-    assert not r.es_error, r.contenido
-    assert valores(r)[concepto] == D(valor)
-
-
-def test_rounding_is_explicit_and_half_up() -> None:
-    r = ejecutar_importes(
-        {"operacion": "mensualizar", "importes": [{"valor": 100, "periodicidad": "año"}], "decimales": 4}
-    )
-    assert valores(r)["importe 1 al mes"] == D("8.3333")
-    r = ejecutar_importes({"operacion": "multiplicar", "importes": [D("0.125")], "factor": 1})
-    assert next(iter(valores(r).values())) == D("0.13")
+def test_every_amount_states_its_unit() -> None:
+    operando = SPEC_ARITMETICA.input_schema["properties"]["pasos"]["items"]["properties"]["operandos"]["items"]
+    assert "EUR/mes" in operando["properties"]["unidad"]["enum"]
+    assert set(SPEC_PRESTAMO.input_schema["properties"]) >= {"capital_eur", "tipo_anual_pct", "amortizacion_eur"}
 
 
 @pytest.mark.parametrize(
     "args",
     [
-        {"operacion": "dividir", "importes": [1]},
-        {"operacion": "sumar", "importes": []},
-        {"operacion": "multiplicar", "importes": [1]},
-        {"operacion": "variacion", "importes": [0, 5]},
-        {"operacion": "sumar", "importes": ["os.system"]},
+        {"pasos": []},
+        {"pasos": [{"nombre": "r", "concepto": "x", "operacion": "sumar", "operandos": [{}]}]},
+        {"pasos": [{"nombre": "r", "concepto": "x", "operacion": "sumar", "operandos": [{"valor": 1, "cifra": "C1"}]}]},
+        {"pasos": [{"nombre": "r", "concepto": "x", "operacion": "elevar", "operandos": [{"valor": 1}]}]},
+        {"pasos": [{"nombre": "r", "concepto": "x", "operacion": "sumar", "operandos": [{"paso": "luego"}]}]},
+        {"pasos": [{"nombre": "r", "concepto": "x", "operacion": "sumar", "operandos": [{"valor": 1}]}], "extra": 1},
+        un_paso("multiplicar", v(1), {"valor": 2, "origen": "constante"}),  # a constant needs its reason
+        un_paso("sumar", v("os.system"), v(1)),
     ],
 )
 def test_bad_arguments_are_errors_not_exceptions(args: dict[str, Any]) -> None:
-    r = ejecutar_importes(args)
+    r = ejecutar_aritmetica(args)
     assert r.es_error and r.contenido.startswith("No he podido calcular")
+
+
+# --- audited arithmetic ------------------------------------------------------------------------------------------
+
+
+def test_the_subscriptions_question_gives_898_44_a_year() -> None:
+    r = ejecutar_aritmetica(SUSCRIPCIONES_PASOS, procedencia=USUARIO)
+    assert not r.es_error, r.contenido
+    assert valores(r) == {"gasto total al mes": D("74.87"), "gasto total al año": D("898.44")}
+    assert {c.unidad for c in r.cifras} == {"EUR/mes", "EUR/año"}
+    # The audit trail: the formula of each step, the origin of each operand and the assumptions.
+    assert "ano = «mes» (74,87 €/mes) × 12 = 898,44 €/año" in r.contenido
+    assert "13,99 €/mes: dato del usuario" in r.contenido and "factor 12" in r.contenido
+
+
+@pytest.mark.parametrize(
+    ("operacion", "operandos", "valor", "unidad"),
+    [
+        ("restar", [v(100), v("30,5")], "69.50", "EUR"),
+        ("multiplicar", [v("10,005"), v(3, None)], "30.02", "EUR"),
+        ("dividir", [v(100), v(3, None)], "33.33", "EUR"),
+        ("dividir", [v(50), v(200)], "0.25", None),
+        ("porcentaje", [v(1200), v(21, "%")], "252.00", "EUR"),
+        ("variacion_porcentual", [v(80), v(100)], "25.00", "%"),
+        ("anualizar", [v(50, "EUR/mes")], "600.00", "EUR/año"),
+        ("mensualizar", [v(400, "EUR/año")], "33.33", "EUR/mes"),
+        ("prorratear", [v(365, "EUR/año"), v(90, "dias"), v(365, "dias")], "90.00", "EUR/año"),
+        ("minimo", [v(812, "EUR/año"), v(799, "EUR/año")], "799.00", "EUR/año"),
+        ("maximo", [v("12,5", "%"), v(9, "%")], "12.50", "%"),
+    ],
+)
+def test_each_operation(operacion: str, operandos: list[dict[str, Any]], valor: str, unidad: str | None) -> None:
+    r = ejecutar_aritmetica(un_paso(operacion, *operandos))
+    assert not r.es_error, r.contenido
+    (resultado,) = r.cifras
+    assert (resultado.valor, resultado.unidad) == (D(valor), unidad)
+
+
+@pytest.mark.parametrize(
+    ("operacion", "operandos", "motivo"),
+    [
+        ("sumar", [v(50, "EUR/mes"), v(600, "EUR/año")], "anualizar"),
+        ("sumar", [v(50), v(21, "%")], "misma unidad"),
+        ("porcentaje", [v(100), v(21)], "en %"),
+        ("multiplicar", [v(2), v(3)], "como mucho un operando"),
+        ("dividir", [v(1), v(0, None)], "cero"),
+        ("variacion_porcentual", [v(0), v(5)], "es 0"),
+        ("anualizar", [v(50, "EUR/año")], "convierte EUR/mes"),
+        ("prorratear", [v(100), v(40, "dias"), v(30, "dias")], "entre 0 y el total"),
+        ("restar", [v(1), v(2), v(3)], "necesita 2 operandos"),
+    ],
+)
+def test_units_and_arity_are_checked(operacion: str, operandos: list[dict[str, Any]], motivo: str) -> None:
+    r = ejecutar_aritmetica(un_paso(operacion, *operandos))
+    assert r.es_error and motivo in r.contenido, r.contenido
+
+
+def test_rounding_is_half_up_and_the_next_step_uses_the_rounded_value() -> None:
+    r = ejecutar_aritmetica(un_paso("mensualizar", v(100, "EUR/año"), decimales=4))
+    assert valores(r)["resultado"] == D("8.3333")
+    cadena = {
+        "pasos": [
+            {"nombre": "a", "concepto": "a", "operacion": "dividir", "operandos": [v(10), v(3, None)]},
+            {"nombre": "b", "concepto": "b", "operacion": "multiplicar", "operandos": [{"paso": "a"}, v(3, None)]},
+        ]
+    }
+    # 10 / 3 = 3,33 (shown) and 3,33 × 3 = 9,99: the trail adds up on paper.
+    assert valores(ejecutar_aritmetica(cadena)) == {"a": D("3.33"), "b": D("9.99")}
+
+
+# --- provenance of the operands ----------------------------------------------------------------------------------
+
+
+def test_a_figure_computed_in_the_models_head_cannot_be_laundered() -> None:
+    """The model added 1.500 + 850 by itself and asks the calculator to «sum» 2.350: refused, nothing produced."""
+    turno_cifras = [cifra("C1", "hipoteca", "ahorro anual", "1500", "EUR/año"), cifra("C2", "fiscal", "ahorro", "850")]
+    procedencia = ProcedenciaCifras(textos_usuario=["¿cuánto ahorro en total?"], cifras=turno_cifras)
+    r = ejecutar_aritmetica(un_paso("sumar", v(2350), v(0)), procedencia=procedencia)
+    assert r.es_error and r.cifras == ()
+    assert "no sale de ninguna herramienta" in r.contenido and "C#" in r.contenido
+
+
+def test_operands_by_id_carry_their_unit_and_origin() -> None:
+    turno_cifras = [
+        cifra("C1", "hipoteca", "ahorro de intereses al año", "1500", "EUR/año", fragment="F1"),
+        cifra("C2", "fiscal", "ahorro en la declaración", "850", "EUR/año", fragment="F2"),
+    ]
+    procedencia = ProcedenciaCifras(cifras=turno_cifras)
+    r = ejecutar_aritmetica(un_paso("sumar", {"cifra": "C1"}, {"cifra": "C2"}), procedencia=procedencia)
+    assert not r.es_error, r.contenido
+    assert r.cifras[0].valor == D("2350.00") and r.cifras[0].unidad == "EUR/año"
+    assert "C1 (1.500,00 €/año) + C2 (850,00 €/año)" in r.contenido
+    assert "- C1: " in r.contenido and "(hipoteca), F1" in r.contenido
+    falta = ejecutar_aritmetica(un_paso("sumar", {"cifra": "C1"}, {"cifra": "C9"}), procedencia=procedencia)
+    assert falta.es_error and "C9" in falta.contenido
+
+
+def test_a_value_is_accepted_from_a_tool_figure_the_users_words_or_a_cited_source() -> None:
+    ledger = EvidenceLedger()
+    ledger.register(text="La deducción es del 15 % de las cantidades satisfechas.", metadata={"source": "BOE-A-1"})
+    procedencia = ProcedenciaCifras(
+        textos_usuario=["pagué 9.040 € de hipoteca"],
+        cifras=[cifra("C1", "hipoteca", "intereses", "4210.55", "EUR")],
+        ledger=ledger,
+    )
+    bien = ejecutar_aritmetica(
+        un_paso("porcentaje", {"valor": "9.040", "unidad": "EUR"}, {"valor": 15, "unidad": "%", "origen": "F1"}),
+        procedencia=procedencia,
+    )
+    assert not bien.es_error, bien.contenido
+    assert bien.cifras[0].valor == D("1356.00") and "literal de la fuente F1" in bien.contenido
+    de_herramienta = ejecutar_aritmetica(un_paso("sumar", v("4210.55"), v(9040)), procedencia=procedencia)
+    assert not de_herramienta.es_error, de_herramienta.contenido
+    otra_cifra = ejecutar_aritmetica(
+        un_paso("porcentaje", v(9040), {"valor": 20, "unidad": "%", "origen": "F1"}), procedencia=procedencia
+    )
+    assert otra_cifra.es_error and "F1 no contiene la cifra 20" in otra_cifra.contenido
+
+
+def test_without_a_turn_the_arguments_are_the_users_own() -> None:
+    """Run directly (the API, the MCP server): no provenance object, the caller is the user."""
+    assert not ejecutar_aritmetica(un_paso("sumar", v(2350), v(1))).es_error
 
 
 # --- loans -------------------------------------------------------------------------------------------------------
 
 
 def test_the_mortgage_question() -> None:
-    r = ejecutar_prestamo(HIPOTECA_ARGS)
+    r = ejecutar_prestamo(HIPOTECA_ARGS, procedencia=ProcedenciaCifras(textos_usuario=[USUARIO_HIPOTECA]))
     assert not r.es_error, r.contenido
-    v = valores(r)
-    assert v["cuota mensual"] == D("872.42")
-    assert v["número de cuotas"] == 300
-    assert v["reducir cuota: nueva cuota mensual"] == D("775.49")
-    assert v["reducir plazo: cuotas menos"] == 47
-    assert v["reducir plazo: intereses ahorrados"] > v["reducir cuota: intereses ahorrados"] > 0
-    assert v["diferencia de intereses ahorrados (plazo − cuota)"] == (
-        v["reducir plazo: intereses ahorrados"] - v["reducir cuota: intereses ahorrados"]
+    v_ = valores(r)
+    assert v_["cuota mensual"] == D("872.42")
+    assert v_["número de cuotas"] == 300
+    assert v_["reducir cuota: nueva cuota mensual"] == D("775.49")
+    assert v_["reducir plazo: cuotas menos"] == 47
+    assert v_["reducir plazo: intereses ahorrados"] > v_["reducir cuota: intereses ahorrados"] > 0
+    assert v_["diferencia de intereses ahorrados (plazo − cuota)"] == (
+        v_["reducir plazo: intereses ahorrados"] - v_["reducir cuota: intereses ahorrados"]
     )
     assert "Tipo fijo del 3,20 %" in r.contenido and "Sin comisiones" in r.contenido
+    assert "capital: dato del usuario" in r.contenido
+
+
+def test_a_loan_with_an_invented_capital_is_refused() -> None:
+    r = ejecutar_prestamo(
+        {**HIPOTECA_ARGS, "capital_eur": "175.000"}, procedencia=ProcedenciaCifras(textos_usuario=[USUARIO_HIPOTECA])
+    )
+    assert r.es_error and "175000" in r.contenido
 
 
 def test_the_loan_reuses_the_mortgage_engine() -> None:
@@ -157,7 +289,6 @@ def test_the_loan_reuses_the_mortgage_engine() -> None:
 
     r = calcular_prestamo(D(100000), D(3), 240, hoy=date(2026, 1, 1))
     assert r.lineas[0].valor == cuota_francesa(D(100000), D(3), 240)
-    # Zero interest: the instalment is capital / n and no interest is paid.
     r0 = calcular_prestamo(D(12000), D(0), 12, hoy=date(2026, 1, 1))
     assert [x.valor for x in r0.lineas[:2]] == [D("1000.00"), D("0.00")]
 
@@ -166,28 +297,29 @@ def test_repaying_after_some_instalments_and_the_schedule() -> None:
     r = calcular_prestamo(
         D(180000), D("3.2"), 300, amortizacion=D(20000), tras_cuota=12, filas_cuadro=3, hoy=date(2026, 1, 1)
     )
-    v = {x.concepto: x.valor for x in r.lineas}
-    assert v["capital pendiente antes de amortizar"] == D("175221.27")
-    assert v["cuota 1: intereses"] == D("480.00")  # 180.000 × 3,2 % / 12
-    assert v["cuota 1: capital amortizado"] == D("392.42")
-    assert "año 1: capital pendiente al final" in v
-    assert len(r.lineas) <= 60  # fits a report
+    v_ = {x.concepto: x.valor for x in r.lineas}
+    assert v_["capital pendiente antes de amortizar"] == D("175221.27")
+    assert v_["cuota 1: intereses"] == D("480.00")
+    assert v_["cuota 1: capital amortizado"] == D("392.42")
+    assert "año 1: capital pendiente al final" in v_
+    assert len(r.lineas) <= 60
 
 
 def test_repaying_everything_cancels_the_loan() -> None:
     r = calcular_prestamo(D(10000), D(5), 24, amortizacion=D(50000), hoy=date(2026, 1, 1))
-    v = {x.concepto: x.valor for x in r.lineas}
-    assert v["reducir plazo: intereses ahorrados"] == v["intereses totales"]
+    v_ = {x.concepto: x.valor for x in r.lineas}
+    assert v_["reducir plazo: intereses ahorrados"] == v_["intereses totales"]
 
 
 @pytest.mark.parametrize(
     "args",
     [
-        {"capital": 0, "tipo_anual_pct": 3, "plazo_meses": 12},
-        {"capital": 1000, "tipo_anual_pct": 40, "plazo_meses": 12},
-        {"capital": 1000, "tipo_anual_pct": 3},
-        {"capital": 1000, "tipo_anual_pct": 3, "plazo_meses": 12, "plazo_anos": 2},
-        {"capital": 1000, "tipo_anual_pct": 3, "plazo_meses": 12, "tras_cuota": 12},
+        {"capital_eur": 0, "tipo_anual_pct": 3, "plazo_meses": 12},
+        {"capital_eur": 1000, "tipo_anual_pct": 40, "plazo_meses": 12},
+        {"capital_eur": 1000, "tipo_anual_pct": 3},
+        {"capital_eur": 1000, "tipo_anual_pct": 3, "plazo_meses": 12, "plazo_anos": 2},
+        {"capital_eur": 1000, "tipo_anual_pct": 3, "plazo_meses": 12, "tras_cuota": 12},
+        {"capital": 1000, "tipo_anual_pct": 3, "plazo_meses": 12},
     ],
 )
 def test_bad_loans_are_errors(args: dict[str, Any]) -> None:
@@ -198,13 +330,16 @@ def test_bad_loans_are_errors(args: dict[str, Any]) -> None:
 
 
 def test_the_specialists_have_the_tools() -> None:
-    assert {"suscripciones_calculo_importes"} <= {h.spec.name for h in SUSCRIPCIONES.herramientas}
-    assert {"hipoteca_calculo_importes", "hipoteca_calculo_prestamo"} <= {h.spec.name for h in HIPOTECA.herramientas}
-    assert "hipoteca_calculo_prestamo" in HIPOTECA.instrucciones and "tipo fijo" in HIPOTECA.instrucciones
-    assert "suscripciones_calculo_importes" in SUSCRIPCIONES.instrucciones
+    from asistente.ambitos.ayudas.modulo import MODULO as AYUDAS
+    from asistente.ambitos.luz.modulo import MODULO as LUZ
     from asistente.nucleo.modulos.registro import problemas_de
 
-    assert problemas_de(HIPOTECA) == [] and problemas_de(SUSCRIPCIONES) == []
+    for modulo in (SUSCRIPCIONES, HIPOTECA, LUZ, AYUDAS):
+        assert f"{modulo.clave}_{ARITMETICA}" in {h.spec.name for h in modulo.herramientas}
+        assert problemas_de(modulo) == []
+    assert f"hipoteca_{PRESTAMO}" in {h.spec.name for h in HIPOTECA.herramientas}
+    assert "hipoteca_calculo_prestamo" in HIPOTECA.instrucciones and "tipo fijo" in HIPOTECA.instrucciones
+    assert "suscripciones_calculo_aritmetica" in SUSCRIPCIONES.instrucciones
 
 
 # --- the figures gate --------------------------------------------------------------------------------------------
@@ -229,89 +364,114 @@ def _informe(resultado: Any, especialista: str, herramienta: str, ledger: Eviden
     )
 
 
-USUARIO_SUSC = "Netflix 13,99, Spotify 10,99, HBO 9,99, gimnasio 39,90, ¿cuánto gasto al año?"
-
-
-def test_the_gate_accepts_the_tools_yearly_total() -> None:
+def test_the_gate_accepts_the_tools_yearly_total_and_rejects_the_models_own() -> None:
     ledger = EvidenceLedger()
     informe = _informe(
-        ejecutar_importes({"operacion": "sumar", "importes": SUSCRIPCIONES_MES}), "suscripciones", IMPORTES, ledger
+        ejecutar_aritmetica(SUSCRIPCIONES_PASOS, procedencia=USUARIO), "suscripciones", ARITMETICA, ledger
     )
-    respuesta = "Gastas 74,87 € al mes, es decir 898,44 € al año [F1]; solo el gimnasio son 478,80 € al año."
-    resultado = revisar_cifras(respuesta, [informe], ledger=ledger, textos_usuario=[USUARIO_SUSC])
-    assert resultado.violaciones == []
-    propias = {c.id: c for c in informe.cifras}
-    usadas = [a for a in resultado.atribuciones if not a.del_usuario]
-    assert usadas and all(
-        a.especialista == "suscripciones" and propias[a.cifra_id].herramienta == IMPORTES for a in usadas
+    bien = revisar_cifras(
+        "Gastas 74,87 € al mes, es decir 898,44 € al año [F1].", [informe], ledger=ledger, textos_usuario=[USUARIO_SUSC]
     )
-
-
-def test_the_gate_rejects_the_models_own_arithmetic() -> None:
-    ledger = EvidenceLedger()
-    sin_herramienta = revisar_cifras("Gastas 898,44 € al año.", [], ledger=ledger, textos_usuario=[USUARIO_SUSC])
-    assert [v.literal for v in sin_herramienta.violaciones] == ["898,44 € al año"]
-    # With the tool's figures, a number the tool did NOT produce is still rejected (wrong total, a semester).
-    informe = _informe(
-        ejecutar_importes({"operacion": "sumar", "importes": SUSCRIPCIONES_MES}), "suscripciones", IMPORTES, ledger
-    )
+    assert bien.violaciones == []
     malo = revisar_cifras(
         "Son 900,00 € al año y 449,22 € al semestre.", [informe], ledger=ledger, textos_usuario=[USUARIO_SUSC]
     )
-    assert sorted(v.literal for v in malo.violaciones) == ["449,22 €", "900,00 € al año"]
+    assert sorted(x.literal for x in malo.violaciones) == ["449,22 €", "900,00 € al año"]
 
 
-def test_the_gate_accepts_the_loan_figures_and_rejects_invented_ones() -> None:
+def test_an_answer_with_an_invented_figure_is_detected_and_logged(caplog: pytest.LogCaptureFixture) -> None:
     ledger = EvidenceLedger()
-    r = ejecutar_prestamo(HIPOTECA_ARGS)
-    informe = _informe(r, "hipoteca", PRESTAMO, ledger)
-    v = valores(r)
-    usuario = "hipoteca 180.000 € al 3,2 % a 25 años, ¿amortizo 20.000 € en cuota o plazo?"
-    plazo = f"{v['reducir plazo: intereses ahorrados']:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-    bien = (
-        f"Con 180.000 € al 3,2 % a 25 años la cuota es 872,42 €/mes. Si amortizas 20.000 € reduciendo plazo "
-        f"ahorras {plazo} € de intereses y terminas 47 meses antes; reduciendo cuota pagas 775,49 €/mes [F1]."
+    informe = _informe(
+        ejecutar_aritmetica(SUSCRIPCIONES_PASOS, procedencia=USUARIO), "suscripciones", ARITMETICA, ledger
     )
-    assert revisar_cifras(bien, [informe], ledger=ledger, textos_usuario=[usuario]).violaciones == []
-    malo = revisar_cifras("La cuota sería de unos 880,00 €/mes.", [informe], ledger=ledger, textos_usuario=[usuario])
-    assert [x.literal for x in malo.violaciones] == ["880,00 €/mes"]
+    with caplog.at_level(logging.WARNING, logger="asistente.nucleo.agent.procedencia"):
+        resultado = auditar_cifras(
+            "Gastas 898,44 € al año [F1], unos 1.100 € si sumas Disney+.",
+            [informe],
+            ledger=ledger,
+            textos_usuario=[USUARIO_SUSC],
+            ambito="sintesis",
+        )
+    assert resultado is not None and [x.literal for x in resultado.violaciones] == ["1.100 €"]
+    (registro,) = [r for r in caplog.records if getattr(r, "evento", None) == "cifras_sin_procedencia"]
+    assert registro.ambito == "sintesis" and registro.violaciones[0]["tipo"] == "cifra_sin_origen"
 
 
-def test_the_brains_own_use_registers_a_fragment_the_gate_reads() -> None:
+def test_the_brains_calculator_combines_two_specialists_and_declares_the_total() -> None:
+    """«Ahorras 1.500 € + 850 €»: written by the model it is a sum nobody verified; computed by the calculator from
+    C1 and C2 it is a figure of the turn with its fragment."""
     ledger = EvidenceLedger()
-    (spec, ejecutar), _ = herramientas_para_cerebro(ledger)
-    assert spec.name == IMPORTES
-    salida = ejecutar({"operacion": "sumar", "importes": SUSCRIPCIONES_MES})
-    assert not salida.is_error and salida.content.startswith("[F1] ")
-    fragmento = ledger.get("F1")
-    assert fragmento is not None and fragmento.authority == "CALCULADORA"
-    cifras = cifras_de_herramienta(IMPORTES, salida.content, ledger)
-    assert D("898.44") in {c.valor for c in cifras}
-    error = ejecutar({"operacion": "sumar", "importes": []})
-    assert error.is_error and ledger.get("F2") is None
+    f1 = ledger.register(text="ahorro de intereses 1.500,00 €/año", metadata={"source": "modulo://hipoteca/x/1"})
+    f2 = ledger.register(text="ahorro en el IRPF 850,00 €/año", metadata={"source": "modulo://fiscal/y/1"})
+    informes = [
+        InformeEspecialista(
+            encargo_id="e1",
+            especialista="hipoteca",
+            nombre="Hipoteca",
+            estado="ok",
+            cifras=[cifra("C1", "hipoteca", "ahorro de intereses", "1500", "EUR/año", fragment=f1.fragment_id)],
+            fragment_ids=[f1.fragment_id],
+        ),
+        InformeEspecialista(
+            encargo_id="e2",
+            especialista="fiscal",
+            nombre="Fiscal",
+            estado="ok",
+            cifras=[cifra("C2", "fiscal", "ahorro en el IRPF", "850", "EUR/año", fragment=f2.fragment_id)],
+            fragment_ids=[f2.fragment_id],
+        ),
+    ]
+    respuesta = "Según Hipoteca ahorras 1.500 €/año [F1]; según Fiscal, 850 €/año [F2]. Juntos suman 2.350 €/año."
+    sin_calculo = revisar_cifras(respuesta, informes, ledger=ledger, textos_usuario=["¿qué ahorro?"])
+    assert [x.tipo for x in sin_calculo.violaciones] == ["suma_no_combinada"]
+
+    procedencia = ProcedenciaCifras(cifras=[c for i in informes for c in i.cifras], ledger=ledger)
+    calculadora = CalculadoraCerebro(ledger=ledger, procedencia=procedencia)
+    (spec, ejecutar), _prestamo = calculadora.herramientas()
+    salida = ejecutar(un_paso("sumar", {"cifra": "C1"}, {"cifra": "C2"}))
+    assert spec.name == ARITMETICA and not salida.is_error and salida.content.startswith("[F3] ")
+    declaradas = calculadora.cifras_de(salida.content)
+    assert declaradas is not None and [(c.valor, c.unidad, c.fragment_id) for c in declaradas] == [
+        (D("2350.00"), "EUR/año", "F3")
+    ]
+    propio = InformeEspecialista(
+        encargo_id="cerebro",
+        especialista="cerebro",
+        nombre="Asistente",
+        estado="ok",
+        cifras=[c.model_copy(update={"id": "C3"}) for c in declaradas],
+        fragment_ids=["F3"],
+    )
+    con_calculo = revisar_cifras(
+        respuesta.replace("2.350 €/año.", "2.350 €/año [F3]."), [*informes, propio], ledger=ledger, textos_usuario=[]
+    )
+    assert con_calculo.violaciones == []
+    assert calculadora.cifras_de("[F1] otra cosa") is None
+    error = ejecutar(un_paso("sumar", v(2350), v(1)))
+    assert error.is_error and ledger.get("F4") is None
 
 
 # --- through the real module specialists -------------------------------------------------------------------------
 
 
 def test_the_subscriptions_specialist_uses_it_without_a_statement() -> None:
-    args = {"operacion": "sumar", "importes": SUSCRIPCIONES_MES}
     proveedor = ProveedorGuion(
         {
             "especialista:suscripciones": [
-                [herramientas(("suscripciones_calculo_importes", args)), texto("Gastas 898,44 € al año [F1].")]
+                [
+                    herramientas((f"suscripciones_{ARITMETICA}", SUSCRIPCIONES_PASOS)),
+                    texto("Gastas 898,44 € al año [F1]."),
+                ]
             ]
         }
     )
-    contexto = turno(proveedor)
+    contexto = turno(proveedor, mensajes=[USUARIO_SUSC])
     encargo = Encargo(id="e1", especialista="suscripciones", pregunta=USUARIO_SUSC)
     (informe,) = Despachador({"suscripciones": EspecialistaDeModulo(SUSCRIPCIONES)}).ejecutar([encargo], contexto)
     assert informe.estado == "ok"
     total = next(c for c in informe.cifras if c.valor == D("898.44"))
     assert (
-        total.herramienta == "suscripciones_calculo_importes"
-        and total.unidad == "EUR/año"
-        and total.fragment_id == "F1"
+        total.herramienta == f"suscripciones_{ARITMETICA}" and total.unidad == "EUR/año" and total.fragment_id == "F1"
     )
     resultado = revisar_cifras(
         "Gastas 898,44 € al año [F1].", [informe], ledger=contexto.ledger, textos_usuario=[USUARIO_SUSC]
@@ -319,17 +479,36 @@ def test_the_subscriptions_specialist_uses_it_without_a_statement() -> None:
     assert resultado.violaciones == []
 
 
+def test_a_specialist_cannot_feed_its_own_arithmetic_to_the_calculator() -> None:
+    """The brain wrote a number into the encargo that the user never said: the specialist's calculator refuses it."""
+    proveedor = ProveedorGuion(
+        {
+            "especialista:suscripciones": [
+                [
+                    herramientas((f"suscripciones_{ARITMETICA}", un_paso("anualizar", v("80,00", "EUR/mes")))),
+                    texto("No he podido calcularlo."),
+                ]
+            ]
+        }
+    )
+    contexto = turno(proveedor, mensajes=[USUARIO_SUSC])
+    encargo = Encargo(id="e1", especialista="suscripciones", pregunta="Pasa 80,00 €/mes a año.")
+    (informe,) = Despachador({"suscripciones": EspecialistaDeModulo(SUSCRIPCIONES)}).ejecutar([encargo], contexto)
+    assert informe.cifras == [] and contexto.ledger.get("F1") is None
+
+
 def test_the_mortgage_specialist_computes_without_a_stored_loan() -> None:
     proveedor = ProveedorGuion(
         {
             "especialista:hipoteca": [
-                [herramientas(("hipoteca_calculo_prestamo", HIPOTECA_ARGS)), texto("Cuota 872,42 €/mes [F1].")]
+                [herramientas((f"hipoteca_{PRESTAMO}", HIPOTECA_ARGS)), texto("Cuota 872,42 €/mes [F1].")]
             ]
         }
     )
-    contexto = turno(proveedor)
+    contexto = turno(proveedor, mensajes=[USUARIO_HIPOTECA])
     encargo = Encargo(id="e1", especialista="hipoteca", pregunta="¿Amortizo 20.000 € en cuota o plazo?")
     (informe,) = Despachador({"hipoteca": EspecialistaDeModulo(HIPOTECA)}).ejecutar([encargo], contexto)
     assert informe.estado == "ok"
-    assert any(c.valor == D("775.49") and c.herramienta == "hipoteca_calculo_prestamo" for c in informe.cifras)
-    assert "Tipo fijo" in (contexto.ledger.get("F1").text if contexto.ledger.get("F1") else "")
+    assert any(c.valor == D("775.49") and c.herramienta == f"hipoteca_{PRESTAMO}" for c in informe.cifras)
+    fragmento = contexto.ledger.get("F1")
+    assert fragmento is not None and "Tipo fijo" in fragmento.text

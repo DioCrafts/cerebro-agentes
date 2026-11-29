@@ -86,6 +86,8 @@ def test_module_satisfies_the_contract_and_the_registry() -> None:
         # What luz asks of the capabilities (browser, mail): modulos/luz/capacidades.py.
         "luz_descargar_consumo",
         "luz_facturas_del_correo",
+        # The audited calculator (asistente/nucleo/calculo).
+        "luz_calculo_aritmetica",
     }
     assert all(h.nombre.startswith("luz_") for h in MODULO.hechos)
     sensibles = {h.nombre for h in MODULO.hechos if h.sensible}

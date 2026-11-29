@@ -109,7 +109,9 @@ def test_pedir_dato_solo_entre_ambitos_que_lo_declaran(ambitos: list[Any]) -> No
     contexto = ContextoModulo(perfil=perfil, hoy=date(2026, 11, 22), registrar=escrito.append)
     respuesta = pedir_dato(ambitos, "fiscal", "hipoteca", "pagos_del_ejercicio", contexto)
     assert respuesta.disponible and respuesta.resultado is not None
-    assert "Capital pendiente" in respuesta.resultado.contenido
+    # The tax module gets what enters the housing deduction's base, with its figures declared.
+    assert "Base de la deducción por vivienda habitual" in respuesta.resultado.contenido
+    assert respuesta.resultado.cifras and respuesta.resultado.cifras[-1].ejercicio is not None
     assert escrito == []  # the owner's tool ran read-only
     hecho = pedir_dato(ambitos, "ayudas", "luz", "tarifa_actual", contexto)
     assert hecho.origen == "hecho:luz_tarifa_actual" and not hecho.disponible

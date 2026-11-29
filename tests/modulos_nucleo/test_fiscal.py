@@ -70,3 +70,34 @@ def test_its_notices_are_the_jobs_notices(tmp_path) -> None:
     assert aviso.sustituye_prefijo == "fin_de_ejercicio:2026:"
     # The inbox keeps writing them exactly as before.
     assert MODULO.ejecutar_en_bandeja(_case(), hoy=NOV, store=store) == {"plazo": 0, "fin_de_ejercicio": 0}
+
+
+def test_la_retencion_de_profesionales_tiene_herramienta_y_sus_cifras_se_leen_bien() -> None:
+    """The engine of art. 95.1 RIRPF had no tool; and the result line writes decimals with a comma, so the figures
+    reader does not take «15.000» (a rate) for fifteen thousand."""
+    from decimal import Decimal
+
+    from asistente.ambitos.fiscal.herramientas import EjecucionFiscal
+    from asistente.nucleo.cerebro.colaboracion.cifras import numeros_de
+
+    ejecucion = EjecucionFiscal(ledger=EvidenceLedger(), case=None)
+    general = ejecucion.manejadores()["calcular_retencion_profesional"]({"ejercicio": 2025})
+    inicio = ejecucion.manejadores()["calcular_retencion_profesional"]({"ejercicio": 2025, "inicio_actividad": True})
+    assert not general.es_error and not inicio.es_error, general.contenido
+    linea = next(x for x in general.contenido.splitlines() if x.startswith("Resultado:"))
+    assert "tipo_porcentaje = 15" in linea and "." not in linea.split("tipo_porcentaje = ")[1].split(";")[0]
+    valores = {n.valor for n in numeros_de(linea)}
+    assert Decimal(15) in valores and Decimal(15000) not in valores
+    assert "tipo_porcentaje = 7" in inicio.contenido
+
+
+def test_las_calculadoras_fiscales_declaran_sus_cifras() -> None:
+    from asistente.ambitos.fiscal.herramientas import EjecucionFiscal
+
+    ejecucion = EjecucionFiscal(ledger=EvidenceLedger(), case=None)
+    resultado = ejecucion.manejadores()["calcular_rendimiento_actividad"](
+        {"ejercicio": 2025, "ingresos_integros": 40000, "suministros": 1200}
+    )
+    assert not resultado.es_error, resultado.contenido
+    assert resultado.cifras and all(c.unidad == "EUR" and c.ejercicio == 2025 for c in resultado.cifras)
+    assert all(c.literal in resultado.contenido for c in resultado.cifras)
