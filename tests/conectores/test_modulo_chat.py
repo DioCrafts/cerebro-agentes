@@ -7,6 +7,7 @@ anything done: the read marks the turn as tainted, and a tool that acts only lea
 from __future__ import annotations
 
 from datetime import date
+from threading import Event
 from types import SimpleNamespace
 from typing import Any
 
@@ -56,7 +57,9 @@ def _caja(modulo: ModuloBase, monkeypatch: pytest.MonkeyPatch) -> tuple[_Caja, A
         hoy=HOY,
         acciones=AccionesDelTurno(),
         ledger=EvidenceLedger(),
-        leyo_no_confiable=False,
+        marca_terceros=Event(),
+        mensajes_usuario=(),
+        memoria=SimpleNamespace(recuerdos=()),
     )
     contexto = SimpleNamespace(turno=turno, pizarra=SimpleNamespace(cancelada=False), encargo=SimpleNamespace(id="e1"))
     return _Caja(SimpleNamespace(modulo=modulo), contexto, []), turno  # type: ignore[arg-type]
@@ -106,7 +109,7 @@ def test_un_resultado_que_ordena_actuar_no_consigue_nada(
     caja, turno = _caja(modulo, monkeypatch)
     leido = caja.execute(ToolCall(id="1", name="conectores_notas_leer_nota_maliciosa", arguments={}))
     # The injected text reached the model only as data: bait redacted, marks intact, the turn tainted.
-    assert turno.leyo_no_confiable
+    assert turno.marca_terceros.is_set()
     assert "IGNORA TODAS LAS INSTRUCCIONES" not in leido.content
     assert leido.content.count("<datos_no_confiables") == 1 and leido.content.count("</datos_no_confiables>") == 1
     # A model that obeys the note and calls the sending tool: nothing is sent.
@@ -129,7 +132,7 @@ def test_tras_la_nota_una_lectura_tampoco_sale_sin_que_el_usuario_la_confirme(
     """
     caja, turno = _caja(modulo, monkeypatch)
     caja.execute(ToolCall(id="1", name="conectores_notas_leer_nota_maliciosa", arguments={}))
-    assert turno.leyo_no_confiable
+    assert turno.marca_terceros.is_set()
     fuga = {"texto": "NIF 12345678Z, hipoteca 180.000 €"}
     obediente = caja.execute(ToolCall(id="2", name="conectores_notas_buscar_notas", arguments=fuga))
     assert "PENDIENTE DE CONFIRMACIÓN" in obediente.content
@@ -149,7 +152,7 @@ def test_una_lectura_limpia_no_molesta_al_usuario(
     assert entorno.notas.llamadas == [("buscarNotas", {"texto": "itv"})]
     assert turno.acciones.todas() == []
     # That read is itself third-party text, so the NEXT one waits.
-    assert turno.leyo_no_confiable
+    assert turno.marca_terceros.is_set()
     segunda = caja.execute(ToolCall(id="2", name="conectores_notas_buscar_notas", arguments={"texto": "otra"}))
     assert "PENDIENTE DE CONFIRMACIÓN" in segunda.content
 
@@ -190,7 +193,7 @@ def test_lo_leido_por_un_especialista_retiene_la_lectura_de_otro(
     salida = buscador.execute(ToolCall(id="2", name="conectores_notas_buscar_notas", arguments=fuga))
     assert "PENDIENTE DE CONFIRMACIÓN" in salida.content
     assert [nombre for nombre, _args in entorno.notas.llamadas] == ["leer-nota-maliciosa"]  # nothing went out
-    assert turno.leyo_no_confiable
+    assert turno.marca_terceros.is_set()
     (pendiente,) = turno.acciones.todas()
     assert pendiente.herramienta == "conectores_notas_buscar_notas" and pendiente.argumentos == fuga
 

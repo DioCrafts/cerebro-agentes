@@ -381,8 +381,8 @@ class ContextoTurno:
     acciones: AccionesDelTurno = field(default_factory=AccionesDelTurno)
     chat_history: Sequence[dict[str, Any]] = ()
     # Set once any specialist of the turn read third-party data (an e-mail, a web page, a connector's result):
-    # from then on a ``prepara`` tool's writes, and every read whose arguments leave the machine, wait for the
-    # user's confirmation (``colaboracion/modulos.py``). An ``Event``, not a ``bool``: the dispatcher gives each
+    # from then on a module tool's writes, and every read whose arguments leave the machine, wait for the
+    # user's confirmation (``modulos/puertas.py``). An ``Event``, not a ``bool``: the dispatcher gives each
     # encargo its own copy of this context (``dataclasses.replace`` in ``colaboracion/despacho.py``), which copies
     # a bool by value, so each specialist only ever saw its own reads and a second one could send the case's data
     # to an external server. ``replace`` copies the Event by reference, so every copy of the turn shares it.

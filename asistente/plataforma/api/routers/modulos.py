@@ -40,11 +40,12 @@ from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
 from asistente.nucleo.eventos import emitir_cambio_modulo
 from asistente.nucleo.memoria.almacen import almacen, tabla_existe
 from asistente.nucleo.memoria.servicio import desde_accion
-from asistente.nucleo.modulos.acciones import AccionPendiente, AccionStore, completar_accion, describir
-from asistente.nucleo.modulos.contrato import ContextoModulo, Modulo, ResultadoHerramienta
+from asistente.nucleo.modulos.acciones import AccionPendiente, AccionStore, completar_accion
+from asistente.nucleo.modulos.contrato import ContextoModulo, Modulo
 from asistente.nucleo.modulos.ganchos import directas_de, ganchos_de, obligatorio
 from asistente.nucleo.modulos.perfil import HechoInvalidoError, perfil_de, registrar_hechos_de_modulo
 from asistente.nucleo.modulos.preferencias import EstadoModulo, estado_para_usuario, modulos_activos_para_caso
+from asistente.nucleo.modulos.puertas import POLITICA_CONFIRMADA, POLITICA_USUARIO, ejecutar_herramienta
 from asistente.nucleo.modulos.registro import registro
 from asistente.nucleo.proactive.bandeja import kind_de
 from asistente.nucleo.proactive.jobs import hoy_en_espana
@@ -378,9 +379,8 @@ def build_router(
                 detail="El módulo de esta acción está desactivado o ya no la ofrece. No se ha hecho nada.",
             )
         herramienta = encontrada[1]
-        # «prepara»: a draft whose writes were held because the turn had read third-party data.
-        if herramienta.efecto not in ("actua", "prepara"):
-            raise HTTPException(status_code=409, detail="Esta herramienta ya no es una acción. No se ha hecho nada.")
+        # Any effect: an action is an «actua», or a call the gates held (a draft's or a read's writes after
+        # third-party data, a connector read whose arguments would have left the machine): ``modulos/puertas.py``.
         if acciones.transicion(accion_id, desde="pendiente", hacia="ejecutando") is None:
             raise HTTPException(status_code=409, detail="Esta acción ya se decidió; no se puede ejecutar de nuevo.")
 
@@ -399,13 +399,16 @@ def build_router(
         )
 
         def ejecutar() -> tuple[str, bool]:
-            try:
-                resultado = herramienta.ejecutar(dict(accion.argumentos), contexto)
-            except HechoInvalidoError as exc:
-                return f"No se pudo completar: {exc}", True
-            if not isinstance(resultado, ResultadoHerramienta):
+            salida = ejecutar_herramienta(
+                modulo, herramienta, accion.argumentos, contexto, politica=POLITICA_CONFIRMADA
+            )
+            if isinstance(salida.excepcion, HechoInvalidoError):
+                return f"No se pudo completar: {salida.excepcion}", True
+            if salida.excepcion is not None:
+                raise salida.excepcion
+            if salida.resultado is None:
                 raise TypeError("la herramienta no devolvió un ResultadoHerramienta")
-            return resultado.contenido, resultado.es_error
+            return salida.resultado.contenido, salida.resultado.es_error
 
         def guardar() -> None:
             if not valores_escritos:
@@ -508,17 +511,6 @@ def build_router(
         # A direct tool runs only inside the central agent (it needs the run's evidence ledger and case).
         if herramienta is None or nombre in directas_de(modulo):
             raise HTTPException(status_code=404, detail="Ese módulo no tiene esa herramienta.")
-        if herramienta.efecto == "actua":
-            accion = acciones.add(
-                AccionPendiente(
-                    case_id=payload.case_id,
-                    modulo=clave,
-                    herramienta=nombre,
-                    argumentos=payload.argumentos,
-                    resumen=describir(modulo.nombre, herramienta.spec.description, payload.argumentos),
-                )
-            )
-            return EjecucionResponse(accion=accion)
         case = cases.get_case(payload.case_id)
         assert case is not None
         escrito: dict[str, Any] = {"case": case, "cambiado": False}
@@ -530,29 +522,31 @@ def build_router(
         contexto = ContextoModulo(
             perfil=perfil_de(case), hoy=hoy_en_espana(), case_id=case.case_id, registrar=registrar
         )
-        try:
-            resultado = herramienta.ejecutar(dict(payload.argumentos), contexto)
-            if not isinstance(resultado, ResultadoHerramienta):
-                raise TypeError("la herramienta no devolvió un ResultadoHerramienta")
-        except HechoInvalidoError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        except Exception as exc:
-            logger.exception("module tool %s failed", nombre)
-            raise HTTPException(status_code=500, detail=f"La herramienta falló: {type(exc).__name__}.") from exc
+        salida = ejecutar_herramienta(
+            modulo,
+            herramienta,
+            payload.argumentos,
+            contexto,
+            politica=POLITICA_USUARIO,
+            bandeja=acciones.add,
+            auditar=lambda evento: cases.append_audit_event(payload.case_id, evento),
+        )
+        if salida.accion is not None:
+            return EjecucionResponse(accion=salida.accion)
+        if isinstance(salida.excepcion, HechoInvalidoError):
+            raise HTTPException(status_code=422, detail=str(salida.excepcion)) from salida.excepcion
+        if salida.excepcion is not None:
+            raise HTTPException(
+                status_code=500, detail=f"La herramienta falló: {type(salida.excepcion).__name__}."
+            ) from salida.excepcion
+        if salida.desenlace == "rechazada":
+            raise HTTPException(status_code=409, detail=salida.mensaje)
+        resultado = salida.resultado
+        if resultado is None:
+            raise HTTPException(status_code=500, detail="La herramienta falló: no devolvió un resultado válido.")
         guardado = bool(escrito["cambiado"]) and not resultado.es_error
         if guardado:
             cases.save_case(escrito["case"])
-        # Only the argument NAMES: an uploaded file (a bank statement) must not be copied into the audit trail.
-        cases.append_audit_event(
-            payload.case_id,
-            {
-                "event_type": "module_tool_run_by_user",
-                "modulo": clave,
-                "herramienta": nombre,
-                "argumentos_recibidos": sorted(payload.argumentos),
-                "es_error": resultado.es_error,
-            },
-        )
         return EjecucionResponse(
             resultado=ResultadoInfo(
                 contenido=resultado.contenido,
