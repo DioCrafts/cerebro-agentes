@@ -2,8 +2,8 @@
 conversation text), the candidate cases of the review queue (masked) and the per-case consent to learn from
 detected mistakes.
 
-Baseline copied byte for byte from ``evaluacion/captura.py``; the triggers wait for ``case_states``. The stores
-import the DDL of versions 3 and 4 from here, so the old-code path and the migrations create the same text.
+Baseline copied byte for byte from ``evaluacion/captura.py``; the triggers wait for ``gemelo_digital``. The stores
+import the DDL of versions 3 and 4 from here, so the store path and the migrations create the same text.
 (Accepted real cases live in a separate private file, ``evaluacion/privado.py``, outside this catalogue.)
 """
 
@@ -21,9 +21,9 @@ TABLA = """
 """
 DISPARADOR = """
     CREATE TRIGGER IF NOT EXISTS evaluacion_feedback_borra_con_el_caso
-    AFTER DELETE ON case_states
+    AFTER DELETE ON gemelo_digital
     BEGIN
-        DELETE FROM evaluacion_feedback WHERE case_id = OLD.case_id;
+        DELETE FROM evaluacion_feedback WHERE case_id = OLD.gemelo_id;
     END
 """
 
@@ -51,10 +51,10 @@ TABLA_APRENDIZAJE = """
 """
 DISPARADOR_CANDIDATOS = """
     CREATE TRIGGER IF NOT EXISTS evaluacion_candidatos_borra_con_el_caso
-    AFTER DELETE ON case_states
+    AFTER DELETE ON gemelo_digital
     BEGIN
-        DELETE FROM evaluacion_candidatos WHERE case_id = OLD.case_id;
-        DELETE FROM evaluacion_aprendizaje WHERE case_id = OLD.case_id;
+        DELETE FROM evaluacion_candidatos WHERE case_id = OLD.gemelo_id;
+        DELETE FROM evaluacion_aprendizaje WHERE case_id = OLD.gemelo_id;
     END
 """
 
@@ -79,12 +79,12 @@ PROPIETARIO = Propietario(
             "esquema_inicial",
             (TABLA, "CREATE INDEX IF NOT EXISTS idx_evaluacion_feedback_case ON evaluacion_feedback(case_id)"),
         ),
-        Migracion(2, "borrar_con_el_caso", (DISPARADOR,), requiere_tablas=("case_states",)),
+        Migracion(2, "borrar_con_el_caso", (DISPARADOR,), requiere_tablas=("gemelo_digital",)),
         Migracion(
             3,
             "candidatos_y_aprendizaje",
             (TABLA_CANDIDATOS, INDICE_CANDIDATOS_CASO, INDICE_CANDIDATOS_GRUPO, TABLA_APRENDIZAJE),
         ),
-        Migracion(4, "candidatos_con_el_caso", (DISPARADOR_CANDIDATOS,), requiere_tablas=("case_states",)),
+        Migracion(4, "candidatos_con_el_caso", (DISPARADOR_CANDIDATOS,), requiere_tablas=("gemelo_digital",)),
     ),
 )

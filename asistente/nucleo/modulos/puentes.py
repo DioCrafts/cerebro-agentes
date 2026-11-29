@@ -33,7 +33,8 @@ import importlib
 import logging
 from typing import Any
 
-from asistente.nucleo.decision.schemas import CaseState, parse_fiscal_year
+from asistente.nucleo.decision.schemas import parse_fiscal_year
+from asistente.nucleo.gemelo.modelo import GemeloDigital
 from asistente.nucleo.modulos.contrato import ContextoModulo, Modulo
 from asistente.nucleo.modulos.perfil import perfil_de
 
@@ -58,7 +59,7 @@ def eur(amount: Decimal) -> str:
     return f"{text} €"
 
 
-def _hipoteca(case: CaseState, perfil: dict[str, Any], hoy: date) -> PropuestaHecho | None:
+def _hipoteca(gemelo: GemeloDigital, perfil: dict[str, Any], hoy: date) -> PropuestaHecho | None:
     if HECHO_VIVIENDA_PRE2013 in perfil:
         return None
     prestamo = perfil.get("hipoteca_prestamo")
@@ -66,9 +67,10 @@ def _hipoteca(case: CaseState, perfil: dict[str, Any], hoy: date) -> PropuestaHe
         return None
     if prestamo.get("vivienda_habitual") is False:
         return None
-    ejercicio = parse_fiscal_year(case.tax_period) or hoy.year
+    raw_ej = gemelo.obtener_metadato_dominio("fiscal", "ejercicio") or perfil.get("periodo_fiscal")
+    ejercicio = (parse_fiscal_year(str(raw_ej)) if raw_ej is not None else None) or hoy.year
     pagos_del_ejercicio = importlib.import_module("asistente.ambitos.hipoteca").pagos_del_ejercicio
-    pagos = pagos_del_ejercicio(ContextoModulo(perfil=perfil, hoy=hoy, case_id=case.case_id), ejercicio)
+    pagos = pagos_del_ejercicio(ContextoModulo(perfil=perfil, hoy=hoy, case_id=gemelo.gemelo_id), ejercicio)
     if not pagos:
         return None
     from asistente.ambitos.hipoteca.deduccion import base_deducible, cargar_fundamento, importes_deducibles
@@ -138,8 +140,7 @@ def _fecha_larga(dia: date) -> str:
     return f"{dia.day} de {_MESES[dia.month - 1]} de {dia.year}"
 
 
-Puente = Callable[[CaseState, dict[str, Any], date], PropuestaHecho | None]
-# The mortgage module declares this bridge (``Ganchos.puentes``, contract v2); the table is the v1 adapter's.
+Puente = Callable[[GemeloDigital, dict[str, Any], date], PropuestaHecho | None]
 proponer_vivienda_pre2013: Puente = _hipoteca
 PUENTES: dict[str, Puente] = {"hipoteca": _hipoteca}
 
@@ -154,20 +155,20 @@ def fuente_de(propuesta: PropuestaHecho) -> str:
     return f"puente:{propuesta.modulo}"
 
 
-def propuestas_para(case: CaseState, modulos: Sequence[Modulo], *, hoy: date) -> list[PropuestaHecho]:
-    """Proposals for this case from the active modules' bridges. A failing bridge is logged and skipped."""
-    perfil = perfil_de(case)
+def propuestas_para(gemelo: GemeloDigital, modulos: Sequence[Modulo], *, hoy: date) -> list[PropuestaHecho]:
+    """Proposals for this digital twin from the active modules' bridges."""
+    perfil = perfil_de(gemelo)
     out: list[PropuestaHecho] = []
     from asistente.nucleo.modulos.ganchos import ganchos_de
 
     for modulo in modulos:
         for puente in ganchos_de(modulo).puentes:
             if puente.destino != "fiscal":
-                continue  # only tax facts are proposed here (``GET /propuestas``)
+                continue
             try:
-                propuesta = puente.proponer(case, perfil, hoy)
+                propuesta = puente.proponer(gemelo, perfil, hoy)
             except Exception:
-                logger.exception("Tax bridge of module %s failed for case %s", modulo.clave, case.case_id)
+                logger.exception("Tax bridge of module %s failed for gemelo %s", modulo.clave, gemelo.gemelo_id)
                 continue
             if propuesta is not None:
                 out.append(propuesta)

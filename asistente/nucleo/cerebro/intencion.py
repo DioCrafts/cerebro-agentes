@@ -72,7 +72,7 @@ from asistente.nucleo.memoria.modelo import normalizar_texto
 
 if TYPE_CHECKING:  # pragma: no cover
     from asistente.nucleo.agent.providers.base import LLMProvider
-    from asistente.nucleo.decision.schemas import CaseState
+    from asistente.nucleo.gemelo.modelo import GemeloDigital
 
 logger = logging.getLogger(__name__)
 
@@ -360,7 +360,7 @@ def senales(
     consulta: str,
     fichas: Sequence[FichaEspecialista],
     *,
-    case: CaseState | None = None,
+    gemelo: GemeloDigital | None = None,
     vocab: Vocabulario | None = None,
 ) -> Senales:
     """The deterministic signals of ``consulta`` for these ACTIVE specialists."""
@@ -395,9 +395,9 @@ def senales(
             s.coincidencias.setdefault(clave, []).append(termino.texto)
         else:
             s.inactivos[clave] = s.inactivos.get(clave, 0.0) + peso
-    # The module's facts in the case: a small prior, only to break ties between real candidates.
-    if case is not None:
-        nombres = {f.name for f in getattr(case, "facts", ()) or ()}
+    # The module's facts in the digital twin: a small prior, only to break ties between real candidates.
+    if gemelo is not None:
+        nombres = {f.name for f in getattr(gemelo, "facts", ()) or ()}
         for ficha in fichas:
             if ficha.clave in s.puntuaciones and any(h in nombres for h in ficha.hechos):
                 s.puntuaciones[ficha.clave] += vocab.pesos["previo_hechos"]
@@ -584,14 +584,14 @@ def por_reglas(
     fichas: Sequence[FichaEspecialista],
     *,
     chat_history: Sequence[Mapping[str, Any]] | None = None,
-    case: CaseState | None = None,
+    gemelo: GemeloDigital | None = None,
     vocab: Vocabulario | None = None,
     _profundidad: int = 0,
 ) -> tuple[Senales, _Regla]:
     """The rules alone: (signals, reading). ``reading.intencion`` is set only when the rules are confident."""
     vocab = vocab or vocabulario()
     por_clave = {f.clave: f for f in fichas}
-    s = senales(consulta, fichas, case=case, vocab=vocab)
+    s = senales(consulta, fichas, gemelo=gemelo, vocab=vocab)
     ranking = s.ranking()
     top_clave, top = ranking[0] if ranking else ("", 0.0)
     segundo = ranking[1][1] if len(ranking) > 1 else 0.0
@@ -689,7 +689,7 @@ def por_reglas(
             previo = anteriores[-1]
             historial_previo = _hasta_el_ultimo_usuario(chat_history)
             _s, lectura = por_reglas(
-                previo, fichas, chat_history=historial_previo, case=case, vocab=vocab, _profundidad=_profundidad + 1
+                previo, fichas, chat_history=historial_previo, gemelo=gemelo, vocab=vocab, _profundidad=_profundidad + 1
             )
             heredada = lectura.intencion
             if heredada is not None and heredada.tipo not in ("charla", "fuera_de_ambito"):
@@ -1036,10 +1036,10 @@ def _terminos(texto: str, patrones: Iterable[tuple[str, re.Pattern[str]]]) -> li
     return list(vistos)
 
 
-def _comunidad_del_caso(case: CaseState | None) -> list[str]:
-    if case is None:
+def _comunidad_del_caso(gemelo: GemeloDigital | None) -> list[str]:
+    if gemelo is None:
         return []
-    valores = [str(h.value) for h in case.facts if h.name == "comunidad_autonoma" and isinstance(h.value, str)]
+    valores = [str(h.value) for h in gemelo.facts if h.name == "comunidad_autonoma" and isinstance(h.value, str)]
     return _nombrados(" ".join(plano(v) for v in valores), _patrones_dificultad()["comunidades"])
 
 
@@ -1047,22 +1047,24 @@ def senales_de_dificultad(
     consulta: str,
     comprension: Comprension,
     *,
-    case: CaseState | None = None,
+    gemelo: GemeloDigital | None = None,
     hoy: date | None = None,
 ) -> SenalesDificultad:
     """The cheap signals of this turn's difficulty: the plan, the rules' signals and plain patterns over the text.
 
-    Domains are the plan's specialists (or, with no plan yet, the rules' candidates); the case adds its
-    autonomous community and tax year. No model is called.
+    Domains are the plan's specialists (or, with no plan yet, the rules' candidates); the digital twin adds its
+    autonomous community and fiscal year metadata. No model is called.
     """
     texto = plano(consulta[:_MAX_PREGUNTA])
     patrones = _patrones_dificultad()
     intencion = comprension.intencion
     dominios = list(dict.fromkeys(e.especialista for e in intencion.encargos)) or comprension.senales.candidatos()
-    comunidades = list(dict.fromkeys([*_nombrados(texto, patrones["comunidades"]), *_comunidad_del_caso(case)]))
+    comunidades = list(dict.fromkeys([*_nombrados(texto, patrones["comunidades"]), *_comunidad_del_caso(gemelo)]))
     anios = [int(a) for a in _ANIO.findall(texto)]
-    if case is not None and re.fullmatch(r"(19|20)\d\d", case.tax_period.strip()):
-        anios.append(int(case.tax_period.strip()))
+    if gemelo is not None:
+        periodo = str(gemelo.obtener_metadato_dominio("fiscal", "ejercicio") or "").strip()
+        if re.fullmatch(r"(19|20)\d\d", periodo):
+            anios.append(int(periodo))
     return SenalesDificultad(
         dominios=tuple(dominios),
         tributos=tuple(_nombrados(texto, patrones["tributos"])),
@@ -1103,14 +1105,14 @@ class Entendimiento:
         consulta: str,
         *,
         chat_history: Sequence[Mapping[str, Any]] | None = None,
-        case: CaseState | None = None,
+        gemelo: GemeloDigital | None = None,
     ) -> Comprension:
         """The plan for ``consulta`` with the turn's difficulty and its reason (logged and kept in the result)."""
-        comprension = self._comprender(consulta, chat_history=chat_history, case=case)
+        comprension = self._comprender(consulta, chat_history=chat_history, gemelo=gemelo)
         hoy = self._hoy() if self._hoy is not None else None
         try:
             comprension.dificultad = evaluar_dificultad(
-                senales_de_dificultad(consulta, comprension, case=case, hoy=hoy)
+                senales_de_dificultad(consulta, comprension, gemelo=gemelo, hoy=hoy)
             )
         except ValueError:  # an invalid LLM_DIFICULTAD_FIJA: the turn goes on without a difficulty, loudly
             logger.exception("turn difficulty not computed")
@@ -1123,9 +1125,9 @@ class Entendimiento:
         consulta: str,
         *,
         chat_history: Sequence[Mapping[str, Any]] | None,
-        case: CaseState | None,
+        gemelo: GemeloDigital | None,
     ) -> Comprension:
-        s, regla = por_reglas(consulta, self._fichas, chat_history=chat_history, case=case, vocab=self._vocab)
+        s, regla = por_reglas(consulta, self._fichas, chat_history=chat_history, gemelo=gemelo, vocab=self._vocab)
         if regla.intencion is not None:
             return self._final(Comprension(regla.intencion, s, motivo=f"reglas: {regla.motivo}"), regla.candidatos)
         if not self._usar_modelo or self._proveedor is None:

@@ -94,16 +94,20 @@
         # shell
         devshells.default = {
           name = "cerebro-agentes";
-          packages = with pkgsUnstable; [
-            httpie
-            playwright
-            uv
-            nodejs_22
-            poppler
-            python314
-            stdenv
-            tesseract
-          ];
+          packages =
+            (with pkgsUnstable; [
+              httpie
+              onnxruntime
+              playwright
+              uv
+              nodejs_22
+              poppler
+              python314
+              stdenv
+            ])
+            ++ lib.optionals pkgsUnstable.stdenv.isLinux [
+              pkgsUnstable.bubblewrap
+            ];
           commands = with lib;
           with builtins; let
             uvCommand = {

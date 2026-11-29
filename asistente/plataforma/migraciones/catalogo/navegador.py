@@ -7,7 +7,7 @@
 * ``navegador_inicios`` — when each user (SHA-256 of the key) started a task, for the 24-hour limit;
   rows older than 24 hours are purged.
 
-Both go with the case (trigger on ``case_states``, deferred until that table exists).
+Both go with the twin (trigger on ``gemelo_digital``, deferred until that table exists).
 """
 
 from __future__ import annotations
@@ -37,10 +37,10 @@ INICIOS = """CREATE TABLE IF NOT EXISTS navegador_inicios (
     tarea_id TEXT,
     case_id TEXT
 )"""
-DISPARADOR = """CREATE TRIGGER IF NOT EXISTS navegador_borrar_con_caso AFTER DELETE ON case_states
+DISPARADOR = """CREATE TRIGGER IF NOT EXISTS navegador_borrar_con_caso AFTER DELETE ON gemelo_digital
 BEGIN
-    DELETE FROM navegador_tareas WHERE case_id = OLD.case_id;
-    UPDATE navegador_inicios SET tarea_id = NULL, case_id = NULL WHERE case_id = OLD.case_id;
+    DELETE FROM navegador_tareas WHERE case_id = OLD.gemelo_id;
+    UPDATE navegador_inicios SET tarea_id = NULL, case_id = NULL WHERE case_id = OLD.gemelo_id;
 END"""
 
 PROPIETARIO = Propietario(
@@ -60,6 +60,6 @@ PROPIETARIO = Propietario(
                 "CREATE INDEX IF NOT EXISTS idx_navegador_inicios ON navegador_inicios(clave_usuario, momento)",
             ),
         ),
-        Migracion(2, "borrar_con_el_caso", (DISPARADOR,), requiere_tablas=("case_states",)),
+        Migracion(2, "borrar_con_el_caso", (DISPARADOR,), requiere_tablas=("gemelo_digital",)),
     ),
 )

@@ -1,4 +1,4 @@
-"""Native Personal Digital Twin (``GemeloDigital``) HTTP API router — zero ``CaseState`` transport wrapper.
+"""Native Personal Digital Twin (``GemeloDigital``) HTTP API router.
 
 Exposes domain-agnostic endpoints directly over :class:`asistente.nucleo.gemelo.modelo.GemeloDigital` and
 :class:`asistente.nucleo.gemelo.almacen.AlmacenGemelo`:
@@ -98,7 +98,16 @@ class TurnoGemeloResponse(BaseModel):
 
 def serializar_gemelo(gemelo: GemeloDigital) -> GemeloResponse:
     datos = gemelo.a_dict()
-    return GemeloResponse(**datos)
+    return GemeloResponse(
+        gemelo_id=datos["gemelo_id"],
+        user_id=datos.get("user_id"),
+        version=datos["version"],
+        entidades=datos["entidades"],
+        relaciones=datos["relaciones"],
+        series=datos["series"],
+        metadatos_dominio=datos["metadatos_dominio"],
+        actualizado_el=datos["actualizado_el"],
+    )
 
 
 def obtener_o_crear_gemelo(

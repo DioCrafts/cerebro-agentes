@@ -71,7 +71,7 @@ from asistente.nucleo.consejo.seudonimos import (
 if TYPE_CHECKING:  # pragma: no cover
     from asistente.nucleo.agent.providers.base import LLMProvider
     from asistente.nucleo.cerebro.contrato import ProveedorMemoria
-    from asistente.nucleo.decision.schemas import CaseState
+    from asistente.nucleo.gemelo.modelo import GemeloDigital
     from asistente.nucleo.memoria.modelo import Decision
     from asistente.nucleo.modulos.contrato import Modulo
 
@@ -388,7 +388,7 @@ def elegir_especialistas(
     especialistas: Mapping[str, Especialista],
     *,
     modulos: Sequence[Modulo] = (),
-    case: CaseState | None = None,
+    gemelo: GemeloDigital | None = None,
     ambitos: Sequence[str] = (),
 ) -> list[str]:
     """The specialists the decision needs: the brain's understanding rules over the question and its options (no
@@ -400,7 +400,7 @@ def elegir_especialistas(
     fichas = [FichaEspecialista.de(e, por_modulo.get(c)) for c, e in especialistas.items()]
     elegidos: list[str] = []
     try:
-        elegidos = senales(texto, fichas, case=case).candidatos()
+        elegidos = senales(texto, fichas, gemelo=gemelo).candidatos()
     except Exception:  # the vocabulary is optional here: fall back to the named domains
         logger.exception("understanding rules unavailable for the dossier")
     for ambito in ambitos:
@@ -452,14 +452,14 @@ class ResultadoInstruccion:
     planteamiento: Planteamiento
 
 
-def _decisiones(case: CaseState | None) -> list[Decision]:
-    if case is None:
+def _decisiones(gemelo: GemeloDigital | None) -> list[Decision]:
+    if gemelo is None:
         return []
     try:
         from asistente.nucleo.memoria.servicio import decisiones_del_caso
         from asistente.plataforma import settings
 
-        return decisiones_del_caso(str(settings.DECISION_STATE_DB_PATH), case.case_id)
+        return decisiones_del_caso(str(settings.DECISION_STATE_DB_PATH), gemelo.gemelo_id)
     except Exception:  # the decisions memory is optional: the dossier says nothing about it then
         logger.exception("decisions memory unavailable for the dossier")
         return []
@@ -496,8 +496,8 @@ def restricciones_de(
     return salida
 
 
-# A remembered fact that states a leaning («prefiere…», «no quiere…», «le gusta…»): Hindsight stores preferences as
-# ordinary facts, so the dossier recognises them by their wording.
+# A remembered fact that states a leaning («prefiere…», «no quiere…», «le gusta…»): conversational memory stores
+# preferences as ordinary facts, so the dossier recognises them by their wording.
 _ES_INCLINACION = re.compile(
     r"\b(prefier\w*|no\s+quier\w*|quier\w*|le\s+gust\w*|no\s+le\s+gust\w*|evit\w*|descart\w*|odi\w*)\b",
     re.IGNORECASE,
@@ -505,14 +505,14 @@ _ES_INCLINACION = re.compile(
 
 
 def _recuerdos(
-    memoria: ProveedorMemoria | None, *, case: CaseState | None, user_id: str | None, consulta: str
+    memoria: ProveedorMemoria | None, *, gemelo: GemeloDigital | None, user_id: str | None, consulta: str
 ) -> BloqueMemoria:
     if memoria is None:
         return BloqueMemoria()
     try:
         bloque = memoria.recuperar(
-            case_id=case.case_id if case is not None else None,
-            user_id=user_id or (case.user_id if case is not None else None),
+            case_id=gemelo.gemelo_id if gemelo is not None else None,
+            user_id=user_id or (gemelo.user_id if gemelo is not None else None),
             consulta=consulta,
             limite=8,
         )
@@ -525,7 +525,7 @@ def _recuerdos(
 def instruir(
     pregunta: str,
     *,
-    case: CaseState | None,
+    gemelo: GemeloDigital | None,
     modulos: Sequence[Modulo] | None,
     proveedor_para: Callable[[str], LLMProvider],
     preferencia_usuario: str | None,
@@ -594,7 +594,7 @@ def instruir(
             disponibles = {}
     texto_eleccion = " ".join([pregunta_neutral, *(o.descripcion for o in lista_opciones)])
     claves = elegir_especialistas(
-        texto_eleccion, disponibles, modulos=list(modulos or []), case=case, ambitos=planteamiento.ambitos
+        texto_eleccion, disponibles, modulos=list(modulos or []), gemelo=gemelo, ambitos=planteamiento.ambitos
     )
     ledger = EvidenceLedger()
     informes: list[InformeEspecialista] = []
@@ -602,7 +602,7 @@ def instruir(
     if claves:
         encargos = [encargo_para(c, i, pregunta_neutral, lista_opciones) for i, c in enumerate(claves, start=1)]
         contexto = ContextoTurno(
-            expediente=ExpedienteCompartido(case.model_copy(deep=True) if case is not None else None),
+            expediente=ExpedienteCompartido(gemelo.model_copy(deep=True) if gemelo is not None else None),
             ledger=ledger,
             hoy=hoy,
             emit=emit or (lambda *a, **k: None),
@@ -658,17 +658,17 @@ def instruir(
     from asistente.nucleo.modulos.perfil import perfil_de
 
     try:
-        perfil = perfil_de(case)
+        perfil = perfil_de(gemelo)
     except Exception:
         logger.exception("profile unreadable for the dossier")
         perfil = {}
     dominios = list(dict.fromkeys([*claves, *planteamiento.ambitos]))
     perfil_minimo, anonimizado = seudonimizar_perfil(perfil, dominios=dominios, hoy=hoy)
-    lista_decisiones = list(decisiones) if decisiones is not None else _decisiones(case)
+    lista_decisiones = list(decisiones) if decisiones is not None else _decisiones(gemelo)
     restricciones = restricciones_de(lista_decisiones, dominios=dominios, hoy=hoy, hechos=perfil, notas=notas)
     preferencia = preferencia_usuario.strip() if preferencia_usuario and preferencia_usuario.strip() else None
     preferencia = preferencia or planteamiento.preferencia
-    bloque = _recuerdos(memoria, case=case, user_id=user_id, consulta=pregunta)
+    bloque = _recuerdos(memoria, gemelo=gemelo, user_id=user_id, consulta=pregunta)
     palabras_opciones = set().union(*(_palabras(o.descripcion) for o in lista_opciones)) if lista_opciones else set()
     anadidos_pref: list[str] = []
     for n, recuerdo in enumerate(bloque.recuerdos, start=1):
@@ -719,7 +719,7 @@ def instruir(
 def construir_expediente(
     pregunta: str,
     *,
-    case: CaseState | None,
+    gemelo: GemeloDigital | None,
     modulos: Sequence[Modulo] | None,
     proveedor_para: Callable[[str], LLMProvider],
     preferencia_usuario: str | None,
@@ -730,7 +730,7 @@ def construir_expediente(
     the gates need). Extra keyword arguments are :func:`instruir`'s."""
     return instruir(
         pregunta,
-        case=case,
+        gemelo=gemelo,
         modulos=modulos,
         proveedor_para=proveedor_para,
         preferencia_usuario=preferencia_usuario,

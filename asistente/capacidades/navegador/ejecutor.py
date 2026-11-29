@@ -359,7 +359,7 @@ class Ejecutor:
             contexto.route("**/*", self._ruta)
             try:
                 contexto.route_web_socket("**/*", self._ruta_ws)
-            except AttributeError, PlaywrightError:
+            except (AttributeError, PlaywrightError):
                 # Without the filter a page could open a websocket to any host and carry data out of the
                 # allowed origins: the task does not run (Playwright >= 1.48 is required).
                 resultado.estado = "fallido"
@@ -445,7 +445,7 @@ class Ejecutor:
         self._evento(
             "entregado",
             "El agente ha terminado. La ventana es tuya: revisa el formulario y, si quieres, fírmalo y envíalo tú. "
-            "HaciendaGPT no lo hará. Ciérrala cuando acabes.",
+            "El asistente no lo hará. Ciérrala cuando acabes.",
         )
         limite = time.monotonic() + self.entrega_max_s
         while time.monotonic() < limite and not self.cerrar.is_set() and not self.cancelar.is_set():

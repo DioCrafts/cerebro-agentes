@@ -1,6 +1,6 @@
 """``asistente.nucleo.memoria`` (``DecisionStore``): the user's decisions and their history.
 
-Baseline copied byte for byte from ``memoria/almacen.py``. The erasure trigger hangs on ``case_states``,
+Baseline copied byte for byte from ``memoria/almacen.py``. The erasure trigger hangs on ``gemelo_digital``,
 so (as the store always did) it waits until that table exists: version 2 is deferred until then.
 """
 
@@ -29,10 +29,10 @@ DECISIONES_HISTORIAL = """
         )
         """
 DISPARADOR = """
-        CREATE TRIGGER IF NOT EXISTS decisiones_borrar_con_caso AFTER DELETE ON case_states
+        CREATE TRIGGER IF NOT EXISTS decisiones_borrar_con_caso AFTER DELETE ON gemelo_digital
         BEGIN
-            DELETE FROM decisiones WHERE case_id = OLD.case_id;
-            DELETE FROM decisiones_historial WHERE case_id = OLD.case_id;
+            DELETE FROM decisiones WHERE case_id = OLD.gemelo_id;
+            DELETE FROM decisiones_historial WHERE case_id = OLD.gemelo_id;
         END
         """
 
@@ -53,6 +53,6 @@ PROPIETARIO = Propietario(
                 "CREATE INDEX IF NOT EXISTS idx_decisiones_historial_case ON decisiones_historial(case_id, seq)",
             ),
         ),
-        Migracion(2, "borrar_con_el_caso", (DISPARADOR,), requiere_tablas=("case_states",)),
+        Migracion(2, "borrar_con_el_caso", (DISPARADOR,), requiere_tablas=("gemelo_digital",)),
     ),
 )

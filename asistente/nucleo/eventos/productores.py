@@ -1,12 +1,12 @@
 """Where events come from: one-line hooks in the places where something happens.
 
-* **Profile facts** — every path that changes a case's facts (``PUT/DELETE /cases/{id}/facts``, the
+* **Profile facts** — every path that changes a twin's facts (``PUT/DELETE /gemelo/{id}/facts``, the
   advisor's ``registrar_hechos``, a module tool, a document's facts the user accepted, a module switched
-  off with its data) ends in ``SQLiteCaseStateStore.save_case``. :func:`instalar` hooks into it: the hook
+  off with its data) ends in ``AlmacenGemelo.guardar``. :func:`instalar` hooks into it: the hook
   compares the facts being saved with the stored ones and writes ``perfil.cambiado`` (and
   ``cargos.importados`` for the detected charges) on the store's own connection, inside the transaction
-  that saves the case. The event exists if and only if the change was committed. Only fact NAMES go in.
-* **Erasure** — deleting a case deletes its events, deliveries and timers in the same transaction.
+  that saves the twin. The event exists if and only if the change was committed. Only fact NAMES go in.
+* **Erasure** — deleting a twin deletes its events, deliveries and timers in the same transaction.
 * **Global and module events** — :func:`emitir_novedades` (``boe-novedades``),
   :func:`emitir_cambio_normativo` (``boe-impact``, ``proactive.impacto.procesar_eventos``), :func:`emitir_indices`
   (``hipoteca.indices actualizar``) and :func:`emitir_cambio_modulo` (``PUT /me/modulos/{clave}``) write
@@ -73,51 +73,55 @@ def _valores(payload: Mapping[str, Any]) -> dict[str, str]:
 
 
 def cambios(antes: Mapping[str, Any] | None, despues: Mapping[str, Any]) -> tuple[list[str], list[str]]:
-    """(facts set or changed, facts removed) between two case payloads; the fiscal year counts as a fact."""
+    """(facts set or changed, facts removed) between two twin payloads; the fiscal year counts as a fact."""
     viejos = _valores(antes or {})
     nuevos = _valores(despues)
     cambiados = {n for n, v in nuevos.items() if viejos.get(n) != v}
-    if antes is not None and antes.get("tax_period") != despues.get("tax_period"):
+    ej_antes = ((antes or {}).get("metadatos_dominio") or {}).get("fiscal", {}).get("ejercicio")
+    ej_despues = (despues.get("metadatos_dominio") or {}).get("fiscal", {}).get("ejercicio")
+    if antes is not None and ej_antes != ej_despues:
         cambiados.add("periodo_fiscal")
     return sorted(cambiados), sorted(set(viejos) - set(nuevos))
 
 
-def al_guardar_caso(conn: sqlite3.Connection, case: Any) -> None:
-    """``save_case`` hook: write the profile events of this save on the store's transaction."""
+def al_guardar_caso(conn: sqlite3.Connection, gemelo: Any) -> None:
+    """``AlmacenGemelo.guardar`` hook: write the profile events of this save on the store's transaction."""
     if not activos():
         return
     ruta = ""
     try:
-        fila = conn.execute("SELECT payload_json FROM case_states WHERE case_id = ?", (case.case_id,)).fetchone()
+        fila = conn.execute(
+            "SELECT payload_json FROM gemelo_digital WHERE gemelo_id = ?", (gemelo.gemelo_id,)
+        ).fetchone()
         antes = json.loads(fila[0]) if fila is not None else None
-        cambiados, borrados = cambios(antes, json.loads(case.model_dump_json()))
+        cambiados, borrados = cambios(antes, json.loads(gemelo.model_dump_json()))
         if not (cambiados or borrados):
             return
         ruta = _ruta(conn)
         _asegurar_tablas(conn, ruta)
         cargos = [n for n in cambiados if n in HECHOS_DE_CARGOS]
         if cargos:
-            emitir_en(conn, CARGOS_IMPORTADOS, case_id=case.case_id, payload={"hechos": cargos})
+            emitir_en(conn, CARGOS_IMPORTADOS, case_id=gemelo.gemelo_id, payload={"hechos": cargos})
         resto = [n for n in cambiados if n not in HECHOS_DE_CARGOS]
         if resto or borrados:
-            emitir_en(conn, PERFIL_CAMBIADO, case_id=case.case_id, payload={"hechos": resto, "borrados": borrados})
+            emitir_en(conn, PERFIL_CAMBIADO, case_id=gemelo.gemelo_id, payload={"hechos": resto, "borrados": borrados})
     except Exception:
         # Never block the user's save: the daily run will catch up with what this event would have woken.
-        logger.exception("Could not write the profile event of a case save")
+        logger.exception("Could not write the profile event of a twin save")
         with _lock:
             _rutas_con_tablas.discard(ruta)
         return
     despacho.despertar(ruta)
 
 
-def al_borrar_caso(conn: sqlite3.Connection, case_id: str) -> None:
-    """``delete_case`` hook: the case's events go with it (an error aborts the erasure, to be retried)."""
-    borrar_caso_en(conn, case_id)
+def al_borrar_caso(conn: sqlite3.Connection, gemelo_id: str) -> None:
+    """``AlmacenGemelo.borrar`` hook: the twin's events go with it (an error aborts the erasure, to be retried)."""
+    borrar_caso_en(conn, gemelo_id)
 
 
 def instalar() -> None:
-    """Hook the bus into the case store (idempotent). The API calls it at start-up."""
-    from asistente.nucleo.decision import state_store_sqlite as almacen
+    """Hook the bus into ``AlmacenGemelo`` (idempotent). The API calls it at start-up."""
+    from asistente.nucleo.gemelo import almacen
 
     if al_guardar_caso not in almacen.AL_GUARDAR:
         almacen.AL_GUARDAR.append(al_guardar_caso)
@@ -126,7 +130,7 @@ def instalar() -> None:
 
 
 def desinstalar() -> None:
-    from asistente.nucleo.decision import state_store_sqlite as almacen
+    from asistente.nucleo.gemelo import almacen
 
     while al_guardar_caso in almacen.AL_GUARDAR:
         almacen.AL_GUARDAR.remove(al_guardar_caso)
@@ -135,7 +139,7 @@ def desinstalar() -> None:
 
 
 def instalado() -> bool:
-    from asistente.nucleo.decision import state_store_sqlite as almacen
+    from asistente.nucleo.gemelo import almacen
 
     return al_guardar_caso in almacen.AL_GUARDAR
 

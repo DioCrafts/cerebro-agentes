@@ -265,7 +265,7 @@ def ejecutar_caso(
                     proveedor=provider,
                     verificador=verificador,
                     modulos=modulos,
-                    case=caso_estado,
+                    gemelo=caso_estado,
                     memoria=memoria_para(caso),
                 )
             if result is not None:

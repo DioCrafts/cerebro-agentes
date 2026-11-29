@@ -18,8 +18,8 @@ once. A worker writes results only while it still holds the lease (``arriendo_id
 or taken over after the lease expired, never gets a stale result. At most one session per case runs at a time
 (the claim skips a case with a live lease).
 
-Isolation: every read and write takes ``case_id`` (the API passes the case it already checked belongs to the
-caller), so a session id from another case is «not found». Erasure: triggers on ``case_states`` and ``users``
+Isolation: every read and write takes ``case_id`` (the API passes the twin it already checked belongs to the
+caller), so a session id from another twin is «not found». Erasure: triggers on ``gemelo_digital`` and ``users``
 (the catalogue's DDL, run here too when the migrations are off), plus :meth:`AlmacenConsejo.borrar_de_usuario` for
 the account erasure (it also checkpoints the WAL). Retention: :meth:`purgar` drops finished sessions older than
 ``CONSEJO_RETENCION_DIAS``.
@@ -178,7 +178,7 @@ class AlmacenConsejo:
                 for sentencia in esquema.TABLAS_E_INDICES:
                     conn.execute(sentencia)
                 tablas = {f[0] for f in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-                if "case_states" in tablas:
+                if "gemelo_digital" in tablas:
                     conn.execute(esquema.DISPARADOR_CASO)
                 if "users" in tablas:
                     conn.execute(esquema.DISPARADOR_USUARIO)

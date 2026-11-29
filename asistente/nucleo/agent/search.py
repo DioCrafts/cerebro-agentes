@@ -121,24 +121,23 @@ class SinCorpus:
 
 
 def buscador_del_corpus() -> CorpusSearcher:
-    """The process's shared corpus searcher (``SqliteCorpusSearcher`` over ``INDICE_SQLITE_PATH``).
-
-    Loaded once per configuration and reused: the embedder and the index are loaded only once per process. With no index it is :class:`SinCorpus`, which is looked for again on the next call.
-    """
-    from asistente.conocimiento.indice.buscador import SqliteCorpusSearcher
+    """The process's shared lock-free 2-stage corpus searcher (`LanceCorpusSearcher`)."""
+    from asistente.conocimiento.indice.buscador import LanceCorpusSearcher
     from asistente.plataforma import settings
 
     clave = (
         str(settings.INDICE_SQLITE_PATH),
+        str(getattr(settings, "INDICE_LANCE_PATH", "")),
         bool(settings.BM25_ENABLED),
         float(settings.BM25_DENSE_WEIGHT),
         float(settings.BM25_BM25_WEIGHT),
+        bool(getattr(settings, "RERANKER_ENABLED", True)),
     )
     with _BUSCADORES_LOCK:
         buscador = _BUSCADORES.get(clave)
         if buscador is None:
-            buscador = SqliteCorpusSearcher.from_settings()
-            if not isinstance(buscador, SinCorpus):  # a missing index is looked for again next time
+            buscador = LanceCorpusSearcher.from_settings()
+            if not isinstance(buscador, SinCorpus):
                 _BUSCADORES[clave] = buscador
         return buscador
 

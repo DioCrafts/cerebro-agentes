@@ -81,8 +81,8 @@ MAX_EVENTOS = 200
 VENTANA_LIMITE_S = 24 * 3600
 TEXTO_CONSENTIMIENTO_VERSION = "navegador-2026-11"
 TEXTO_CONSENTIMIENTO = (
-    "Vas a dejar que HaciendaGPT maneje un navegador en tu nombre en un sitio oficial. "
-    "Tú inicias sesión (en la ventana del navegador o entregando una sesión para esta tarea): HaciendaGPT no "
+    "Vas a dejar que el asistente maneje un navegador en tu nombre en un sitio oficial. "
+    "Tú inicias sesión (en la ventana del navegador o entregando una sesión para esta tarea): el asistente no "
     "ve, no guarda y no envía a ningún modelo tu contraseña, tu PIN ni tu certificado. "
     "El navegador solo puede visitar los sitios de la tarea y, mientras trabaja el agente, solo consulta: no "
     "envía formularios, no firma, no paga y no acepta nada; los trámites se detienen antes de «Firmar y "
@@ -202,7 +202,7 @@ class Tarea:
 class Servicios:
     """What a run needs from the app: the stores of the case, and an optional selector repairer."""
 
-    cases: Any  # SQLiteCaseStateStore
+    cases: Any  # AlmacenGemelo
     acciones: AccionStore
     auth: Any | None = None  # AuthStore when AUTH_MODE=required
     reparador: Reparador | None = None
@@ -238,7 +238,7 @@ def disponibles() -> list[SpecGuion]:
     for clave in claves_incorporadas():
         try:
             spec = guion_activo(clave)
-        except GuionError, ValueError:
+        except (GuionError, ValueError):
             logger.exception("browser script %s is not usable", clave)
             continue
         if spec.reglas.demostracion and not all((origen_de(o) or o) in locales for o in spec.reglas.origenes.values()):
@@ -351,7 +351,7 @@ def ejecutar_herramienta_de_modulo(
         )
     if herramienta.efecto == "actua":
         return ResultadoHerramienta(contenido="Esa herramienta necesita tu confirmación.", resumen="", es_error=True)
-    case = servicios.cases.get_case(case_id)
+    case = servicios.cases.obtener(case_id)
     if case is None:
         return ResultadoHerramienta(contenido="El expediente ya no existe.", resumen="sin expediente", es_error=True)
     escrito: dict[str, Any] = {"case": case, "cambiado": False}
@@ -360,7 +360,9 @@ def ejecutar_herramienta_de_modulo(
         escrito["case"] = registrar_hechos_de_modulo(escrito["case"], modulo, valores, fuente=f"modulo:{modulo.clave}")
         escrito["cambiado"] = True
 
-    contexto = ContextoModulo(perfil=perfil_de(case), hoy=hoy_en_espana(), case_id=case_id, registrar=registrar)
+    contexto = ContextoModulo(
+        perfil=perfil_de(case), hoy=hoy_en_espana(), case_id=case_id, registrar=registrar, gemelo=escrito["case"]
+    )
     try:
         resultado = herramienta.ejecutar(dict(argumentos), contexto)
     except HechoInvalidoError as exc:
@@ -371,8 +373,8 @@ def ejecutar_herramienta_de_modulo(
             contenido=f"La herramienta falló: {type(exc).__name__}.", resumen="error", es_error=True
         )
     if escrito["cambiado"] and not resultado.es_error:
-        servicios.cases.save_case(escrito["case"])
-    servicios.cases.append_audit_event(
+        servicios.cases.guardar(escrito["case"])
+    servicios.cases.registrar_auditoria(
         case_id,
         {
             "event_type": "module_tool_run_by_navegador",
@@ -612,7 +614,7 @@ class GestorTareas:
         else:
             self._reservar_en_memoria(tarea, modo=modo, user_id=user_id, clave_usuario=clave_usuario)
         tarea.anotar("en_curso", "Abriendo el navegador…")
-        servicios.cases.append_audit_event(
+        servicios.cases.registrar_auditoria(
             tarea.case_id,
             {
                 "event_type": "navegador_tarea_iniciada",
@@ -813,11 +815,11 @@ class GestorTareas:
 
     @staticmethod
     def _auditar_huerfana(db_path: str, case_id: str, tarea_id: str, clave: str) -> None:
-        from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+        from asistente.nucleo.gemelo.almacen import AlmacenGemelo
 
-        store = SQLiteCaseStateStore(db_path)
+        store = AlmacenGemelo(db_path)
         try:
-            store.append_audit_event(
+            store.registrar_auditoria(
                 case_id,
                 {
                     "event_type": "navegador_tarea_terminada",
@@ -828,7 +830,7 @@ class GestorTareas:
                 },
             )
         except KeyError:
-            pass  # the case is gone (and the task row with it)
+            pass  # the twin is gone (and the task row with it)
         finally:
             store.close()
 
@@ -993,7 +995,7 @@ class GestorTareas:
         resumen = (
             f"Agente con navegador — presentar «{spec.reglas.titulo}» en {sitio}. "
             f"Se enviarían {len(etiquetas)} datos ({', '.join(etiquetas) or 'sin resumen'}). "
-            "En esta versión HaciendaGPT NO firma, NO presenta y NO paga: revisa la captura y, si estás de acuerdo, "
+            "En esta versión el asistente NO firma, NO presenta y NO paga: revisa la captura y, si estás de acuerdo, "
             "preséntalo tú en la sede."
         )
         return acciones.add(
@@ -1008,7 +1010,7 @@ class GestorTareas:
 
     def _auditar_fin(self, tarea: Tarea, servicios: Servicios, r: ResultadoEjecucion | None) -> None:
         try:
-            servicios.cases.append_audit_event(
+            servicios.cases.registrar_auditoria(
                 tarea.case_id,
                 {
                     "event_type": "navegador_tarea_terminada",

@@ -8,7 +8,7 @@ must leave with that person (export, erasure). So:
   next to the cases' database), never under ``asistente/nucleo/evaluacion/casos`` and never in git (``data/`` is
   ignored); CI never sees it;
 * each row keeps the ``case_id`` and ``user_id`` it came from, only to export it with ``/me/export`` and erase it
-  with the case (a :data:`~asistente.nucleo.decision.state_store_sqlite.AL_BORRAR` hook) or the account (the
+  with the twin (an :data:`~asistente.nucleo.gemelo.almacen.AL_BORRAR` hook) or the account (the
   block in ``auth.py`` calls :func:`borrar_de_usuario`);
 * when the user deletes a fact the case's snapshot used, the value is redacted here too and the case stops
   running (``vigente`` false): privacy wins over a regression test (the :data:`AL_GUARDAR` hook).
@@ -215,7 +215,7 @@ def _ruta_de(conn: sqlite3.Connection) -> str:
 
 
 def al_borrar_caso(conn: sqlite3.Connection, case_id: str) -> None:
-    """``delete_case`` hook: the accepted cases of that case go with it. An error aborts the erasure (retry)."""
+    """``AlmacenGemelo.AL_BORRAR`` hook: the accepted cases of that twin go with it."""
     ruta_casos = _ruta_de(conn)
     if not ruta_casos:  # an in-memory cases' database has no private file next to it
         return

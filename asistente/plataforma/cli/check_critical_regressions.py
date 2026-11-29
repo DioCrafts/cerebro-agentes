@@ -10,7 +10,8 @@ import click
 from asistente.nucleo.decision.fact_extractor import default_fact_extractor
 from asistente.nucleo.decision.interpreter import interpret_turn
 from asistente.nucleo.decision.rules_engine import evaluate_rules
-from asistente.nucleo.decision.schemas import CaseState
+from asistente.nucleo.decision.schemas import Fact, FactValueType
+from asistente.nucleo.gemelo.modelo import GemeloDigital
 
 # Why this CLI runs the model instead of reading predictions from the dataset:
 # the critical-cases JSONL ships GOLD labels only. The previous implementation
@@ -46,19 +47,29 @@ class CaseScore:
 
 def _predict(row: dict, extractor) -> CaseScore:
     now = datetime.now(UTC)
-    case = CaseState(
-        case_id=str(row.get("case_id", "eval")),
+    periodo = str(row.get("fiscal_year") or "2024")
+    initial_facts = [
+        Fact(
+            fact_id="fact_periodo_fiscal",
+            name="periodo_fiscal",
+            value=periodo,
+            value_type=FactValueType.STRING,
+            source="eval_seed",
+            confidence=1.0,
+        )
+    ]
+    case = GemeloDigital(
+        gemelo_id=str(row.get("case_id", "eval")),
         user_id="eval",
-        jurisdiction="ES",
-        tax_period=str(row.get("fiscal_year") or "2024"),
+        facts=initial_facts,
         created_at=now,
         updated_at=now,
     )
     interpretation = interpret_turn(row["input"], [], case, extractor=extractor)
     case_for_rules = case.model_copy(update={"facts": interpretation.all_facts})
-    rules_result = evaluate_rules(case_state=case_for_rules, recent_facts=interpretation.extracted_facts)
+    rules_result = evaluate_rules(gemelo=case_for_rules, recent_facts=interpretation.extracted_facts)
     return CaseScore(
-        case_id=case.case_id,
+        case_id=case.gemelo_id,
         pred_intent=interpretation.intent.value,
         gold_intent=row.get("gold_intent", "unknown"),
         pred_facts={f.name for f in interpretation.all_facts},

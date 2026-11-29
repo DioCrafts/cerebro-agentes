@@ -88,7 +88,7 @@ if TYPE_CHECKING:  # pragma: no cover
     from asistente.nucleo.agent.providers.base import LLMProvider
     from asistente.nucleo.consejo.deteccion import Deteccion
     from asistente.nucleo.consejo.expediente import ResultadoInstruccion
-    from asistente.nucleo.decision.schemas import CaseState
+    from asistente.nucleo.gemelo.modelo import GemeloDigital
     from asistente.nucleo.modulos.contrato import Modulo
 
 logger = logging.getLogger(__name__)
@@ -249,7 +249,7 @@ class EntornoSesion:
 
 class FabricaConsejo(Protocol):
     def entorno(
-        self, registro: Registro, *, case: CaseState, modulos: Sequence[Modulo], control: ControlSesion
+        self, registro: Registro, *, gemelo: GemeloDigital, modulos: Sequence[Modulo], control: ControlSesion
     ) -> EntornoSesion: ...
 
 
@@ -290,7 +290,7 @@ class FabricaPorDefecto:
         self.db_path = db_path
 
     def entorno(
-        self, registro: Registro, *, case: CaseState, modulos: Sequence[Modulo], control: ControlSesion
+        self, registro: Registro, *, gemelo: GemeloDigital, modulos: Sequence[Modulo], control: ControlSesion
     ) -> EntornoSesion:
         from asistente.nucleo.agent.providers import create_provider
         from asistente.nucleo.evaluacion.variantes import argumentos_proveedor
@@ -462,9 +462,9 @@ class ServicioConsejo:
 
     # -- convening ------------------------------------------------------------------------------------------------
 
-    def estimar(self, pregunta: str, *, modulos: Sequence[Modulo] = (), case: CaseState | None = None) -> Estimacion:
+    def estimar(self, pregunta: str, *, modulos: Sequence[Modulo] = (), gemelo: GemeloDigital | None = None) -> Estimacion:
         """The estimate of convening the council on ``pregunta`` (no model call)."""
-        previstos = especialistas_previstos(pregunta, modulos, case)
+        previstos = especialistas_previstos(pregunta, modulos, gemelo)
         miembros = nombres_de_miembros()
         tokens = EXPEDIENTE_BASE_TOKENS + tokens_aprox(pregunta) + 700 * len(previstos)
         return estimar(len(miembros) or 4, tokens, especialistas=previstos)
@@ -472,7 +472,7 @@ class ServicioConsejo:
     def convocar(
         self,
         *,
-        case: CaseState,
+        gemelo: GemeloDigital,
         pregunta: str,
         user_id: str | None = None,
         origen: OrigenSesion = "usuario",
@@ -491,11 +491,11 @@ class ServicioConsejo:
             raise ConsejoError("Escribe la decisión que quieres que estudie el consejo.", codigo="invalida")
         if len(texto) > MAX_PREGUNTA:
             raise ConsejoError("La pregunta es demasiado larga para el consejo.", codigo="invalida")
-        huella = huella_pregunta(case.case_id, texto)
-        existente = self.almacen.abierta_igual(case.case_id, huella)
+        huella = huella_pregunta(gemelo.gemelo_id, texto)
+        existente = self.almacen.abierta_igual(gemelo.gemelo_id, huella)
         if existente is not None:
             return existente.sesion
-        estimacion = self.estimar(texto, modulos=modulos, case=case)
+        estimacion = self.estimar(texto, modulos=modulos, gemelo=gemelo)
         if estimacion.excede_maximo:
             from asistente.nucleo.consejo.estimacion import tope_maximo
 
@@ -507,10 +507,10 @@ class ServicioConsejo:
         from asistente.nucleo.privacidad import limpiar
 
         momento = self._reloj()
-        dueno = user_id or case.user_id or None
+        dueno = user_id or gemelo.user_id or None
         sesion = SesionConsejo(
             id=nuevo_id(),
-            case_id=case.case_id,
+            case_id=gemelo.gemelo_id,
             user_id=dueno,
             estado="pendiente_confirmacion",
             pregunta_usuario=texto,
@@ -749,17 +749,17 @@ class ServicioConsejo:
             from asistente.plataforma.ops.consumo import contexto_consumo
 
             with contexto_consumo(user_id=sesion.user_id, case_id=sesion.case_id):
-                case = self._caso(sesion.case_id)
-                if case is None:
+                gemelo = self._caso(sesion.case_id)
+                if gemelo is None:
                     return self._fallar(registro, arriendo, control, "El expediente de esta decisión ya no existe.")
                 modulos = self._modulos(sesion.case_id)
-                entorno = self._fabrica.entorno(registro, case=case, modulos=modulos, control=control)
+                entorno = self._fabrica.entorno(registro, gemelo=gemelo, modulos=modulos, control=control)
                 emit = self._emitir(sesion.id, arriendo, control)
                 from asistente.nucleo.consejo.expediente import instruir
 
                 instruccion = instruir(
                     sesion.pregunta_usuario,
-                    case=case,
+                    gemelo=gemelo,
                     modulos=modulos,
                     proveedor_para=entorno.proveedor_para,
                     preferencia_usuario=registro.extra.preferencia,
@@ -1035,10 +1035,10 @@ class ServicioConsejo:
 
     # -- the case -----------------------------------------------------------------------------------------------
 
-    def _caso(self, case_id: str) -> CaseState | None:
-        from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+    def _caso(self, case_id: str) -> GemeloDigital | None:
+        from asistente.nucleo.gemelo.almacen import AlmacenGemelo
 
-        return SQLiteCaseStateStore(self.db_path).get_case(case_id)
+        return AlmacenGemelo(self.db_path).obtener(case_id)
 
     @staticmethod
     def _modulos(case_id: str) -> list[Modulo]:
@@ -1084,7 +1084,7 @@ def _informe_de_cifras(instruccion: ResultadoInstruccion) -> InformeEspecialista
     )
 
 
-def especialistas_previstos(pregunta: str, modulos: Sequence[Modulo], case: CaseState | None = None) -> list[str]:
+def especialistas_previstos(pregunta: str, modulos: Sequence[Modulo], gemelo: GemeloDigital | None = None) -> list[str]:
     """The specialists phase 0 will probably consult (for the estimate; rules only, no model)."""
     try:
         from asistente.nucleo.cerebro.intencion import FichaEspecialista, senales
@@ -1094,7 +1094,7 @@ def especialistas_previstos(pregunta: str, modulos: Sequence[Modulo], case: Case
             for modulo in modulos
             if re.fullmatch(r"[a-z][a-z0-9_]{1,30}", str(getattr(modulo, "clave", "")))
         ]
-        candidatos = senales(pregunta, fichas, case=case).candidatos()
+        candidatos = senales(pregunta, fichas, gemelo=gemelo).candidatos()
     except Exception:
         logger.debug("specialists for the estimate unavailable", exc_info=True)
         candidatos = []
@@ -1132,7 +1132,7 @@ def servicio_consejo() -> ServicioConsejo:
 
 def convocar_desde_cerebro(
     *,
-    case: CaseState,
+    gemelo: GemeloDigital,
     pregunta: str,
     opciones: Sequence[str] = (),
     motivo: str = "",
@@ -1143,7 +1143,7 @@ def convocar_desde_cerebro(
     """What the brain's ``convocar_consejo`` tool does: a pending session and the sentence for the answer."""
     servicio = servicio_consejo()
     sesion = servicio.convocar(
-        case=case,
+        gemelo=gemelo,
         pregunta=pregunta,
         origen="cerebro",
         motivo=motivo,
@@ -1152,7 +1152,7 @@ def convocar_desde_cerebro(
         modulos=modulos,
         deteccion=deteccion,
     )
-    registro = servicio.almacen.obtener(sesion.id, case_id=case.case_id)
+    registro = servicio.almacen.obtener(sesion.id, case_id=gemelo.gemelo_id)
     minutos = registro.extra.minutos_estimados if registro is not None else 5
     return sesion, nota_convocatoria(sesion.estimacion_usd, max(1, minutos))
 
@@ -1208,7 +1208,7 @@ def spec_convocar() -> Any:
 
 def herramienta_convocar(
     *,
-    case: CaseState | None,
+    gemelo: GemeloDigital | None,
     consulta: str,
     intencion: Any = None,
     chat_history: Sequence[Mapping[str, Any]] | None = None,
@@ -1220,13 +1220,13 @@ def herramienta_convocar(
     council): the model proposes, the rules decide whether the offer exists at all, and the user decides whether it
     runs. The tool never runs the council: it creates a pending session with its estimate and returns the sentence
     the answer must carry (the chat renders the confirmation card)."""
-    if case is None or not activo():
+    if gemelo is None or not activo():
         return None
     from asistente.nucleo.agent.tools import ToolOutcome
     from asistente.nucleo.cerebro.prompts import ADDENDUM_CONSEJO
     from asistente.nucleo.consejo.deteccion import es_decision_dificil
 
-    deteccion = es_decision_dificil(consulta, intencion, case)
+    deteccion = es_decision_dificil(consulta, intencion, gemelo)
     if not deteccion.dificil:
         return None
     historial = [dict(m) for m in chat_history or () if isinstance(m, Mapping)]
@@ -1239,7 +1239,7 @@ def herramienta_convocar(
         opciones = [str(o) for o in argumentos.get("opciones") or [] if isinstance(o, str) and o.strip()]
         try:
             sesion, nota = convocar_desde_cerebro(
-                case=case,
+                gemelo=gemelo,
                 pregunta=pregunta,
                 opciones=opciones[:6] or deteccion.opciones_detectadas,
                 motivo=str(argumentos.get("motivo") or "")[:600] or "; ".join(deteccion.motivos),

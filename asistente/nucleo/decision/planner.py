@@ -6,7 +6,8 @@ import os
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from asistente.nucleo.decision.schemas import ActionItem, CaseState, ObligationCandidate, RiskLevel, parse_fiscal_year
+from asistente.nucleo.decision.schemas import ActionItem, ObligationCandidate, RiskLevel, parse_fiscal_year
+from asistente.nucleo.gemelo.modelo import GemeloDigital
 
 
 def _env_float(name: str, default: float) -> float:
@@ -56,12 +57,12 @@ class Planner:
     def __init__(self, weights: PlannerWeights | None = None) -> None:
         self.weights = weights or PlannerWeights.from_env()
 
-    def plan(self, case_state: CaseState, obligations: list[ObligationCandidate]) -> PlannerResult:
-        del case_state
+    def plan(self, gemelo: GemeloDigital, obligations: list[ObligationCandidate]) -> PlannerResult:
+        del gemelo
         actions: list[PlannedAction] = []
 
         for obligation in obligations:
-            urgency = self._urgency_score(obligation.tax_period, obligation.due_date)
+            urgency = self._urgency_score(obligation.periodo_referencia, obligation.due_date)
             sanction = self._sanction_risk_score(obligation.risk_level)
             effort = self._user_effort_score(obligation)
             impact = self._compliance_impact_score(obligation)
@@ -142,7 +143,7 @@ class Planner:
             RiskLevel.CRITICAL: 1.0,
         }[risk_level]
 
-    def _urgency_score(self, tax_period: str, due_date: date | None = None) -> float:
+    def _urgency_score(self, periodo_referencia: str, due_date: date | None = None) -> float:
         if due_date is not None:
             days_left = (due_date - datetime.now(UTC).date()).days
             if days_left < 0:
@@ -153,7 +154,7 @@ class Planner:
                 return 0.7
             return 0.4
         now_year = datetime.now(UTC).year
-        year = parse_fiscal_year(tax_period)
+        year = parse_fiscal_year(periodo_referencia)
         delta = max(0, now_year - year) if year is not None else 0
         return min(1.0, 0.4 + delta * 0.2)
 

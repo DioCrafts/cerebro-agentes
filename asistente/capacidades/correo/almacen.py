@@ -12,7 +12,7 @@
 * ``correo_propuestas`` — data proposed to other modules, waiting for the user's confirmation.
 * ``correo_contactos`` — addresses the user pinned (kept in full on their items).
 
-Every row is erased with its case (``al_borrar_caso`` on ``SQLiteCaseStateStore.delete_case``, in the same
+Every row is erased with its twin (``al_borrar_caso`` on ``AlmacenGemelo.borrar``, in the same
 transaction) and exported with :func:`exportar` (without the token).
 """
 
@@ -463,7 +463,7 @@ _revocar_despues: list[tuple[str, str, str | None]] = []
 
 
 def al_borrar_caso(conn: sqlite3.Connection, case_id: str) -> None:
-    """``SQLiteCaseStateStore.delete_case`` hook: every row of the case goes in the same transaction."""
+    """``AlmacenGemelo.borrar`` hook: every row of the twin goes in the same transaction."""
     existentes = _existen(conn)
     if "correo_conexiones" in existentes:
         for fila in conn.execute(
@@ -494,11 +494,11 @@ def _revocar_pendientes() -> None:
 
 
 def instalar() -> None:
-    """Hook the erasure into the case store (idempotent; done when the package is imported)."""
-    from asistente.nucleo.decision import state_store_sqlite
+    """Hook the erasure into the twin store (idempotent; done when the package is imported)."""
+    from asistente.nucleo.gemelo import almacen as almacen_gemelo
 
-    if al_borrar_caso not in state_store_sqlite.AL_BORRAR:
-        state_store_sqlite.AL_BORRAR.append(al_borrar_caso)
+    if al_borrar_caso not in almacen_gemelo.AL_BORRAR:
+        almacen_gemelo.AL_BORRAR.append(al_borrar_caso)
 
 
 __all__ = [

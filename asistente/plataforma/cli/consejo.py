@@ -73,11 +73,11 @@ def ejecutar(db_path: str | None, limite: int) -> None:
 def convocar(db_path: str | None, case_id: str, pregunta: str, preferencia: str | None, confirmar: bool) -> None:
     """Convoca el consejo para una decisión (con su coste estimado)."""
     from asistente.nucleo.consejo.servicio import ConsejoError
-    from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+    from asistente.nucleo.gemelo.almacen import AlmacenGemelo
     from asistente.nucleo.modulos.preferencias import modulos_activos_para_caso
 
     servicio = _servicio(db_path)
-    case = SQLiteCaseStateStore(servicio.db_path).get_case(case_id)
+    case = AlmacenGemelo(servicio.db_path).obtener(case_id)
     if case is None:
         raise click.ClickException(f"No existe el caso {case_id}.")
     try:

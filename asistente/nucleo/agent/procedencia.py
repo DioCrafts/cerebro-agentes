@@ -56,7 +56,7 @@ import json
 import logging
 import re
 from threading import RLock
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
 from asistente.nucleo.decision.schemas import FactValueType
 from asistente.nucleo.memoria.modelo import normalizar_texto
@@ -184,7 +184,7 @@ def numero_dicho(valor: Any, mensajes: Sequence[str], numeros: set[Decimal] | No
     """Whether the user wrote ``valor`` (its magnitude), or said «none» for a zero."""
     try:
         buscado = abs(Decimal(str(valor))).quantize(_CENT)
-    except InvalidOperation, ValueError:
+    except (InvalidOperation, ValueError):
         return False
     if buscado == 0 and _dice_cero(mensajes):
         return True
@@ -295,7 +295,10 @@ def _magnitud(valor: Decimal | int) -> Decimal:
     return abs(Decimal(valor)).quantize(_CENT)
 
 
-def _resolver[T](fuente: Sequence[T] | Callable[[], Sequence[T]]) -> Sequence[T]:
+_T = TypeVar("_T")
+
+
+def _resolver(fuente: Sequence[_T] | Callable[[], Sequence[_T]]) -> Sequence[_T]:
     if isinstance(fuente, Sequence):
         return fuente
     return fuente()

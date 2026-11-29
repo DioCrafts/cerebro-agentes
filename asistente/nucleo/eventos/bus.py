@@ -65,7 +65,7 @@ PREFIJO_CONSUMIDOR = "consumidor:"
 def _numero(nombre: str, defecto: float) -> float:
     try:
         return float(getattr(settings, nombre, defecto))
-    except TypeError, ValueError:
+    except (TypeError, ValueError):
         return defecto
 
 
@@ -254,9 +254,9 @@ class Bus:
 
     def casos(self) -> Any:
         if self._casos is None:
-            from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+            from asistente.nucleo.gemelo.almacen import AlmacenGemelo
 
-            self._casos = SQLiteCaseStateStore(self.db_path)
+            self._casos = AlmacenGemelo(self.db_path)
         return self._casos
 
     def modulos_de(self, case_id: str) -> Sequence[Any]:
@@ -273,8 +273,10 @@ class Bus:
 
     def casos_abiertos(self, conn: sqlite3.Connection) -> list[str]:
         try:
-            filas = conn.execute("SELECT case_id FROM case_states WHERE status != 'closed' ORDER BY case_id").fetchall()
-        except sqlite3.OperationalError:  # no case table in this file
+            filas = conn.execute(
+                "SELECT gemelo_id FROM gemelo_digital WHERE status != 'closed' ORDER BY gemelo_id"
+            ).fetchall()
+        except sqlite3.OperationalError:  # no twin table in this file
             return []
         return [str(f[0]) for f in filas]
 
@@ -431,35 +433,35 @@ class Bus:
 
     def procesar_entrega(self, entrega: Mapping[str, Any], trabajador: str) -> str:
         """Run one claimed delivery. Returns its new state."""
-        from asistente.nucleo.decision.schemas import CaseStatus
+        from asistente.nucleo.decision.schemas import EstadoExpediente
         from asistente.nucleo.eventos.manejadores import despertar_modulo
 
         inicio = time.perf_counter()
         ahora = self.ahora
         evento = self.evento(int(entrega["evento_id"]))
         motivo: str | None = None
-        case = None
+        gemelo = None
         modulo = None
         if evento is None:
             motivo = "el evento ya no existe"
         else:
-            case = self.casos().get_case(entrega["case_id"])
-            if case is None or case.status == CaseStatus.CLOSED:
+            gemelo = self.casos().obtener(entrega["case_id"])
+            if gemelo is None or gemelo.status == EstadoExpediente.CLOSED:
                 motivo = "el expediente no existe o está cerrado"
             else:
-                modulo = next((m for m in self.modulos_de(case.case_id) if m.clave == entrega["modulo"]), None)
+                modulo = next((m for m in self.modulos_de(gemelo.gemelo_id) if m.clave == entrega["modulo"]), None)
                 if modulo is None:
                     motivo = "el módulo no está activado para este expediente"
-        if evento is not None and case is None:
-            # The case was erased meanwhile: nothing of it may stay in the bus either.
+        if evento is not None and gemelo is None:
+            # The twin was erased meanwhile: nothing of it may stay in the bus either.
             with self._tx() as conn:
                 borrar_caso_en(conn, str(entrega["case_id"]))
             return OMITIDO
-        if motivo is not None or evento is None or case is None or modulo is None:
+        if motivo is not None or evento is None or gemelo is None or modulo is None:
             self._terminar(entrega, trabajador, estado=OMITIDO, terminado=_iso(ahora()), error=motivo)
             return OMITIDO
         try:
-            resultado = despertar_modulo(modulo, evento, case, hoy=self.dia(), store=self.notificaciones())
+            resultado = despertar_modulo(modulo, evento, gemelo, hoy=self.dia(), store=self.notificaciones())
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"[:500]
             intentos = int(entrega["intentos"])
@@ -483,7 +485,7 @@ class Bus:
             duracion_ms=round((time.perf_counter() - inicio) * 1000, 3),
             latencia_ms=round((fin - _momento(str(entrega["evento_creado"]))).total_seconds() * 1000, 3),
         ):
-            self.programar(case.case_id, modulo.clave, resultado.proxima_revision)
+            self.programar(gemelo.gemelo_id, modulo.clave, resultado.proxima_revision)
         return HECHO
 
     # ------------------------------------------------------------------ timers
@@ -545,12 +547,12 @@ class Bus:
             casos = self.casos_abiertos(self._conn)
         programados = 0
         for case_id in casos:
-            case = self.casos().get_case(case_id)
-            if case is None:
+            gemelo = self.casos().obtener(case_id)
+            if gemelo is None:
                 continue
             for modulo in self.modulos_de(case_id):
                 try:
-                    fecha = proxima_revision_de(modulo, case, hoy=hoy)
+                    fecha = proxima_revision_de(modulo, gemelo, hoy=hoy)
                 except Exception:
                     logger.exception("Next review of module %s could not be computed", modulo.clave)
                     continue

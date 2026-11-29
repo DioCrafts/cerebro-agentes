@@ -138,7 +138,7 @@ def servir(caso: str, db: str | None) -> None:
     """Sirve por stdio las herramientas del asistente para un expediente."""
     import anyio
 
-    from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+    from asistente.nucleo.gemelo.almacen import AlmacenGemelo
     from asistente.nucleo.modulos.acciones import AccionStore
     from asistente.nucleo.proactive.jobs import hoy_en_espana
     from asistente.plataforma.mcp.servidor import ContextoServidor, servir_stdio
@@ -146,8 +146,8 @@ def servir(caso: str, db: str | None) -> None:
     # stdout carries the protocol: nothing else may be written to it.
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     ruta = db or settings.DECISION_STATE_DB_PATH
-    cases = SQLiteCaseStateStore(ruta)
-    if cases.get_case(caso) is None:
+    cases = AlmacenGemelo(ruta)
+    if cases.obtener(caso) is None:
         raise click.ClickException(f"El expediente «{caso}» no existe en {ruta}.")
     auth = None
     if settings.AUTH_MODE == "required":

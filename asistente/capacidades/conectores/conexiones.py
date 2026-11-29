@@ -101,7 +101,7 @@ def _texto_de(resultado: Any) -> ResultadoRemoto:
     if estructurado is not None:
         try:
             json.dumps(estructurado, default=str)
-        except TypeError, ValueError:
+        except (TypeError, ValueError):
             estructurado = None
     return ResultadoRemoto(
         texto="\n".join(partes),
@@ -205,7 +205,7 @@ class _Sesion:
         self._tarea.cancel()
         try:
             await self._tarea
-        except asyncio.CancelledError, Exception:  # closing must never raise
+        except (asyncio.CancelledError, Exception):  # closing must never raise
             pass
 
 
@@ -330,7 +330,7 @@ class GestorConexiones:
     def _traducir(self, clave: str, accion: Callable[[], Any]) -> Any:
         try:
             return accion()
-        except ConexionError, SecretoAusenteError:
+        except (ConexionError, SecretoAusenteError):
             raise
         except Exception as exc:
             # The SDK's own errors can quote server text: only their type goes to the caller.

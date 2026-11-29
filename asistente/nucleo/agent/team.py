@@ -45,7 +45,7 @@ from asistente.nucleo.agent.prompts import (
 from asistente.nucleo.agent.providers.base import LLMProvider, ProviderError, ToolCall, ToolResult, ToolSpec
 from asistente.nucleo.agent.search import CorpusSearcher, SearchFilters
 from asistente.nucleo.agent.tools import Toolbox, ToolOutcome
-from asistente.nucleo.decision.schemas import CaseState
+from asistente.nucleo.gemelo.modelo import GemeloDigital
 from asistente.plataforma import settings
 
 logger = logging.getLogger(__name__)
@@ -108,18 +108,23 @@ class TeamReport(BaseModel):
     objections: str | None = None
 
 
-def _facts_line(case: CaseState | None) -> str:
-    if case is None or not case.facts:
+def _facts_line(gemelo: GemeloDigital | None) -> str:
+    if gemelo is None or not gemelo.facts:
         return "(sin datos del usuario)"
-    return f"Ejercicio {case.tax_period}; " + "; ".join(f"{fact.name}={fact.value}" for fact in case.facts)
+    ejercicio = str(gemelo.obtener_metadato_dominio("fiscal", "ejercicio") or "")
+    prefijo = f"Ejercicio {ejercicio}; " if ejercicio else ""
+    return prefijo + "; ".join(f"{fact.name}={fact.value}" for fact in gemelo.facts)
 
 
-def planificar(provider: LLMProvider, query: str, case: CaseState | None) -> Plan | None:
+def planificar(provider: LLMProvider, query: str, gemelo: GemeloDigital | None) -> Plan | None:
     """Ask the planner. None when it fails: the caller falls back to the single agent."""
     try:
         data = provider.complete_json(
             system=PLANNER_SYSTEM_PROMPT,
-            user=f"<consulta>\n{query}\n</consulta>\n\n<datos_del_usuario>\n{_facts_line(case)}\n</datos_del_usuario>",
+            user=(
+                f"<consulta>\n{query}\n</consulta>\n\n"
+                f"<datos_del_usuario>\n{_facts_line(gemelo)}\n</datos_del_usuario>"
+            ),
             schema=PLANNER_SCHEMA,
             schema_name="plan_de_investigacion",
         )
@@ -237,14 +242,14 @@ def investigar(
     *,
     plan: Plan,
     query: str,
-    case: CaseState | None,
+    gemelo: GemeloDigital | None,
     make_toolbox: Callable[[frozenset[str]], Toolbox],
     emit: Emit,
     max_steps: int,
     parallel: bool,
 ) -> list[SubagentRun]:
     """Run the two researchers and return their runs (normativa first)."""
-    datos = _facts_line(case)
+    datos = _facts_line(gemelo)
 
     def brief(encargo: str, fallback: str) -> str:
         return (
@@ -307,7 +312,7 @@ def criticar(
     provider: LLMProvider,
     *,
     query: str,
-    case: CaseState | None,
+    gemelo: GemeloDigital | None,
     draft: str,
     fragments: list[Fragment],
     toolbox: Toolbox,
@@ -323,7 +328,7 @@ def criticar(
         system=CRITIC_SYSTEM_PROMPT,
         toolbox=toolbox,
         user_message=(
-            f"<consulta>\n{query}\n</consulta>\n\n<datos_del_usuario>\n{_facts_line(case)}\n</datos_del_usuario>\n\n"
+            f"<consulta>\n{query}\n</consulta>\n\n<datos_del_usuario>\n{_facts_line(gemelo)}\n</datos_del_usuario>\n\n"
             f"<borrador>\n{draft}\n</borrador>\n\n<fragmentos_citados>\n{cited}\n</fragmentos_citados>"
         ),
         max_steps=max_steps,
@@ -336,12 +341,12 @@ def criticar(
 
 
 def new_toolbox_factory(
-    *, searcher: CorpusSearcher, ledger: EvidenceLedger, case: CaseState | None, default_k: int, graph: Any
+    *, searcher: CorpusSearcher, ledger: EvidenceLedger, gemelo: GemeloDigital | None, default_k: int, graph: Any
 ) -> Callable[[frozenset[str]], Toolbox]:
     """Toolboxes for subagents: shared ledger and graph, restricted tool set."""
 
     def make(allowed: frozenset[str]) -> Toolbox:
-        return Toolbox(searcher=searcher, ledger=ledger, case=case, default_k=default_k, graph=graph, allowed=allowed)
+        return Toolbox(searcher=searcher, ledger=ledger, gemelo=gemelo, default_k=default_k, graph=graph, allowed=allowed)
 
     return make
 

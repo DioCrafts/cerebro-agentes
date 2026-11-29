@@ -244,7 +244,7 @@ def llamadas_de_consumo(origen: Any, clave: str) -> list[LlamadaModelo]:
         coste = fila["cost_usd"]
         try:
             momento = datetime.fromisoformat(fila["ts"])
-        except TypeError, ValueError:
+        except (TypeError, ValueError):
             momento = None
         llamadas.append(
             LlamadaModelo(

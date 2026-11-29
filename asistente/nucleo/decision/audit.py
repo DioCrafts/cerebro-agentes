@@ -5,7 +5,8 @@ from typing import Any
 
 from asistente.nucleo.decision.interpreter import InterpretationResult
 from asistente.nucleo.decision.rules_engine import RulesEngineResult
-from asistente.nucleo.decision.schemas import CaseState, ObligationCandidate
+from asistente.nucleo.decision.schemas import ObligationCandidate
+from asistente.nucleo.gemelo.modelo import GemeloDigital
 
 PROMPT_VERSION = "decision_prompt_v1"
 MODEL_VERSION = "openai_model_config_v1"
@@ -13,7 +14,7 @@ RULES_VERSION_FALLBACK = "unknown"
 
 
 def build_recommendation_audit_event(
-    case_state: CaseState,
+    gemelo: GemeloDigital,
     interpretation: InterpretationResult,
     rules_result: RulesEngineResult,
     obligations: list[ObligationCandidate],
@@ -33,7 +34,7 @@ def build_recommendation_audit_event(
     return {
         "event_type": "recommendation_audit",
         "timestamp": datetime.now(UTC).isoformat(),
-        "case_id": case_state.case_id,
+        "gemelo_id": gemelo.gemelo_id,
         "facts_used": [
             {
                 "fact_id": f.fact_id,

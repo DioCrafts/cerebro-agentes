@@ -22,7 +22,7 @@ from asistente.plataforma.migraciones.catalogo import (
     plataforma,
     proactive,
     push,
-    recuerdos_hindsight,
+    recuerdos,
     repaso,
     tareas,
 )
@@ -44,7 +44,7 @@ PROPIETARIOS: tuple[Propietario, ...] = (
     doctrina.PROPIETARIO,
     tareas.PROPIETARIO,
     push.PROPIETARIO,
-    recuerdos_hindsight.PROPIETARIO,
+    recuerdos.PROPIETARIO,
     repaso.PROPIETARIO,
     consejo.PROPIETARIO,
 )

@@ -31,7 +31,7 @@ from asistente.conocimiento.formatos_boe import (
     extraer_sumario,
 )
 from asistente.conocimiento.fuentes import comunidad_de, norma_de_parametros
-from asistente.nucleo.decision.schemas import CaseState
+from asistente.nucleo.gemelo.modelo import GemeloDigital
 from asistente.nucleo.proactive.impacto import CRITERIOS, VOCABULARIO
 from asistente.nucleo.proactive.store import Notification, NotificationStore
 
@@ -339,7 +339,7 @@ MIN_LEIDOS_COBERTURA = 15
 def _json_o_vacio(payload: Any) -> str:
     try:
         return json.dumps(payload, ensure_ascii=False)
-    except TypeError, ValueError:
+    except (TypeError, ValueError):
         return ""
 
 
@@ -435,14 +435,14 @@ def _destinatarios(novedad: Novedad, facts: dict[str, Any]) -> list[str]:
     return [VOCABULARIO[tag][1] for tag in VOCABULARIO if tag in tags and CRITERIOS[tag](facts)]
 
 
-def notificar_novedad(novedad: Novedad, cases: Iterable[CaseState], store: NotificationStore) -> int:
+def notificar_novedad(novedad: Novedad, cases: Iterable[GemeloDigital], store: NotificationStore) -> int:
     """Tell the profiles concerned that a new tax norm is out. Only high-relevance ones are notified."""
     if novedad.relevancia != "alta":
         return 0
     toca_calculadora = [m for m in novedad.modifica if m.parametros]
     created = 0
     for case in cases:
-        razones = _destinatarios(novedad, {fact.name: fact.value for fact in case.facts})
+        razones = _destinatarios(novedad, case.hechos_planos())
         if not razones:
             continue
         sections = [
@@ -464,7 +464,7 @@ def notificar_novedad(novedad: Novedad, cases: Iterable[CaseState], store: Notif
         )
         created += store.add(
             Notification(
-                case_id=case.case_id,
+                case_id=case.gemelo_id,
                 kind="cambio_normativo",
                 key=f"novedad:{novedad.boe_id}",
                 title=f"Norma nueva: {novedad.titulo[:110].rstrip()}{'…' if len(novedad.titulo) > 110 else ''}",

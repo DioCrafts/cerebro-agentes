@@ -1,9 +1,4 @@
-"""The user's «pausar la memoria» switch: one row per paused owner, in the cases' SQLite file.
-
-Pausing deletes nothing: while paused, no turn is retained and nothing is recalled; what is in the bank stays
-visible and erasable. The rows go with the case and with the account (triggers of the migration owner
-``recuerdos_hindsight``).
-"""
+"""The user's «pausar la memoria» switch: one row per paused owner in SQLite."""
 
 from __future__ import annotations
 
@@ -14,8 +9,8 @@ from pathlib import Path
 import sqlite3
 from threading import RLock
 
-from asistente.plataforma.migraciones.catalogo.recuerdos_hindsight import (
-    DISPARADOR_CASO,
+from asistente.plataforma.migraciones.catalogo.recuerdos import (
+    DISPARADOR_GEMELO,
     DISPARADOR_USUARIO,
     PAUSA,
     RETIRADA,
@@ -30,20 +25,18 @@ class AlmacenPausa:
         self._lock = RLock()
 
     @contextmanager
-    def _conectar(self) -> Generator[sqlite3.Connection]:
+    def _conectar(self) -> Generator[sqlite3.Connection, None, None]:
         Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
         conn = abrir_sqlite(self.db_path, timeout=30.0, filas=True)
         try:
             conn.execute("PRAGMA secure_delete=ON;")
             with conn:
-                asegurar_esquema(conn, "recuerdos_hindsight")  # migrations (asistente/plataforma)
-                # Same schema when the migrations are off.
+                asegurar_esquema(conn, "recuerdos")
                 for sentencia in RETIRADA:
-                    if not sentencia.startswith("DELETE FROM schema_migrations") or _existe(conn, "schema_migrations"):
-                        conn.execute(sentencia)
+                    conn.execute(sentencia)
                 conn.execute(PAUSA)
-                if _existe(conn, "case_states"):
-                    conn.execute(DISPARADOR_CASO)
+                if _existe(conn, "gemelo_digital"):
+                    conn.execute(DISPARADOR_GEMELO)
                 if _existe(conn, "users"):
                     conn.execute(DISPARADOR_USUARIO)
             with conn:

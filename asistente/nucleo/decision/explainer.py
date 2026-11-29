@@ -4,7 +4,8 @@ from dataclasses import dataclass
 
 from asistente.nucleo.decision.interpreter import InterpretationResult
 from asistente.nucleo.decision.planner import PlannerResult
-from asistente.nucleo.decision.schemas import CaseState, ObligationCandidate
+from asistente.nucleo.decision.schemas import ObligationCandidate
+from asistente.nucleo.gemelo.modelo import GemeloDigital
 
 
 @dataclass(frozen=True)
@@ -13,7 +14,7 @@ class ExplanationComposer:
 
     def compose(
         self,
-        case_state: CaseState,
+        gemelo: GemeloDigital,
         interpretation: InterpretationResult,
         obligations: list[ObligationCandidate],
         planner_result: PlannerResult,
@@ -78,8 +79,8 @@ class ExplanationComposer:
         sections.append("\n6) Próxima pregunta óptima")
         if interpretation.next_questions:
             sections.append(f"- {interpretation.next_questions[0].question_text}")
-        elif case_state.missing_facts:
-            sections.append(f"- Para avanzar, confirma este dato clave: {case_state.missing_facts[0].fact_name}.")
+        elif gemelo.missing_facts:
+            sections.append(f"- Para avanzar, confirma este dato clave: {gemelo.missing_facts[0].fact_name}.")
         else:
             sections.append("- ¿Quieres que validemos esta propuesta con más detalle y documentación adicional?")
 

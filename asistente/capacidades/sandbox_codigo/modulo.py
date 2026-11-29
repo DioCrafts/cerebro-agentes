@@ -150,9 +150,9 @@ def ejecutar_herramienta_sandbox(argumentos: Mapping[str, Any]) -> ResultadoHerr
 SPEC_SANDBOX_PYTHON = ToolSpec(
     name="sandbox_codigo_ejecutar_python",
     description=(
-        "Ejecuta código Python determinista en un proceso aislado (AST validado, sin red, disco ni subprocesos; "
-        "módulos permitidos: math, statistics, decimal, fractions, datetime, collections, itertools, functools, json, re). "
-        "El código lee el diccionario `entradas` y DEBE asignar el resultado final a la variable `resultado`."
+        "Ejecuta Python analítico determinista en un entorno aislado a nivel de kernel (`bwrap --unshare-all`, sin red "
+        "ni acceso al `$HOME` del host). Soporta DuckDB, Polars, SciPy, NumPy, Pandas, `consultar_sql_memoria(sql, tablas)`, "
+        "csv, decimal, statistics y math. El código lee `entradas` y DEBE asignar el resultado final a `resultado`."
     ),
     input_schema={
         "type": "object",
@@ -160,19 +160,19 @@ SPEC_SANDBOX_PYTHON = ToolSpec(
         "properties": {
             "codigo": {
                 "type": "string",
-                "description": "Código Python puro que asigna la salida a la variable `resultado`.",
+                "description": "Código Python analítico que asigna la salida a la variable `resultado`.",
             },
             "entradas": {
                 "type": "object",
-                "description": "Diccionario opcional de datos de entrada accesible como `entradas`.",
+                "description": "Diccionario opcional de tablas o parámetros de entrada accesible como `entradas`.",
             },
             "unidad": {
                 "type": "string",
-                "description": "Unidad canónica opcional de las cifras resultantes (ej. EUR, EUR/mes, %, unidades, m2).",
+                "description": "Unidad canónica opcional de las cifras resultantes (ej. EUR, EUR/mes, %, kWh, mg/dL, m2).",
             },
             "timeout_s": {
                 "type": "number",
-                "description": "Tiempo máximo de ejecución en segundos (máximo 10).",
+                "description": "Tiempo máximo de ejecución en segundos (máximo 20).",
             },
         },
         "required": ["codigo"],
@@ -186,16 +186,17 @@ def _ejecutar_modulo(argumentos: Mapping[str, Any], _contexto: ContextoModulo) -
 
 class ModuloSandboxCodigo:
     clave = CLAVE
-    nombre = "Sandbox Python"
+    nombre = "Sandbox Analítico Python"
     descripcion = (
-        "Cálculo programático, estadística, series temporales, simulaciones financieras o cruces tabulares en "
-        "Python aislado sin acceso a red ni sistema de ficheros."
+        "Análisis cuantitativo, SQL analítico en memoria (DuckDB), DataFrames (Polars), optimización (SciPy/NumPy), "
+        "series temporales y simulaciones financieras en un contenedor efímero aislado por kernel (`bwrap`)."
     )
     instrucciones = (
-        "Eres el especialista de cálculo programático en Python aislado (`sandbox_codigo`). "
-        "Usa siempre `sandbox_codigo_ejecutar_python` para calcular cualquier simulación, estadística, regresión, "
-        "tabla o cruce de datos asignando la salida a `resultado`. Nunca calcules de cabeza: reporta únicamente las "
-        "cifras devueltas por la herramienta citando su fragmento `[F#]`."
+        "Eres el especialista de análisis cuantitativo en Python aislado por kernel (`sandbox_codigo`). "
+        "Usa siempre `sandbox_codigo_ejecutar_python` (con DuckDB/`consultar_sql_memoria`, Polars, SciPy, NumPy o "
+        "estadística exacta) para procesar curvas horarias, extractos bancarios, series clínicas o cuadros financieros "
+        "asignando la salida a `resultado`. Nunca calcules de cabeza: reporta únicamente las cifras devueltas por la "
+        "herramienta citando su fragmento `[F#]`."
     )
     hechos: tuple[HechoModulo, ...] = ()
     fuentes: tuple[FuenteModulo, ...] = ()

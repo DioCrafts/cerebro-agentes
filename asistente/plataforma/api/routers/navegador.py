@@ -57,7 +57,7 @@ from asistente.capacidades.navegador.tareas import (
     modos_permitidos,
     sitios_disponibles,
 )
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo.almacen import AlmacenGemelo
 from asistente.nucleo.modulos.acciones import AccionStore
 from asistente.nucleo.proactive.jobs import hoy_en_espana
 from asistente.plataforma import settings
@@ -322,14 +322,14 @@ def _sitio_info(clave: str, spec: Any) -> SitioInfo:
 
 def build_router(
     *,
-    get_case_store: Callable[[], SQLiteCaseStateStore],
+    get_case_store: Callable[[], AlmacenGemelo],
     get_accion_store: Callable[..., AccionStore],
     get_gestor: Callable[[], GestorTareas] | None = None,
     get_reparador: Callable[[], Reparador | None] | None = None,
     get_proveedor: Callable[[], Any | None] | None = None,
 ) -> APIRouter:
     router = APIRouter(tags=["navegador"])
-    case_store_dep = Annotated[SQLiteCaseStateStore, Depends(get_case_store)]
+    case_store_dep = Annotated[AlmacenGemelo, Depends(get_case_store)]
     accion_store_dep = Annotated[AccionStore, Depends(get_accion_store)]
     access_dep = Annotated[CaseAccess, Depends(get_case_access)]
     gestor_dep = Annotated[GestorTareas, Depends(get_gestor or gestor)]
@@ -345,13 +345,13 @@ def build_router(
     def _user_id(access: CaseAccess) -> str | None:
         return access.user.id if access.user is not None else None
 
-    def _caso(case_id: str, access: CaseAccess, cases: SQLiteCaseStateStore) -> None:
+    def _caso(case_id: str, access: CaseAccess, cases: AlmacenGemelo) -> None:
         access.check(case_id)
-        if cases.get_case(case_id) is None:
+        if cases.obtener(case_id) is None:
             raise HTTPException(status_code=404, detail="case not found")
         # Housekeeping on every task call: redacted diagnoses of erased cases go, and old ones expire.
         try:
-            vigilancia.purgar(lambda cid: cases.get_case(cid) is not None)
+            vigilancia.purgar(lambda cid: cases.obtener(cid) is not None)
         except OSError:
             logger.warning("could not purge browser diagnoses", exc_info=True)
 
@@ -416,7 +416,7 @@ def build_router(
         payload: InicioRequest | TareaRequest | MisionRequest,
         access: CaseAccess,
         gestor_: GestorTareas,
-        cases: SQLiteCaseStateStore,
+        cases: AlmacenGemelo,
         acciones: AccionStore,
         reparador: Reparador | None,
         proveedor: Any | None = None,

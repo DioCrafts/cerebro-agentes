@@ -56,8 +56,8 @@ from asistente.capacidades.ordenador_local import (
 )
 from asistente.capacidades.sandbox_codigo import (
     CAPACIDAD as CAPACIDAD_SANDBOX,
+    construir_comando_bwrap,
     ejecutar_python_aislado,
-    validar_ast_seguro,
 )
 
 # --- Fase 3 imports ---
@@ -104,7 +104,7 @@ class _EspecialistaFicticio:
 
 def _contexto_turno_prueba(_tmpdir: str, gemelo: GemeloDigital | None = None) -> ContextoTurno:
     return ContextoTurno(
-        expediente=ExpedienteCompartido(case=None, gemelo=gemelo),
+        expediente=ExpedienteCompartido(gemelo),
         ledger=EvidenceLedger(),
         hoy=date(2026, 5, 15),
         emit=lambda *_a, **_k: None,
@@ -255,10 +255,14 @@ class TestFase2CapacidadesYSeguridadCaMeL(unittest.TestCase):
     def test_sandbox_codigo_ast_y_ejecucion_aislada(self) -> None:
         self.assertEqual(registro_capacidades.problemas_de(CAPACIDAD_SANDBOX, paquete="sandbox_codigo"), [])
 
-        malo = validar_ast_seguro("import os\nos.system('id')")
-        self.assertTrue(malo)
-        dunder = validar_ast_seguro("x = ().__class__.__bases__[0].__subclasses__()")
-        self.assertTrue(dunder)
+        cmd_bwrap = construir_comando_bwrap("/usr/bin/python3", Path("/tmp/_runner.py"))
+        self.assertIn("--unshare-all", cmd_bwrap)
+        self.assertIn("--clearenv", cmd_bwrap)
+
+        bloqueo_red = ejecutar_python_aislado("import socket\nsocket.create_connection(('1.1.1.1', 80))")
+        self.assertFalse(bloqueo_red.ok)
+        bloqueo_host = ejecutar_python_aislado("open('/etc/passwd', 'r').read()")
+        self.assertFalse(bloqueo_host.ok)
 
         codigo_ok = (
             "from decimal import Decimal\n"
@@ -918,7 +922,6 @@ class TestFase3EscalaSaludInmobiliarioInvestigacionYConsejo(unittest.TestCase):
         from asistente.nucleo.agent.providers.base import ModelTurn, ToolCall
         from asistente.nucleo.cerebro.cerebro import Cerebro
         from asistente.nucleo.cerebro.herramientas import herramientas_del_cerebro
-        from asistente.nucleo.decision.schemas import CaseState, Fact, FactValueType
 
         # 1. Both modules validate cleanly against the registry contract
         self.assertEqual(registro_modulos.problemas_de(MODULO_SANDBOX, paquete="sandbox_codigo"), [])
@@ -1049,24 +1052,20 @@ class TestFase3EscalaSaludInmobiliarioInvestigacionYConsejo(unittest.TestCase):
                         ],
                     }
 
-            case_ord = CaseState(
-                case_id="case_ord_chat",
-                user_id="u_ord",
-                facts=[
-                    Fact(
-                        fact_id="f_raices",
-                        name="ordenador_local_raices_permitidas",
-                        value=[str(carpeta)],
-                        value_type=FactValueType.ARRAY,
-                        source="user",
-                        confidence=1.0,
-                    )
-                ],
+            gemelo_ord = GemeloDigital(gemelo_id="case_ord_chat", user_id="u_ord")
+            gemelo_ord.registrar_entidad(
+                EntidadGemelo(
+                    id="ent_ordenador",
+                    tipo="hogar",
+                    etiqueta="Configuración local",
+                    dominio="sistema_operativo",
+                    atributos={"ordenador_local_raices_permitidas": [str(carpeta)]},
+                )
             )
             cerebro = Cerebro(proveedor=_ProvChatOrdenador(), modelo_intencion=True)  # type: ignore[arg-type]
             res_chat = cerebro.run(
                 "Lee nota.txt en mi carpeta autorizada y actualiza su texto",
-                case=case_ord,
+                gemelo=gemelo_ord,
                 modulos=[MODULO_ORDENADOR, MODULO_SANDBOX],
             )
             self.assertIn("pendiente", res_chat.answer.lower())
@@ -1078,8 +1077,6 @@ class TestFase3EscalaSaludInmobiliarioInvestigacionYConsejo(unittest.TestCase):
     def test_bloque11_memoria_unificada_y_vigias_replanificacion_motor(self) -> None:
         from asistente.nucleo.agent.providers.base import ModelTurn
         from asistente.nucleo.cerebro.cerebro import Cerebro
-        from asistente.nucleo.decision.schemas import CaseState
-        from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
         from asistente.nucleo.proactive.store import NotificationStore
         from asistente.nucleo.tareas.almacen import TareaStore
         from asistente.nucleo.tareas.motor import Configuracion, Motor
@@ -1170,10 +1167,11 @@ class TestFase3EscalaSaludInmobiliarioInvestigacionYConsejo(unittest.TestCase):
                 },
                 modelo_intencion=True,
             )
-            case_mem = CaseState(case_id="case_b11", user_id="u_b11")
+            gemelo_mem = GemeloDigital(gemelo_id="case_b11", user_id="u_b11")
+            almacen_gem.guardar(gemelo_mem)
             cerebro.run(
                 "Resume mis conclusiones de vivienda y analítica",
-                case=case_mem,
+                gemelo=gemelo_mem,
                 modulos=[MODULO_INMOBILIARIO, MODULO_SALUD],
             )
 
@@ -1184,12 +1182,10 @@ class TestFase3EscalaSaludInmobiliarioInvestigacionYConsejo(unittest.TestCase):
             self.assertNotIn("salud", ambitos_guardados)
 
             # Next turn's _recuperar automatically injects MemoriaUnificada entries into BloqueMemoria
-            bloque_rec = cerebro._recuperar(case_mem, "¿Qué concluimos de vivienda?", None, "u_b11")
+            bloque_rec = cerebro._recuperar(gemelo_mem, "¿Qué concluimos de vivienda?", None, "u_b11")
             self.assertTrue(any("inmobiliario" in r.texto and "exteriores" in r.texto for r in bloque_rec.recuerdos))
 
             # Motor.ciclo() automatically runs GestorVigias AND adaptive DAG replanning on step failure
-            case_store = SQLiteCaseStateStore(str(db_file))
-            case_store.save_case(case_mem)
             notif_store = NotificationStore(str(db_file))
             gestor_vigias = GestorVigias(db_file)
             gestor_vigias.crear(
@@ -1255,7 +1251,7 @@ class TestFase3EscalaSaludInmobiliarioInvestigacionYConsejo(unittest.TestCase):
                 self.assertEqual(finalizada.paso("p2_alternativo").estado, "hecho")
             finally:
                 motor.close()
-                case_store.close()
+                almacen_gem.close()
                 notif_store.close()
                 t_store.close()
 
@@ -1270,7 +1266,6 @@ class TestFase3EscalaSaludInmobiliarioInvestigacionYConsejo(unittest.TestCase):
         from asistente.nucleo.agent.especialistas import Coordinador, ModuleToolbox
         from asistente.nucleo.agent.providers.base import ModelTurn, ToolCall, ToolSpec
         from asistente.nucleo.cerebro.cerebro import Cerebro
-        from asistente.nucleo.decision.schemas import CaseState, Fact, FactValueType
         from asistente.nucleo.modulos.contrato import HerramientaModulo, ResultadoHerramienta
         from asistente.nucleo.modulos.ganchos import Declaracion, Ganchos, GanchosAgente
         from asistente.plataforma.api.routers.gemelo import (
@@ -1343,23 +1338,19 @@ class TestFase3EscalaSaludInmobiliarioInvestigacionYConsejo(unittest.TestCase):
                 return []
 
         class _CajaLocal:
-            def __init__(self, c: CaseState) -> None:
-                self.case = c
-                self.case_changed = False
+            def __init__(self, g: GemeloDigital) -> None:
+                self.gemelo = g
+                self.gemelo_changed = False
 
-        case_sec = CaseState(
-            case_id="case_camel_t",
-            user_id="u_t",
-            facts=[
-                Fact(
-                    fact_id="f_iban",
-                    name="iban_cuenta",
-                    value="ES9121000418450200051332",
-                    value_type=FactValueType.STRING,
-                    source="user",
-                    confidence=1.0,
-                )
-            ],
+        gemelo_sec = GemeloDigital(gemelo_id="case_camel_t", user_id="u_t")
+        gemelo_sec.registrar_entidad(
+            EntidadGemelo(
+                id="cuenta_principal",
+                tipo="cuenta",
+                etiqueta="Cuenta bancaria hogar",
+                dominio="general",
+                atributos={"iban_cuenta": "ES9121000418450200051332"},
+            )
         )
         coord = Coordinador(
             provider=None,  # type: ignore[arg-type]
@@ -1367,7 +1358,7 @@ class TestFase3EscalaSaludInmobiliarioInvestigacionYConsejo(unittest.TestCase):
             modulos=[_ModuloConSalida()],
             emit=lambda *_a, **_k: None,
         )
-        coord.vincular(_CajaLocal(case_sec))
+        coord.vincular(_CajaLocal(gemelo_sec))
         coord.leyo_no_confiable = True
         tb = ModuleToolbox(coord, _ModuloConSalida())
 

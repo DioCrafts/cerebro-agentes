@@ -1,154 +1,196 @@
-"""El buscador del corpus que usa el agente, sobre ``IndiceHibrido`` (un fichero SQLite).
+"""2-Stage Corpus Searcher over `IndiceLance` (`conocimiento/indice/buscador.py`).
 
-Una sola etapa: con ``BM25_ENABLED`` es híbrida, una fusión RRF del ranking denso (``sqlite-vec``) y del léxico
-(FTS5) con los pesos ``BM25_DENSE_WEIGHT`` / ``BM25_BM25_WEIGHT``; sin él, solo densa. Se devuelven los ``k``
-primeros. El texto recuperado se sanea antes de devolverlo, porque es entrada no fiable para el modelo.
+Implements `LanceCorpusSearcher`:
 
-Antes del corte va la vigencia. Los artículos indexados por bloques del BOE llevan desde cuándo rige su
-texto y, si ya no rige, hasta cuándo. Sin fecha, la búsqueda devuelve solo lo que está en vigor hoy. Con
-``filters.vigente_en`` devuelve la ley tal como estaba ese día: el fragmento de un artículo reformado después se
-cambia por la versión que regía entonces, leída de la tabla de preceptos del índice, y el de un artículo que aún
-no existía se descarta.
-
-El buscador da también la lectura por identificador que usan las herramientas del agente: un artículo entero en
-una fecha (``leer_precepto``), el índice de una norma (``indice_de_norma``), las normas disponibles (``normas``) y
-el grafo de la norma (``navegador``: remisiones, desarrollo reglamentario, doctrina y búsqueda literal).
+1. **Zero Global Search Lock**: Concurrent subagents, researchers, and council members
+   embed, pre-filter, retrieve, and rerank in parallel without blocking each other.
+2. **Native Pre-Filtering (Arrow / Columnar)**: Metadata predicates (`norma`, `authority`,
+   temporal validity) are pushed down into `IndiceLance.buscar_hibrido` / `buscar_denso`
+   BEFORE vector distance scoring — eliminating the old `PROFUNDIDAD_CON_FILTRO = 500`
+   post-filter bottleneck.
+3. **Stage-2 Cross-Encoder Reranking (`CrossEncoderReranker`)**: Retrieves up to
+   `reranker_top_n` (default 40) Stage-1 hybrid RRF candidates, resolves temporal
+   `vigente_en` article versions, deduplicates per article, and reranks jointly with
+   `(query, passage)` Cross-Encoder scoring down to the final `k` passages (default 6).
 """
 
 from __future__ import annotations
 
 import logging
 from pathlib import Path
-import threading
 from typing import Any
 
 from asistente.conocimiento.fragmento import FragmentoRecuperado
-from asistente.conocimiento.indice.almacen import Acierto, IndiceHibrido, NormaIndexada, Precepto
+from asistente.conocimiento.indice.almacen import Acierto, IndiceLance, NormaIndexada, Precepto, PredicadoMetadatos
 from asistente.conocimiento.indice.grafo import NavegadorNorma
 
 logger = logging.getLogger(__name__)
 
-# Con filtros, el filtro de metadatos va después del KNN: hace falta una reserva honda.
-PROFUNDIDAD_CON_FILTRO = 500
-# Cuánto texto de una versión histórica se devuelve como fragmento de búsqueda (el artículo entero se lee con
-# ``leer_precepto``).
 MAX_CARACTERES_HISTORICO = 2400
-# Cuántos fragmentos del mismo artículo caben entre los resultados de una búsqueda. Un artículo largo tiene muchos
-# fragmentos parecidos y, sin tope, se disputan los primeros puestos entre ellos; con uno, cada puesto es un
-# artículo distinto y el resto del artículo se lee con ``leer_articulo``. 0: sin tope.
 MAX_FRAGMENTOS_POR_ARTICULO = 1
-# Cuántos candidatos de cada ranking (denso y léxico) entran en la fusión RRF, como mínimo.
 PROFUNDIDAD_FUSION = 60
+RERANKER_TOP_N_DEFECTO = 40
 
 
-class SqliteCorpusSearcher:
+def _construir_where_arrow(filters: Any) -> str | None:
+    """Translate `SearchFilters` equality constraints into a LanceDB/Arrow SQL predicate when applicable."""
+    clausulas: list[str] = []
+    norma = getattr(filters, "norma", None)
+    if isinstance(norma, str) and norma.strip():
+        esc = norma.strip().replace("'", "''")
+        clausulas.append(f"norma = '{esc}'")
+    authority = getattr(filters, "source_authority", None)
+    if isinstance(authority, str) and authority.strip():
+        esc = authority.strip().replace("'", "''")
+        clausulas.append(f"source_authority = '{esc}'")
+    return " AND ".join(clausulas) if clausulas else None
+
+
+class LanceCorpusSearcher:
+    """Lock-free 2-stage corpus searcher (Pre-Filtered LanceDB + BM25 -> Cross-Encoder Reranker)."""
+
     def __init__(
         self,
-        indice: IndiceHibrido,
+        indice: IndiceLance,
         embeddings: Any,
         *,
-        hibrido: bool = False,
-        peso_denso: float = 1.0,
-        peso_lexico: float = 1.0,
+        hibrido: bool = True,
+        peso_denso: float = 0.85,
+        peso_lexico: float = 0.15,
+        reranker: Any | None = None,
+        usar_reranker: bool = True,
+        reranker_top_n: int = RERANKER_TOP_N_DEFECTO,
         max_por_articulo: int = MAX_FRAGMENTOS_POR_ARTICULO,
     ) -> None:
-        self._max_por_articulo = max_por_articulo
         self._indice = indice
         self._embeddings = embeddings
         self._hibrido = hibrido
         self._peso_denso = peso_denso
         self._peso_lexico = peso_lexico
+        self._usar_reranker = usar_reranker
+        self._reranker_top_n = max(8, int(reranker_top_n))
+        self._max_por_articulo = max_por_articulo
+        self._reranker = reranker
         self._navegador: NavegadorNorma | None = None
-        # UN cerrojo para todos los que llaman (el agente, los hilos del investigador, el consejo): el embedder no
-        # admite dos hilos a la vez, y el buscador es compartido por todo el proceso.
-        self._cerrojo = threading.Lock()
 
     @property
     def hibrido(self) -> bool:
         return self._hibrido
 
+    def _obtener_reranker(self) -> Any:
+        if self._reranker is None:
+            from asistente.conocimiento.llm.reranker import create_reranker
+
+            self._reranker = create_reranker()
+        return self._reranker
+
     @classmethod
     def from_settings(cls) -> Any:
-        """El buscador del índice configurado (``INDICE_SQLITE_PATH``), o ``SinCorpus`` si no existe."""
+        """Build the configured `LanceCorpusSearcher`, or `SinCorpus` when no index exists yet."""
         from asistente.conocimiento.llm.embeddings import create_embeddings
+        from asistente.conocimiento.llm.reranker import create_reranker
         from asistente.nucleo.agent.search import SinCorpus
         from asistente.plataforma import settings
 
         ruta = Path(settings.INDICE_SQLITE_PATH)
-        if not ruta.exists():
-            # Sin índice no se cae el cerebro entero: las búsquedas no encuentran nada (la puerta de grounding se
-            # abstiene en las preguntas de normativa) y el resto de especialistas sigue disponible.
+        ruta_lance = Path(getattr(settings, "INDICE_LANCE_PATH", ruta.parent / "lancedb"))
+        if not ruta.exists() and not ruta_lance.exists():
             logger.warning("No hay índice del corpus en %s: se busca sin corpus.", ruta)
             return SinCorpus()
+        reranker_activo = bool(getattr(settings, "RERANKER_ENABLED", True))
         return cls(
-            IndiceHibrido(ruta),
+            IndiceLance(ruta, ruta_lance=ruta_lance),
             create_embeddings(),
             hibrido=settings.BM25_ENABLED,
             peso_denso=settings.BM25_DENSE_WEIGHT,
             peso_lexico=settings.BM25_BM25_WEIGHT,
+            reranker=create_reranker() if reranker_activo else None,
+            usar_reranker=reranker_activo,
+            reranker_top_n=int(getattr(settings, "RERANKER_TOP_N", RERANKER_TOP_N_DEFECTO)),
         )
 
-    def _recuperar(self, query: str, profundidad: int) -> list[Acierto]:
+    def _recuperar_etapa_1(
+        self,
+        query: str,
+        profundidad: int,
+        *,
+        predicado: PredicadoMetadatos | None = None,
+        where_sql: str | None = None,
+    ) -> list[Acierto]:
         vector = self._embeddings.embed_query(query)
         if self._hibrido:
             return self._indice.buscar_hibrido(
                 query,
                 vector,
                 k=profundidad,
-                # La fusión necesita listas hondas aunque se pidan pocos resultados: con las 3 o 6 primeras de
-                # cada ranking, un fragmento que es 2.º en uno y 8.º en el otro se pierde.
                 profundidad=max(profundidad, PROFUNDIDAD_FUSION),
                 peso_denso=self._peso_denso,
                 peso_lexico=self._peso_lexico,
+                predicado=predicado,
+                where_sql=where_sql,
             )
-        return self._indice.buscar_denso(vector, k=profundidad)
+        return self._indice.buscar_denso(vector, k=profundidad, predicado=predicado, where_sql=where_sql)
 
-    def _candidatos(
-        self, query: str, cupo: int, profundidad: int, fecha: str | None, predicado: Any | None
+    def _candidatos_etapa_1(
+        self,
+        query: str,
+        cupo: int,
+        fecha: str | None,
+        predicado: PredicadoMetadatos | None,
+        where_sql: str | None,
     ) -> list[FragmentoRecuperado]:
-        """Los ``cupo`` primeros candidatos de la primera etapa, en vigor y sin repetir artículo.
-
-        Trae ``profundidad`` y, solo si la vigencia o el tope por artículo descartaron alguno y falta cupo, vuelve
-        a pedir cuatro veces más: una búsqueda sobre fragmentos que no vienen por artículos no cambia.
-        """
-        for hondura in (profundidad, profundidad * 4):
-            crudos = [
-                _fragmento(a)
-                for a in self._recuperar(query, hondura)
-                if predicado is None or predicado(a.fragmento.metadatos)
-            ]
+        for hondura in (cupo, cupo * 3):
+            aciertos = self._recuperar_etapa_1(query, hondura, predicado=predicado, where_sql=where_sql)
+            crudos = [_fragmento(a) for a in aciertos]
             docs = self._sin_repetir_articulo(self._en_vigor(crudos, fecha))
             if len(docs) >= cupo or len(docs) == len(crudos) or len(crudos) < hondura:
                 break
         return docs[:cupo]
 
     def primera_etapa(self, query: str, profundidad: int) -> list[FragmentoRecuperado]:
-        """Los ``profundidad`` primeros candidatos del ranking, sin filtros (diagnóstico)."""
-        with self._cerrojo:
-            return self._candidatos(query, profundidad, profundidad, None, None)
+        """Diagnostic Stage-1 candidates without filters."""
+        return self._candidatos_etapa_1(query, profundidad, None, None, None)
 
     def search(self, query: str, *, k: int, filters: Any) -> list[FragmentoRecuperado]:
+        """Execute lock-free Stage-1 pre-filtered retrieval + Stage-2 Cross-Encoder reranking."""
         from asistente.conocimiento.llm.security import sanitize_context_documents
         from asistente.nucleo.agent.search import build_filter_predicate
 
-        profundidad = k
-        predicado = None
+        if k <= 0:
+            return []
+
+        predicado: PredicadoMetadatos | None = None
+        where_sql: str | None = None
         fecha = getattr(filters, "vigente_en", None)
-        if not filters.is_empty():
+        if filters is not None and not filters.is_empty():
             predicado = build_filter_predicate(filters)
-            profundidad = max(k * 20, PROFUNDIDAD_CON_FILTRO)
-        with self._cerrojo:
-            docs = self._candidatos(query, k, profundidad, fecha, predicado)
-        # El texto recuperado es entrada no fiable para el modelo: se limpia el señuelo de inyección.
-        return list(sanitize_context_documents(docs))
+            where_sql = _construir_where_arrow(filters)
+
+        cupo_etapa_1 = max(k, self._reranker_top_n) if self._usar_reranker else k
+        candidatos = self._candidatos_etapa_1(query, cupo_etapa_1, fecha, predicado, where_sql)
+
+        if self._usar_reranker and candidatos:
+            reranker = self._obtener_reranker()
+            reordenados = reranker.rerank(
+                query,
+                candidatos,
+                texto_de=lambda doc: doc.texto,
+                top_k=k,
+            )
+            seleccionados = [
+                doc.con(metadatos={**(doc.metadatos or {}), "rerank_score": round(score, 6)})
+                for doc, score in reordenados
+            ]
+        else:
+            seleccionados = candidatos[:k]
+
+        return list(sanitize_context_documents(seleccionados))
 
     def _sin_repetir_articulo(self, docs: list[FragmentoRecuperado]) -> list[FragmentoRecuperado]:
-        """``docs`` en su orden, con a lo sumo ``max_por_articulo`` fragmentos de cada artículo (los mejor
-        colocados). Lo que no viene por artículos (doctrina, páginas de la AEAT) pasa sin tope."""
         if not self._max_por_articulo:
             return docs
         cuenta: dict[tuple[str, str], int] = {}
-        resultado = []
+        resultado: list[FragmentoRecuperado] = []
         for doc in docs:
             meta = doc.metadatos or {}
             norma_id, bloque_id = meta.get("norma_id"), meta.get("bloque_id")
@@ -163,13 +205,12 @@ class SqliteCorpusSearcher:
     # ------------------------------------------------------------------ vigencia
 
     def _en_vigor(self, docs: list[FragmentoRecuperado], fecha: str | None) -> list[FragmentoRecuperado]:
-        """``docs`` tal como rige la ley hoy (``fecha`` None) o como regía en ``fecha`` (ISO), en el mismo orden."""
         resultado: list[FragmentoRecuperado] = []
         vistos: set[str] = set()
         for doc in docs:
             meta = doc.metadatos or {}
             desde = meta.get("vigente_desde")
-            if not desde:  # no viene por bloques: no tiene versiones que elegir
+            if not desde:
                 resultado.append(doc)
                 continue
             hasta = meta.get("vigente_hasta")
@@ -211,8 +252,6 @@ class SqliteCorpusSearcher:
         disposicion: str | None = None,
         fecha: str | None = None,
     ) -> Precepto | None:
-        """Un artículo («68», «7 bis») o una disposición («Disposición adicional cuarta») de una norma, vigente
-        o en ``fecha``. ``None`` si la norma no está por artículos en el índice o no tiene ese precepto."""
         norma_id = self._indice.resolver_norma(norma)
         if norma_id is None:
             return None
@@ -233,7 +272,6 @@ class SqliteCorpusSearcher:
         return self._indice.versiones(norma_id, titulo=disposicion) if disposicion is not None else []
 
     def navegador(self) -> NavegadorNorma:
-        """El grafo de la norma de este índice: remisiones, desarrollo, doctrina y búsqueda literal."""
         if self._navegador is None:
             self._navegador = NavegadorNorma(self._indice)
         return self._navegador
@@ -246,11 +284,6 @@ class SqliteCorpusSearcher:
 def fragmento_de_precepto(
     precepto: Precepto, *, base: dict[str, Any] | None = None, maximo: int | None = None
 ) -> FragmentoRecuperado:
-    """Una versión de un precepto como fragmento citable: cabecera con su sitio en la ley y su texto.
-
-    ``base`` son los metadatos de un fragmento del mismo artículo (se heredan fuente y título); ``maximo`` recorta
-    el texto y lo dice, para que el modelo sepa que hay más y lo pida entero.
-    """
     nombre = precepto.sigla or precepto.norma_titulo.split(",")[0].strip() or precepto.norma_id
     cabecera = " · ".join([nombre, *precepto.jerarquia, precepto.rotulo.rstrip(".")])
     texto = precepto.texto
@@ -285,3 +318,13 @@ def fragmento_de_precepto(
 def _fragmento(acierto: Acierto) -> FragmentoRecuperado:
     f = acierto.fragmento
     return FragmentoRecuperado(texto=f.texto, metadatos=f.metadatos, id=f.chunk_id)
+
+
+__all__ = [
+    "MAX_CARACTERES_HISTORICO",
+    "MAX_FRAGMENTOS_POR_ARTICULO",
+    "PROFUNDIDAD_FUSION",
+    "RERANKER_TOP_N_DEFECTO",
+    "LanceCorpusSearcher",
+    "fragmento_de_precepto",
+]

@@ -24,7 +24,8 @@ from asistente.ambitos.fiscal.calculo.optimizador import PalancaElegida
 from asistente.ambitos.fiscal.calculo.params import EjercicioNoDisponibleError, ejercicios_disponibles
 from asistente.ambitos.fiscal.calculo.simulador import simular
 from asistente.ambitos.fiscal.profile import DatosInvalidosError
-from asistente.nucleo.decision.schemas import CaseState, parse_fiscal_year
+from asistente.nucleo.decision.schemas import parse_fiscal_year
+from asistente.nucleo.gemelo.modelo import GemeloDigital
 from asistente.nucleo.proactive.store import Notification, NotificationStore
 
 logger = logging.getLogger(__name__)
@@ -63,8 +64,19 @@ ETIQUETAS_DATOS: dict[str, str] = {
 }
 
 
-def facts_de(case: CaseState) -> dict[str, Any]:
-    return {fact.name: fact.value for fact in case.facts}
+def facts_de(gemelo: GemeloDigital) -> dict[str, Any]:
+    return {fact.name: fact.value for fact in gemelo.facts}
+
+
+def ejercicio_de_gemelo(gemelo: GemeloDigital, *, defecto: int | None = None) -> int | None:
+    raw = gemelo.obtener_metadato_dominio("fiscal", "ejercicio")
+    if raw is None:
+        for fact in gemelo.facts:
+            if fact.name == "periodo_fiscal" and fact.value is not None:
+                raw = fact.value
+                break
+    year = parse_fiscal_year(str(raw)) if raw is not None else None
+    return year if year is not None else defecto
 
 
 def _eur(amount: Decimal) -> str:
@@ -114,14 +126,10 @@ def _facts_hash(facts: dict[str, Any]) -> str:
 # --------------------------------------------------------------------------- #
 
 
-def recordatorios_de_plazos(case: CaseState, *, hoy: date, store: NotificationStore, dias: int = 30) -> int:
-    """One notification per filing deadline within ``dias`` days. Returns how many were created.
-
-    Each deadline notifies once (the key carries the deadline id), so the
-    severity is the one it had on the day the reminder was written.
-    """
+def recordatorios_de_plazos(gemelo: GemeloDigital, *, hoy: date, store: NotificationStore, dias: int = 30) -> int:
+    """One notification per filing deadline within ``dias`` days. Returns how many were created."""
     created = 0
-    for v in proximos_vencimientos(facts_de(case), hoy=hoy, dias=dias):
+    for v in proximos_vencimientos(facts_de(gemelo), hoy=hoy, dias=dias):
         if v.id.split(":", 1)[0] == _CIERRE_EJERCICIO_ID:
             continue
         nombre = f"Modelo {v.modelo} · {v.titulo}" if v.modelo else v.titulo
@@ -149,7 +157,7 @@ def recordatorios_de_plazos(case: CaseState, *, hoy: date, store: NotificationSt
         actions.append("Pregunta al asesor si tienes dudas sobre si te corresponde presentarlo o cómo hacerlo.")
         created += store.add(
             Notification(
-                case_id=case.case_id,
+                case_id=gemelo.gemelo_id,
                 kind="plazo",
                 key=f"plazo:{v.id}",
                 title=f"{nombre} ({v.periodo}): {cuando}",
@@ -196,25 +204,14 @@ def _palanca(index: int, p: PalancaElegida) -> str:
     return "\n".join(parts)
 
 
-def plan_fin_de_ejercicio(case: CaseState, *, hoy: date, store: NotificationStore) -> int:
-    """Year-end optimiser: what the user can still do before 31 December. Returns 0 or 1.
-
-    Acts only from 1 October to 31 December and only for a case whose fiscal
-    year is the current one. The plan is the optimiser's best COMBINATION of
-    levers (:mod:`asistente.ambitos.fiscal.calculo.optimizador`), with each lever's marginal
-    contribution: standalone savings are never added up. What the case keeps for
-    the optimiser — the spouse's figures (``datos_conyuge``, for a married user)
-    and the preferences (``preferencias_optimizacion``: cash for pension plans,
-    illiquidity, the donation, latent positions) — is used as stated, and the
-    plan's assumptions say so. It is rewritten when the profile changes (the key
-    carries a hash of the facts, those two included) and replaces the previous one.
-    """
-    ejercicio = parse_fiscal_year(case.tax_period)
+def plan_fin_de_ejercicio(gemelo: GemeloDigital, *, hoy: date, store: NotificationStore) -> int:
+    """Year-end optimiser: what the user can still do before 31 December. Returns 0 or 1."""
+    ejercicio = ejercicio_de_gemelo(gemelo, defecto=hoy.year)
     if ejercicio != hoy.year or not date(hoy.year, 10, 1) <= hoy <= date(hoy.year, 12, 31):
         return 0
     if ejercicio not in ejercicios_disponibles():
         return 0
-    facts = facts_de(case)
+    facts = facts_de(gemelo)
     fin = date(ejercicio, 12, 31)
     quedan = (fin - hoy).days
     plazo = (
@@ -225,8 +222,7 @@ def plan_fin_de_ejercicio(case: CaseState, *, hoy: date, store: NotificationStor
     prefix = f"fin_de_ejercicio:{ejercicio}:"
 
     if not _tiene_ingresos(facts):
-        # Never replaces an existing plan, and is written once per fiscal year.
-        if any(n.key.startswith(prefix) for n in store.list(case.case_id)):
+        if any(n.key.startswith(prefix) for n in store.list(gemelo.gemelo_id)):
             return 0
         faltan = ["tu salario o pensión bruta anual, o los demás ingresos que hayas tenido en el año"] + [
             _etiqueta(name)
@@ -236,7 +232,7 @@ def plan_fin_de_ejercicio(case: CaseState, *, hoy: date, store: NotificationStor
         return int(
             store.add(
                 Notification(
-                    case_id=case.case_id,
+                    case_id=gemelo.gemelo_id,
                     kind="fin_de_ejercicio",
                     key=prefix + "faltan_datos",
                     title=f"Fin de ejercicio {ejercicio}: faltan tus cifras para preparar el plan",
@@ -257,17 +253,16 @@ def plan_fin_de_ejercicio(case: CaseState, *, hoy: date, store: NotificationStor
         )
 
     try:
-        # The benefit catalogue only feeds the "one datum away" section; the plan is the optimiser's.
         simulacion = simular(ejercicio=ejercicio, facts=facts, con_beneficios=True)
         from asistente.ambitos.fiscal.memoria_optimizador import optimizar_con_memoria
 
         plan = optimizar_con_memoria(
-            case_id=case.case_id, db_path=store.db_path, hoy=hoy, ejercicio=ejercicio, fecha=hoy, facts=facts
+            case_id=gemelo.gemelo_id, db_path=store.db_path, hoy=hoy, ejercicio=ejercicio, fecha=hoy, facts=facts
         )
     except EjercicioNoDisponibleError:
         return 0
     except DatosInvalidosError as exc:
-        logger.warning("Year-end plan skipped for case %s: %s", case.case_id, exc)
+        logger.warning("Year-end plan skipped for gemelo %s: %s", gemelo.gemelo_id, exc)
         return 0
 
     resultado = plan.base.declaraciones[0].resultado
@@ -360,7 +355,7 @@ def plan_fin_de_ejercicio(case: CaseState, *, hoy: date, store: NotificationStor
     key = prefix + _facts_hash({name: value for name, value in facts.items() if name not in _hechos_de_modulos()})
     added = store.add(
         Notification(
-            case_id=case.case_id,
+            case_id=gemelo.gemelo_id,
             kind="fin_de_ejercicio",
             key=key,
             title=(
@@ -377,8 +372,7 @@ def plan_fin_de_ejercicio(case: CaseState, *, hoy: date, store: NotificationStor
         )
     )
     if added:
-        # A plan computed from an older profile (or the request for figures) is now stale.
-        store.remove_superseded(case.case_id, key_prefix=prefix, keep_key=key)
+        store.remove_superseded(gemelo.gemelo_id, key_prefix=prefix, keep_key=key)
     return int(added)
 
 
@@ -387,15 +381,14 @@ def plan_fin_de_ejercicio(case: CaseState, *, hoy: date, store: NotificationStor
 # --------------------------------------------------------------------------- #
 
 
-def ejecutar_para_caso(case: CaseState, *, hoy: date, store: NotificationStore) -> dict[str, int]:
-    """Run both deterministic jobs for one case; notifications created per kind."""
+def ejecutar_para_caso(gemelo: GemeloDigital, *, hoy: date, store: NotificationStore) -> dict[str, int]:
+    """Run both deterministic jobs for one digital twin; notifications created per kind."""
     return {
-        "plazo": recordatorios_de_plazos(case, hoy=hoy, store=store),
-        "fin_de_ejercicio": plan_fin_de_ejercicio(case, hoy=hoy, store=store),
+        "plazo": recordatorios_de_plazos(gemelo, hoy=hoy, store=store),
+        "fin_de_ejercicio": plan_fin_de_ejercicio(gemelo, hoy=hoy, store=store),
     }
 
 
-# The notification kinds these jobs write (the daily summary counts them, at zero too).
 TIPOS_EN_BANDEJA = ("plazo", "fin_de_ejercicio")
 
 __all__ = [
@@ -406,6 +399,7 @@ __all__ = [
     "TIPOS_EN_BANDEJA",
     "URGENT_DAYS",
     "ejecutar_para_caso",
+    "ejercicio_de_gemelo",
     "facts_de",
     "plan_fin_de_ejercicio",
     "recordatorios_de_plazos",

@@ -16,8 +16,8 @@ import logging
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from asistente.nucleo.decision.schemas import CaseState, CaseStatus
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo.almacen import AlmacenGemelo
+from asistente.nucleo.gemelo.modelo import EstadoExpediente, GemeloDigital
 from asistente.nucleo.proactive.store import NotificationStore
 
 logger = logging.getLogger(__name__)
@@ -39,8 +39,8 @@ def con_bandeja_propia() -> list[Any]:
     return [modulo for modulo in registro().activos() if escribe_su_bandeja(modulo)]
 
 
-def ejecutar_bandejas_propias(case: CaseState, *, hoy: date, store: NotificationStore) -> dict[str, int]:
-    """Run, for one case, the modules that write their own notifications; notifications created per kind."""
+def ejecutar_bandejas_propias(case: GemeloDigital, *, hoy: date, store: NotificationStore) -> dict[str, int]:
+    """Run, for one twin, the modules that write their own notifications; notifications created per kind."""
     from asistente.nucleo.modulos.ganchos import ganchos_de
 
     creadas: dict[str, int] = {}
@@ -53,25 +53,15 @@ def ejecutar_bandejas_propias(case: CaseState, *, hoy: date, store: Notification
 
 
 def ejecutar_para_todos(
-    case_store: SQLiteCaseStateStore,
+    case_store: AlmacenGemelo,
     store: NotificationStore,
     *,
     hoy: date,
-    modulos_de: Callable[[CaseState], Sequence[Any]] | None = None,
+    modulos_de: Callable[[GemeloDigital], Sequence[Any]] | None = None,
     auth: Any | None = None,
     preparar_modulos: bool = False,
 ) -> dict[str, Any]:
-    """Run the modules' own jobs over every case that is not closed. One failing case never stops the batch.
-
-    Modules that write their own notifications (``ejecutar_en_bandeja``: the tax module's deadline reminders and
-    year-end plan) run first, for every case; the summary counts each of their kinds (``tipos_en_bandeja``).
-
-    Then the household modules switched on for each case's owner (``modulos_de``; by default the owner's
-    choices in ``auth``, or the defaults) write their notices (see :mod:`asistente.nucleo.proactive.bandeja`). The
-    summary gains ``modulos`` (notices per module) and ``errores_modulos`` only when some module beyond the
-    tax one is on, so a tax-only deployment reports exactly what it always did. ``preparar_modulos`` (the
-    ``run-daily`` command) first runs each such module's daily task once (e.g. reading the day's calls for aid).
-    """
+    """Run the modules' own jobs over every twin that is not closed. One failing twin never stops the batch."""
     from asistente.nucleo.modulos.ganchos import GanchosBandeja, ganchos_de
 
     propios: list[tuple[Any, GanchosBandeja]] = [
@@ -83,15 +73,15 @@ def ejecutar_para_todos(
         **{tipo: 0 for _modulo, bandeja in propios for tipo in bandeja.tipos},
         "errors": 0,
     }
-    for case in case_store.list_all_cases():
-        if case.status == CaseStatus.CLOSED:
+    for case in case_store.listar_todos():
+        if case.status == EstadoExpediente.CLOSED:
             continue
         summary["cases"] += 1
         for _modulo, bandeja in propios:
             try:
                 created = bandeja.ejecutar(case, hoy=hoy, store=store)
             except Exception:
-                logger.exception("Proactive jobs failed for case %s", case.case_id)
+                logger.exception("Proactive jobs failed for twin %s", case.gemelo_id)
                 summary["errors"] += 1
                 continue
             for tipo, creadas in created.items():
@@ -99,16 +89,16 @@ def ejecutar_para_todos(
 
     from asistente.nucleo.proactive.bandeja import avisos_de_modulos_para_todos
 
-    def por_defecto(case: CaseState) -> Sequence[Any]:
+    def por_defecto(case: GemeloDigital) -> Sequence[Any]:
         from asistente.nucleo.modulos.preferencias import modulos_activos_para_caso
 
-        return modulos_activos_para_caso(case.case_id, auth)
+        return modulos_activos_para_caso(case.gemelo_id, auth)
 
     try:
         modulos = avisos_de_modulos_para_todos(
             case_store, store, hoy=hoy, modulos_de=modulos_de or por_defecto, preparar=preparar_modulos
         )
-    except Exception:  # the household modules never take the tax jobs down with them
+    except Exception:
         logger.exception("Household module notices failed")
         modulos = {"modulos": {}, "errores_modulos": 1}
     if modulos["modulos"] or modulos["errores_modulos"]:

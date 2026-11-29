@@ -55,20 +55,22 @@ def _conectar(db_path: str) -> sqlite3.Connection | None:
 
 
 def hechos_del_caso(db_path: str, case_id: str) -> dict[str, Any] | None:
-    """The case's facts (name -> value) read from the cases table; None when unknown."""
+    """The twin's facts (name -> value) read from ``gemelo_digital``; None when unknown."""
+    from asistente.nucleo.gemelo.modelo import GemeloDigital
+
     conn = _conectar(db_path)
     if conn is None:
         return None
     try:
-        fila = conn.execute("SELECT payload_json FROM case_states WHERE case_id = ?", (case_id,)).fetchone()
+        fila = conn.execute("SELECT payload_json FROM gemelo_digital WHERE gemelo_id = ?", (case_id,)).fetchone()
     except sqlite3.Error:
         return None
     finally:
         conn.close()
     if fila is None:
         return None
-    datos = json.loads(fila["payload_json"])
-    return {str(f["name"]): f.get("value") for f in datos.get("facts", []) if isinstance(f, dict) and f.get("name")}
+    gemelo = GemeloDigital.desde_dict(json.loads(fila["payload_json"]))
+    return gemelo.hechos_planos()
 
 
 def aviso_existe(db_path: str, case_id: str, key: str) -> bool:

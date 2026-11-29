@@ -265,25 +265,23 @@ SCHEMA_IMAGEN: dict[str, Any] = {
 
 
 def _leer_imagen(lecturas: list[Any]) -> PropuestaCompra:
-    validadas: list[tuple[dict[str, CampoPropuesto], list[str]]] = []
-    for raw in lecturas:
-        transcripcion = raw.get("transcripcion") if isinstance(raw, dict) else ""
-        campos = raw.get("campos") if isinstance(raw, dict) else []
-        validadas.append(
-            _validar(campos, normalizar_pasaje(transcripcion if isinstance(transcripcion, str) else ""), "imagen")
-        )
-    (primera, desc_1), (segunda, desc_2) = validadas
-    coinciden = {c: v for c, v in primera.items() if c in segunda and segunda[c].valor == v.valor}
-    discrepan = sorted((set(primera) | set(segunda)) - set(coinciden))
+    raw = lecturas[0] if lecturas and isinstance(lecturas[0], dict) else {}
+    transcripcion = str(raw.get("markdown_tabular") or raw.get("transcripcion") or "")
+    textos_bbox = " ".join(
+        str(b.get("texto") or "")
+        for b in (raw.get("bloques_bbox") or ())
+        if isinstance(b, dict)
+    )
+    pajar = normalizar_pasaje(f"{transcripcion}\n{textos_bbox}")
+    campos = raw.get("campos") if isinstance(raw.get("campos"), list) else []
+    validos, descartados = _validar(campos, pajar, "imagen")
     avisos = [
-        "Documento leído a partir de la imagen: revisa cada dato con el papel antes de registrar la compra.",
+        "Documento leído mediante layout multimodal con bounding boxes: revisa los importes antes de registrar la compra.",
     ]
-    if discrepan:
-        avisos.append("Dos lecturas independientes no coinciden en: " + ", ".join(discrepan) + ". Introdúcelos a mano.")
     orden = {campo: i for i, campo in enumerate(CAMPOS)}
     return PropuestaCompra(
-        campos=sorted(coinciden.values(), key=lambda c: orden[c.campo]),
-        descartados=sorted(set(desc_1) | set(desc_2) | set(discrepan)),
+        campos=sorted(validos.values(), key=lambda c: orden[c.campo]),
+        descartados=sorted(set(descartados)),
         avisos=avisos,
     )
 

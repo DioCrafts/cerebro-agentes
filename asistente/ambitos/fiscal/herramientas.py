@@ -91,7 +91,8 @@ from asistente.ambitos.fiscal.profile import (
 )
 from asistente.ambitos.fiscal.vocabulario import FISCAL_FACT_TYPES
 from asistente.nucleo.agent.evidence import EvidenceLedger
-from asistente.nucleo.decision.schemas import CaseState, Fact, parse_fiscal_year
+from asistente.nucleo.decision.schemas import Fact, parse_fiscal_year
+from asistente.nucleo.gemelo.modelo import GemeloDigital
 from asistente.nucleo.modulos.contrato import (
     CifraHerramienta,
     ContextoModulo,
@@ -153,11 +154,11 @@ def _valor_es(valor: Any) -> str:
 
 
 class EjecucionFiscal:
-    """One tool call's state: the evidence ledger it registers its fragments in and the case it reads."""
+    """One tool call's state: the evidence ledger it registers its fragments in and the digital twin it reads."""
 
-    def __init__(self, *, ledger: EvidenceLedger, case: CaseState | None) -> None:
+    def __init__(self, *, ledger: EvidenceLedger, gemelo: GemeloDigital | None) -> None:
         self.ledger = ledger
-        self.case = case
+        self.gemelo = gemelo
 
     def _declarar(self, fragment_id: str, cifras: list[CifraHerramienta]) -> None:
         """Hand the figures of a fragment to a ledger that keeps them (the tax specialist's, see
@@ -229,25 +230,25 @@ class EjecucionFiscal:
     # ------------------------------------------------------------------ #
 
     def _scenario_base(self, arguments: dict[str, Any]) -> tuple[int, dict[str, Any], dict[str, Any]]:
-        """Resolve (fiscal year, case facts, explicit data) for a computation."""
+        """Resolve (fiscal year, digital twin facts, explicit data) for a computation."""
         datos = arguments.get("datos") or {}
         if not isinstance(datos, dict):
             raise DatosInvalidosError("'datos' debe ser un objeto {campo: valor}.")
-        facts = {fact.name: fact.value for fact in self.case.facts} if self.case is not None else {}
+        facts = {fact.name: fact.value for fact in self.gemelo.facts} if self.gemelo is not None else {}
         year = self._ejercicio(arguments.get("ejercicio"), ejercicios_disponibles(), "IRPF")
         return year, facts, datos
 
     def _ejercicio(self, raw_year: Any, ejercicios: list[int], que: str) -> int:
-        """The fiscal year to compute: the one asked for («2025» as text counts), else the case's, else the latest.
-
-        A year without parameter files is never swapped for another one in silence: the year asked for goes to
-        the calculator, which rejects it with the list of loaded years, and a case year that is not loaded is
-        rejected here with the same message.
-        """
         pedido = _ejercicio_explicito(raw_year)
         if pedido is not None:
             return pedido
-        case_year = parse_fiscal_year(self.case.tax_period) if self.case is not None else None
+        raw_meta = self.gemelo.obtener_metadato_dominio("fiscal", "ejercicio") if self.gemelo is not None else None
+        if raw_meta is None and self.gemelo is not None:
+            for fact in self.gemelo.facts:
+                if fact.name == "periodo_fiscal" and fact.value is not None:
+                    raw_meta = fact.value
+                    break
+        case_year = parse_fiscal_year(str(raw_meta)) if raw_meta is not None else None
         if case_year is None:
             return max(ejercicios)
         if case_year not in ejercicios:
@@ -514,7 +515,7 @@ class EjecucionFiscal:
             from asistente.ambitos.fiscal.memoria_optimizador import optimizar_con_memoria
 
             plan = optimizar_con_memoria(
-                case_id=self.case.case_id if self.case is not None else None,
+                case_id=self.gemelo.gemelo_id if self.gemelo is not None else None,
                 ejercicio=year,
                 fecha=hoy_en_espana(),
                 facts=facts,
@@ -564,7 +565,7 @@ class EjecucionFiscal:
         raw_days = arguments.get("dias", 365)
         days = raw_days if isinstance(raw_days, int) and not isinstance(raw_days, bool) else 365
         days = max(1, min(730, days))
-        facts = {fact.name: fact.value for fact in self.case.facts} if self.case is not None else {}
+        facts = {fact.name: fact.value for fact in self.gemelo.facts} if self.gemelo is not None else {}
         today = datetime.now(UTC).date()
         vencimientos = proximos_vencimientos(facts, hoy=today, dias=days)
         if not vencimientos:
@@ -640,13 +641,13 @@ class EjecucionFiscal:
         )
 
 
-def caso_desde_perfil(perfil: Mapping[str, Any], *, hoy: date, case_id: str | None) -> CaseState:
-    """A transient case with the tax facts of the profile (JSON facts back to their canonical text)."""
+def gemelo_desde_perfil(perfil: Mapping[str, Any], *, hoy: date, gemelo_id: str | None) -> GemeloDigital:
+    """A transient digital twin with the tax facts of the profile (JSON facts back to their canonical text)."""
     facts: list[Fact] = []
     for nombre, valor in perfil.items():
         tipo = FISCAL_FACT_TYPES.get(nombre)
         if tipo is None:
-            continue  # another module's fact
+            continue
         if nombre in DETALLE_FACT_TYPES and not isinstance(valor, str):
             try:
                 valor = detalle_a_texto(nombre, valor)
@@ -657,31 +658,28 @@ def caso_desde_perfil(perfil: Mapping[str, Any], *, hoy: date, case_id: str | No
         )
     ahora = datetime.now(UTC)
     periodo = str(perfil.get("periodo_fiscal") or hoy.year)
-    return CaseState(
-        case_id=case_id or "perfil",
+    return GemeloDigital(
+        gemelo_id=gemelo_id or "perfil",
         user_id="perfil",
-        jurisdiction="ES",
-        tax_period=periodo,
+        metadatos_dominio={"fiscal": {"ejercicio": periodo, "ambito_territorial": "ES"}},
         facts=facts,
-        created_at=ahora,
-        updated_at=ahora,
+        creado_el=ahora,
+        actualizado_el=ahora,
     )
 
 
 def _ejecutor(nombre: str) -> Callable[[Mapping[str, Any], ContextoModulo], ResultadoHerramienta]:
     def ejecutar(argumentos: Mapping[str, Any], contexto: ContextoModulo) -> ResultadoHerramienta:
         if contexto.evidencia is not None:
-            # A direct tool of the central agent: the run's ledger and the stored case.
-            directa = EjecucionFiscal(ledger=contexto.evidencia, case=contexto.caso)
+            directa = EjecucionFiscal(ledger=contexto.evidencia, gemelo=contexto.gemelo)
             return directa.manejadores()[nombre](dict(argumentos))
-        caso = caso_desde_perfil(contexto.perfil, hoy=contexto.hoy, case_id=contexto.case_id)
-        aislada = EjecucionFiscal(ledger=EvidenceLedger(), case=caso)
+        gemelo = gemelo_desde_perfil(contexto.perfil, hoy=contexto.hoy, gemelo_id=contexto.case_id)
+        aislada = EjecucionFiscal(ledger=EvidenceLedger(), gemelo=gemelo)
         try:
             resultado = aislada.manejadores()[nombre](dict(argumentos))
-        except Exception as exc:  # a tool failure is reported, never raised
+        except Exception as exc:
             logger.exception("tool %s failed", nombre)
             resultado = _error(f"La herramienta {nombre} falló: {exc}")
-        # The throw-away ledger's ids mean nothing outside this call.
         return ResultadoHerramienta(
             contenido=_FRAGMENT_ID.sub("", resultado.contenido),
             resumen=_FRAGMENT_ID.sub("", resultado.resumen),
@@ -691,10 +689,9 @@ def _ejecutor(nombre: str) -> Callable[[Mapping[str, Any], ContextoModulo], Resu
     return ejecutar
 
 
-# Every tax tool, in the order the central agent offers them. They only read: none acts outside the app.
 HERRAMIENTAS: tuple[HerramientaModulo, ...] = tuple(
     HerramientaModulo(spec=spec, ejecutar=_ejecutor(spec.name), efecto="lectura") for spec in ESPECIFICACIONES
 )
 
 
-__all__ = ["HERRAMIENTAS", "EjecucionFiscal", "caso_desde_perfil"]
+__all__ = ["HERRAMIENTAS", "EjecucionFiscal", "gemelo_desde_perfil"]

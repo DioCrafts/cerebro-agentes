@@ -15,8 +15,8 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends
 
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
 from asistente.nucleo.eventos import despacho, productores
+from asistente.nucleo.gemelo.almacen import AlmacenGemelo
 from asistente.nucleo.eventos.bus import metricas_de
 from asistente.nucleo.eventos.salud import estado, problemas
 from asistente.plataforma.api.security import require_operator
@@ -24,7 +24,7 @@ from asistente.plataforma.api.security import require_operator
 logger = logging.getLogger(__name__)
 
 
-def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRouter:
+def build_router(*, get_case_store: Callable[[], AlmacenGemelo]) -> APIRouter:
     @asynccontextmanager
     async def ciclo_de_vida(_app: Any) -> AsyncGenerator[None]:
         productores.instalar()
@@ -40,7 +40,7 @@ def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRo
     router = APIRouter(tags=["eventos"], lifespan=ciclo_de_vida)
 
     @router.get("/eventos/salud", dependencies=[Depends(require_operator)])
-    def get_salud(cases: Annotated[SQLiteCaseStateStore, Depends(get_case_store)]) -> dict[str, Any]:
+    def get_salud(cases: Annotated[AlmacenGemelo, Depends(get_case_store)]) -> dict[str, Any]:
         """Backlog, dead letters, timers and workers of the event bus, and per type and module metrics."""
         salud = estado(cases.db_path)
         metricas: list[dict[str, Any]] = []

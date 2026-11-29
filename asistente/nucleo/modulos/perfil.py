@@ -23,7 +23,8 @@ import json
 from typing import Any
 
 from asistente.nucleo.decision.fact_extractor import SHARED_HOUSEHOLD_FACTS, _coerce_value
-from asistente.nucleo.decision.schemas import CaseState, Fact, FactValueType
+from asistente.nucleo.decision.schemas import Fact, FactValueType
+from asistente.nucleo.gemelo.modelo import GemeloDigital
 from asistente.nucleo.modulos.contrato import HechoModulo, Modulo
 from asistente.nucleo.modulos.registro import Registro, registro
 
@@ -140,11 +141,11 @@ def valor_de_perfil(nombre: str, valor: Any, reg: Registro | None = None) -> Any
     return valor
 
 
-def perfil_de(case: CaseState | None, reg: Registro | None = None) -> dict[str, Any]:
-    """Every fact of the case (name -> value), JSON-valued facts parsed: ``ContextoModulo.perfil``."""
-    if case is None:
+def perfil_de(gemelo: GemeloDigital | None, reg: Registro | None = None) -> dict[str, Any]:
+    """Every fact of the digital twin (name -> value), JSON-valued facts parsed: ``ContextoModulo.perfil``."""
+    if gemelo is None:
         return {}
-    return {fact.name: valor_de_perfil(fact.name, fact.value, reg) for fact in case.facts}
+    return {fact.name: valor_de_perfil(fact.name, fact.value, reg) for fact in gemelo.facts}
 
 
 def hechos_para_modulo(perfil: Mapping[str, Any], modulo: Modulo, reg: Registro | None = None) -> dict[str, Any]:
@@ -166,27 +167,24 @@ def nuevo_hecho(nombre: str, valor: Any, *, tipo: FactValueType, fuente: str, co
     )
 
 
-def con_hechos(case: CaseState, nuevos: list[Fact]) -> CaseState:
-    """``case`` with ``nuevos`` replacing the facts of the same name (missing facts kept consistent)."""
+def con_hechos(gemelo: GemeloDigital, nuevos: list[Fact]) -> GemeloDigital:
+    """``gemelo`` with ``nuevos`` replacing the facts of the same name (missing facts kept consistent)."""
     nombres = {fact.name for fact in nuevos}
-    facts = [*(f for f in case.facts if f.name not in nombres), *nuevos]
+    facts = [*(f for f in gemelo.facts if f.name not in nombres), *nuevos]
     known = {fact.name for fact in facts}
-    return case.model_copy(
+    return gemelo.model_copy(
         update={
             "facts": facts,
-            "missing_facts": [m for m in case.missing_facts if m.fact_name not in known],
+            "missing_facts": [m for m in gemelo.missing_facts if m.fact_name not in known],
             "updated_at": datetime.now(UTC),
         }
     )
 
 
 def registrar_hechos_de_modulo(
-    case: CaseState, modulo: Modulo, valores: Mapping[str, Any], *, fuente: str, reg: Registro | None = None
-) -> CaseState:
-    """Validate facts a module writes (only facts it declared) and return the updated case.
-
-    Raises :class:`HechoInvalidoError` for an undeclared name or an invalid value; nothing is written then.
-    """
+    gemelo: GemeloDigital, modulo: Modulo, valores: Mapping[str, Any], *, fuente: str, reg: Registro | None = None
+) -> GemeloDigital:
+    """Validate facts a module writes (only facts it declared) and return the updated digital twin."""
     propios = {h.nombre: h for h in modulo.hechos if hecho_de_modulo(h.nombre, reg) is not None}
     nuevos: list[Fact] = []
     for nombre, crudo in valores.items():
@@ -196,7 +194,7 @@ def registrar_hechos_de_modulo(
         nuevos.append(
             nuevo_hecho(nombre, normalizar_valor(hecho, crudo), tipo=TIPO_DE_HECHO[hecho.tipo], fuente=fuente)
         )
-    return con_hechos(case, nuevos)
+    return con_hechos(gemelo, nuevos)
 
 
 __all__ = [

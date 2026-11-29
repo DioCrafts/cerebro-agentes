@@ -37,7 +37,7 @@ from asistente.capacidades.correo.clasificacion import CATEGORIAS
 from asistente.capacidades.correo.config import SCOPES_FASE_1, configuracion
 from asistente.capacidades.correo.http import CorreoError
 from asistente.capacidades.correo.sincronizacion import sincronizar
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo.almacen import AlmacenGemelo
 from asistente.nucleo.memoria.servicio import DecisionInvalidaError
 from asistente.nucleo.modulos.contrato import Modulo
 from asistente.nucleo.modulos.perfil import perfil_de, registrar_hechos_de_modulo
@@ -130,15 +130,15 @@ class ContactosResponse(_M):
     contactos: list[str]
 
 
-def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRouter:
+def build_router(*, get_case_store: Callable[[], AlmacenGemelo]) -> APIRouter:
     router = APIRouter()
-    case_store_dep = Annotated[SQLiteCaseStateStore, Depends(get_case_store)]
+    case_store_dep = Annotated[AlmacenGemelo, Depends(get_case_store)]
     access_dep = Annotated[CaseAccess, Depends(get_case_access)]
     guarded = [Depends(require_api_key)]
 
-    def _caso(case_id: str, access: CaseAccess, cases: SQLiteCaseStateStore) -> Any:
+    def _caso(case_id: str, access: CaseAccess, cases: AlmacenGemelo) -> Any:
         access.check(case_id)
-        case = cases.get_case(case_id)
+        case = cases.obtener(case_id)
         if case is None:
             raise HTTPException(status_code=404, detail="case not found")
         return case
@@ -187,7 +187,7 @@ def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRo
             url, estado = oauth.iniciar_flujo(payload.case_id, _user_id(access), db_path=cases.db_path)
         except (CorreoError, cifrado.CifradoNoDisponibleError) as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
-        cases.append_audit_event(
+        cases.registrar_auditoria(
             payload.case_id, {"event_type": "correo_conexion_iniciada", "alcance": list(SCOPES_FASE_1)}
         )
         response.set_cookie(
@@ -230,7 +230,7 @@ def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRo
         except (CorreoError, cifrado.CifradoNoDisponibleError) as exc:
             logger.warning("Gmail connection could not be completed: %s", type(exc).__name__)
             return _redirigir(f"{destino}{separador}{urlencode({'correo': 'error'})}")
-        cases.append_audit_event(conexion.case_id, {"event_type": "correo_conectado", "alcance": conexion.alcance})
+        cases.registrar_auditoria(conexion.case_id, {"event_type": "correo_conectado", "alcance": conexion.alcance})
         return _redirigir(f"{destino}{separador}{urlencode({'correo': 'conectado'})}")
 
     @router.post("/correo/desconectar", response_model=DesconectarResponse, dependencies=guarded)
@@ -238,7 +238,7 @@ def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRo
         _caso(payload.case_id, access, cases)
         revocado = oauth.desconectar(payload.case_id, db_path=cases.db_path)
         borrados = almacen.borrar_datos(payload.case_id, cases.db_path) if payload.borrar_datos else 0
-        cases.append_audit_event(
+        cases.registrar_auditoria(
             payload.case_id,
             {"event_type": "correo_desconectado", "revocado_en_google": revocado, "datos_borrados": borrados},
         )
@@ -264,7 +264,7 @@ def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRo
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         except (CorreoError, cifrado.CifradoNoDisponibleError) as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
-        cases.append_audit_event(
+        cases.registrar_auditoria(
             payload.case_id,
             {"event_type": "correo_sincronizado", "modo": resultado.modo, "nuevos": resultado.nuevos},
         )
@@ -287,7 +287,7 @@ def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRo
         _caso(case_id, access, cases)
         return PropuestasResponse(case_id=case_id, propuestas=almacen.propuestas(case_id, db_path=cases.db_path))
 
-    def _propuesta(propuesta_id: str, access: CaseAccess, cases: SQLiteCaseStateStore) -> almacen.Propuesta:
+    def _propuesta(propuesta_id: str, access: CaseAccess, cases: AlmacenGemelo) -> almacen.Propuesta:
         propuesta = almacen.propuesta(propuesta_id, cases.db_path)
         if propuesta is None:
             raise HTTPException(status_code=404, detail="propuesta no encontrada")
@@ -334,11 +334,11 @@ def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRo
             )
             raise HTTPException(status_code=422, detail=aplicacion.texto)
         if aplicacion.case is not None:
-            cases.save_case(aplicacion.case)
+            cases.guardar(aplicacion.case)
         final = almacen.transicion(
             propuesta_id, desde="aplicando", hacia="confirmada", resultado=aplicacion.texto, db_path=cases.db_path
         )
-        cases.append_audit_event(
+        cases.registrar_auditoria(
             propuesta.case_id,
             {
                 "event_type": "correo_propuesta_confirmada",
@@ -360,7 +360,7 @@ def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRo
         rechazada = almacen.transicion(propuesta_id, desde="pendiente", hacia="rechazada", db_path=cases.db_path)
         if rechazada is None:
             raise HTTPException(status_code=409, detail="Esta propuesta ya se decidió.")
-        cases.append_audit_event(
+        cases.registrar_auditoria(
             propuesta.case_id, {"event_type": "correo_propuesta_rechazada", "propuesta_id": propuesta_id}
         )
         return rechazada

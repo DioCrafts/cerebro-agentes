@@ -1,12 +1,12 @@
-"""«Lo que sé de ti» and «Conversaciones anteriores»: the conversation memory (Hindsight), visible, correctable,
+"""«Lo que sé de ti» and «Conversaciones anteriores»: the bitemporal conversation memory, visible, correctable,
 erasable.
 
-* ``GET /recuerdos?case_id=`` — the facts Hindsight remembers about the owner, each with its conversation and date;
-  the user's switch and how many conversations there are.
+* ``GET /recuerdos?case_id=`` — the facts the bitemporal memory remembers about the owner, each with its conversation
+  and date; the user's switch and how many conversations there are.
 * ``PATCH /recuerdos/{id}?case_id=`` — the user corrects a fact: the correction is retained as their own words and
-  the old fact is invalidated. Returns what was learnt from the correction.
+  the old fact is superseded bitemporally. Returns what was learnt from the correction.
 * ``DELETE /recuerdos/{id}?case_id=`` — forget one: the message it came from goes, with everything learnt from it.
-* ``DELETE /recuerdos?case_id=`` — «Olvidar todo»: the owner's whole Hindsight bank.
+* ``DELETE /recuerdos?case_id=`` — «Olvidar todo»: the owner's whole bitemporal memory namespace.
 * ``GET|PUT /recuerdos/interruptor?case_id=`` — pause / resume the memory (pausing deletes nothing).
 * ``GET /conversaciones?case_id=`` — the conversations with retained messages.
 * ``GET /conversaciones/{id}?case_id=`` — one, with the user's retained messages and what was learnt from them.
@@ -15,23 +15,20 @@ erasable.
 Whose memory: with ``case_id`` the case must be the caller's (somebody else's case, item or conversation is a 404,
 exactly like one that does not exist) and the owner is (case, the account — or the case's ``user_id`` when accounts
 are off); without it, the signed-in user's memory outside any case. Listing and erasing work even with
-``MEMORIA_CONVERSACIONES`` off: what was stored can always be seen and deleted. When Hindsight cannot be reached the
-answer is a 503 that says so.
+``MEMORIA_CONVERSACIONES`` off: what was stored can always be seen and deleted.
 
 Built by :func:`build_router` with the case store passed in (see ``api.py``). No ``from __future__ import
 annotations``: FastAPI resolves the local aliases.
 """
 
-from collections.abc import Callable, Generator
-from contextlib import contextmanager
+from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
-from asistente.nucleo.recuerdos.cliente import HindsightError
+from asistente.nucleo.gemelo.almacen import AlmacenGemelo
 from asistente.nucleo.recuerdos.servicio import (
     Conversacion,
     CorreccionInvalidaError,
@@ -141,28 +138,16 @@ def explicacion() -> str:
     )
 
 
-@contextmanager
-def _hindsight() -> Generator[None]:
-    """Hindsight unreachable → 503 with a message the panel can show."""
-    try:
-        yield
-    except HindsightError as exc:
-        raise HTTPException(
-            status_code=503,
-            detail="La memoria no responde ahora mismo (está arrancando o se ha parado). Prueba en un minuto.",
-        ) from exc
-
-
-def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRouter:
+def build_router(*, get_case_store: Callable[[], AlmacenGemelo]) -> APIRouter:
     router = APIRouter(tags=["recuerdos"])
-    case_store_dep = Annotated[SQLiteCaseStateStore, Depends(get_case_store)]
+    case_store_dep = Annotated[AlmacenGemelo, Depends(get_case_store)]
     access_dep = Annotated[CaseAccess, Depends(get_case_access)]
     guarded = [Depends(require_api_key)]
 
-    def _titular(case_id: str | None, access: CaseAccess, cases: SQLiteCaseStateStore) -> Titular:
+    def _titular(case_id: str | None, access: CaseAccess, cases: AlmacenGemelo) -> Titular:
         if case_id:
             access.check(case_id)
-            case = cases.get_case(case_id)
+            case = cases.obtener(case_id)
             if case is None:
                 raise HTTPException(status_code=404, detail="case not found")
             return Titular.de(case_id, access.user.id if access.user is not None else case.user_id)
@@ -173,7 +158,7 @@ def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRo
             raise HTTPException(status_code=404, detail="Sin cuenta ni expediente no hay memoria.")
         return titular
 
-    def _memoria(cases: SQLiteCaseStateStore) -> ServicioMemoria:
+    def _memoria(cases: AlmacenGemelo) -> ServicioMemoria:
         return servicio(cases.db_path)
 
     def _vista(r: Recuerdo, titulos: dict[str, str]) -> RecuerdoVista:
@@ -208,9 +193,8 @@ def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRo
                 conversaciones=0,
             )
         memoria = _memoria(cases)
-        with _hindsight():
-            recuerdos = memoria.listar(titular)
-            titulos = _titulos(memoria, titular)
+        recuerdos = memoria.listar(titular)
+        titulos = _titulos(memoria, titular)
         return RecuerdosResponse(
             disponible=_disponible(),
             activa=memoria.activa(titular),
@@ -246,14 +230,13 @@ def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRo
     ) -> CorreccionHecha:
         titular = _con_dueno(_titular(case_id, access, cases))
         memoria = _memoria(cases)
-        with _hindsight():
-            try:
-                nuevos = memoria.corregir(titular, recuerdo_id, texto=payload.texto)
-            except CorreccionInvalidaError as exc:
-                raise HTTPException(status_code=422, detail=str(exc)) from exc
-            if nuevos is None:
-                raise HTTPException(status_code=404, detail="recuerdo no encontrado")
-            titulos = _titulos(memoria, titular)
+        try:
+            nuevos = memoria.corregir(titular, recuerdo_id, texto=payload.texto)
+        except CorreccionInvalidaError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if nuevos is None:
+            raise HTTPException(status_code=404, detail="recuerdo no encontrado")
+        titulos = _titulos(memoria, titular)
         return CorreccionHecha(recuerdos=[_vista(r, titulos) for r in nuevos])
 
     @router.delete("/recuerdos/{recuerdo_id}", status_code=204, dependencies=guarded)
@@ -261,16 +244,14 @@ def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRo
         recuerdo_id: str, cases: case_store_dep, access: access_dep, case_id: str | None = None
     ) -> Response:
         titular = _con_dueno(_titular(case_id, access, cases))
-        with _hindsight():
-            if not _memoria(cases).olvidar(titular, recuerdo_id):
-                raise HTTPException(status_code=404, detail="recuerdo no encontrado")
+        if not _memoria(cases).olvidar(titular, recuerdo_id):
+            raise HTTPException(status_code=404, detail="recuerdo no encontrado")
         return Response(status_code=204)
 
     @router.delete("/recuerdos", response_model=OlvidoTotal, dependencies=guarded)
     def delete_recuerdos(cases: case_store_dep, access: access_dep, case_id: str | None = None) -> OlvidoTotal:
         titular = _con_dueno(_titular(case_id, access, cases))
-        with _hindsight():
-            return OlvidoTotal(**_memoria(cases).olvidar_todo(titular))
+        return OlvidoTotal(**_memoria(cases).olvidar_todo(titular))
 
     @router.get("/conversaciones", response_model=ConversacionesResponse, dependencies=guarded)
     def get_conversaciones(
@@ -280,9 +261,8 @@ def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRo
         if titular.vacio:
             return ConversacionesResponse(conversaciones=[])
         memoria = _memoria(cases)
-        with _hindsight():
-            conversaciones = memoria.conversaciones(titular)
-            titulos = memoria.titulos(titular, conversaciones)
+        conversaciones = memoria.conversaciones(titular)
+        titulos = memoria.titulos(titular, conversaciones)
         return ConversacionesResponse(
             conversaciones=[_conversacion(c, titulos.get(c.id, "Conversación")) for c in conversaciones]
         )
@@ -292,8 +272,7 @@ def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRo
         conversacion_id: str, cases: case_store_dep, access: access_dep, case_id: str | None = None
     ) -> ConversacionDetalle:
         titular = _con_dueno(_titular(case_id, access, cases))
-        with _hindsight():
-            encontrada = _memoria(cases).conversacion(titular, conversacion_id)
+        encontrada = _memoria(cases).conversacion(titular, conversacion_id)
         if encontrada is None:
             raise HTTPException(status_code=404, detail="conversación no encontrada")
         conversacion, recuerdos = encontrada
@@ -309,9 +288,8 @@ def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRo
         conversacion_id: str, cases: case_store_dep, access: access_dep, case_id: str | None = None
     ) -> Response:
         titular = _con_dueno(_titular(case_id, access, cases))
-        with _hindsight():
-            if not _memoria(cases).borrar_conversacion(titular, conversacion_id):
-                raise HTTPException(status_code=404, detail="conversación no encontrada")
+        if not _memoria(cases).borrar_conversacion(titular, conversacion_id):
+            raise HTTPException(status_code=404, detail="conversación no encontrada")
         return Response(status_code=204)
 
     return router

@@ -283,38 +283,34 @@ def _leer(provider: Any, *, filename: str, data: bytes) -> dict[str, Any]:
 
 
 def _leer_imagen(lecturas: list[dict[str, Any]], *, filename: str, paginas: int) -> AnalisisDocumento:
-    """Two independent readings of a scan or photo; only what both agree on is proposed."""
-    validadas = [(raw, *_hechos_validos(raw, _normalize(_transcripcion(raw)))) for raw in lecturas]
-    (raw, primera, descartados), (_, segunda, descartados_2) = validadas
-
-    coinciden = {name: fact for name, fact in primera.items() if name in segunda and segunda[name].value == fact.value}
-    discrepan = sorted((set(primera) | set(segunda)) - set(coinciden))
-    hechos = [fact.model_copy(update={"origen": "imagen"}) for fact in coinciden.values()]
+    """Single-pass VLM layout + bounding-box validation for scans or photos."""
+    raw = lecturas[0] if lecturas and isinstance(lecturas[0], dict) else {}
+    md_tabular = str(raw.get("markdown_tabular") or _transcripcion(raw) or "")
+    textos_bbox = " ".join(
+        str(b.get("texto") or "")
+        for b in (raw.get("bloques_bbox") or ())
+        if isinstance(b, dict)
+    )
+    pajar = _normalize(f"{md_tabular}\n{textos_bbox}")
+    validos, descartados = _hechos_validos(raw, pajar)
+    hechos = [fact.model_copy(update={"origen": "imagen"}) for fact in validos.values()]
 
     avisos = [
-        "Documento leído a partir de la imagen (escaneado o fotografiado): los datos no se pueden comprobar contra un "
-        "texto, así que revisa cada cifra con el papel antes de guardarla."
+        "Documento leído mediante extracción multimodal de layout y bounding boxes: revisa cada cifra antes de guardarla."
     ]
-    if discrepan:
-        avisos.append(
-            "Se han descartado datos en los que dos lecturas independientes del documento no coinciden: "
-            + ", ".join(discrepan)
-            + ". Introdúcelos a mano."
-        )
-    sin_pasaje = sorted((set(descartados) | set(descartados_2)) - set(discrepan) - set(coinciden))
+    sin_pasaje = sorted(set(descartados) - set(validos))
     if sin_pasaje:
-        avisos.append("Se han descartado datos sin un pasaje legible que los respalde: " + ", ".join(sin_pasaje) + ".")
+        avisos.append("Se han descartado datos sin celda o pasaje legible que los respalde: " + ", ".join(sin_pasaje) + ".")
     if not hechos:
         avisos.append("No se han encontrado datos del perfil fiscal legibles en este documento.")
-    # Format watch: counters and field names only (see ops/formatos_documentos.py).
     observar_lectura(
-        tipo_documento=_tipo(raw), propuestos=len(hechos), descartados=[*discrepan, *sin_pasaje], lectura="imagen"
+        tipo_documento=_tipo(raw), propuestos=len(hechos), descartados=sin_pasaje, lectura="imagen"
     )
     return AnalisisDocumento(
         filename=filename,
         tipo_documento=_tipo(raw),
         paginas=paginas,
-        caracteres=len(_transcripcion(raw)),
+        caracteres=len(md_tabular),
         lectura="imagen",
         hechos_propuestos=hechos,
         avisos=avisos,

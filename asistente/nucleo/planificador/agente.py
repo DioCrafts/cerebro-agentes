@@ -16,7 +16,8 @@ from asistente.ambitos.fiscal.calculo.params import EjercicioNoDisponibleError
 from asistente.ambitos.fiscal.profile import DatosInvalidosError
 from asistente.nucleo.agent.evidence import EvidenceLedger
 from asistente.nucleo.agent.providers.base import ToolSpec
-from asistente.nucleo.decision.schemas import CaseState, parse_fiscal_year
+from asistente.nucleo.decision.schemas import parse_fiscal_year
+from asistente.nucleo.gemelo.modelo import GemeloDigital
 from asistente.nucleo.planificador.modelos import PALANCAS, PlanHogar
 from asistente.nucleo.proactive.jobs import hoy_en_espana
 
@@ -160,12 +161,12 @@ def texto_plan(plan: PlanHogar) -> str:
     return "\n".join(lineas)
 
 
-def _modulos_activos(case: CaseState | None) -> Collection[str]:
+def _modulos_activos(gemelo: GemeloDigital | None) -> Collection[str]:
     try:
-        if case is not None:
+        if gemelo is not None:
             from asistente.nucleo.modulos.preferencias import modulos_activos_para_caso
 
-            return {m.clave for m in modulos_activos_para_caso(case.case_id)}
+            return {m.clave for m in modulos_activos_para_caso(gemelo.gemelo_id)}
         from asistente.nucleo.modulos.preferencias import modulos_activos_para
 
         return {m.clave for m in modulos_activos_para(None, None)}
@@ -175,28 +176,28 @@ def _modulos_activos(case: CaseState | None) -> Collection[str]:
 
 
 def planificar_para_agente(
-    arguments: dict[str, Any], *, case: CaseState | None, ledger: EvidenceLedger
+    arguments: dict[str, Any], *, gemelo: GemeloDigital | None, ledger: EvidenceLedger
 ) -> tuple[str, str, bool]:
     """(content, summary, is_error) of a ``planificar_hogar`` call: the plan registered as a citable fragment."""
     datos = dict(arguments)
     restricciones = {clave: datos.pop(clave) for clave in _RESTRICCIONES if clave in datos}
     if restricciones:
         datos["restricciones"] = {**restricciones, "origen": "usuario"}
-    if datos.get("ejercicio") is None and case is not None:
-        ano = parse_fiscal_year(case.tax_period)
+    if datos.get("ejercicio") is None and gemelo is not None:
+        ano = parse_fiscal_year(gemelo.obtener_metadato_dominio("fiscal", "ejercicio"))
         if ano is not None:
             datos["ejercicio"] = ano
-    facts = {fact.name: fact.value for fact in case.facts} if case is not None else {}
-    # With a case, the user's decisions in force are restrictions too (asistente/nucleo/memoria/planificador.py:
+    facts = gemelo.hechos_planos() if gemelo is not None else {}
+    # With a twin, the user's decisions in force are restrictions too (asistente/nucleo/memoria/planificador.py:
     # they always hold; the user lifts one by changing the decision, never through a figure of this call).
     from asistente.nucleo.memoria.planificador import planificar_con_memoria
 
     try:
         plan = planificar_con_memoria(
             datos,
-            case_id=case.case_id if case is not None else None,
+            case_id=gemelo.gemelo_id if gemelo is not None else None,
             facts=facts,
-            modulos_activos=_modulos_activos(case),
+            modulos_activos=_modulos_activos(gemelo),
             hoy=hoy_en_espana(),
         )
     except (DatosInvalidosError, EjercicioNoDisponibleError) as exc:

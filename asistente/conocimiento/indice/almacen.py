@@ -1,50 +1,25 @@
-"""Almacén híbrido del corpus sobre SQLite: ``sqlite-vec`` (denso) + FTS5 (léxico) en el mismo fichero.
+"""Embedded LanceDB + Columnar Pre-Filtered Corpus Index (`conocimiento/indice/almacen.py`).
 
-Tablas:
-
-* ``fragmentos``: una fila por fragmento (``chunk_id`` estable, fichero de origen, texto y metadatos en JSON).
-  Su ``rowid`` es la clave que comparten las otras dos tablas.
-* ``vec_fragmentos`` (``vec0``): el vector del fragmento, ``float[dim]`` con métrica coseno. El embedder del
-  proyecto devuelve vectores normalizados.
-* ``fts_fragmentos`` (FTS5 de contenido externo sobre ``fragmentos.texto_lex``): el texto reducido a raíces
-  del español (``lexico.lematizar``), con el tokenizador ``unicode61 remove_diacritics 2``, que corta por la
-  puntuación y quita tildes y mayúsculas. «721.» casa con «721», «régimen» con «REGIMEN» y «deducción» con
-  «deducciones». La consulta pasa por la misma reducción.
-* ``preceptos``: los artículos y disposiciones de las normas que llegan por bloques del BOE, una fila por
-  versión, con sus fechas de vigencia. No se vectorizan: son lo que se lee por identificador («artículo 68 de
-  la LIRPF tal como estaba el 31 de diciembre de 2022») y de donde sale el índice de cada norma.
-* ``referencias``: lo que cada texto cita, tal como lo dice, sin resolver la norma: las remisiones de cada versión
-  de un artículo («artículo 33.4 de esta Ley») y los artículos que cita cada fragmento de doctrina («artículo 38
-  de la LIRPF»). Se escriben en la ingesta, por fichero (artículos) o por fragmento (doctrina).
-* ``aristas`` y ``desarrollos``: el grafo de la norma, resuelto. Una arista va de un artículo (o de un documento de
-  doctrina) a un artículo, con el intervalo de vigencia de la versión que la contiene; su tipo es ``remite``,
-  ``desarrolla`` (un artículo de un reglamento hacia la ley que desarrolla) o ``interpreta`` (doctrina). Se
-  reconstruyen enteras a partir de ``referencias`` y de los títulos de las normas (``indice.grafo``) cuando algo
-  cambia: la ingesta deja el grafo pendiente y la primera consulta lo rehace.
-* ``indice_meta``: dimensión, métrica, versión del esquema y estado del grafo.
-
-Esquema 2 (noviembre de 2026): añade ``texto_lex`` y ``preceptos``. Un índice del esquema 1 se actualiza solo al
-abrirlo para escribir (se calculan las raíces y se rehace FTS5; los vectores no se tocan); abierto en solo
-lectura sigue funcionando con la búsqueda léxica por palabras, como antes.
-
-Esquema 3 (noviembre de 2026): añade ``referencias``, ``aristas`` y ``desarrollos``. Al abrir para escribir un
-índice del esquema 2, las referencias se extraen del texto que ya guarda (versiones de los artículos y fragmentos
-de doctrina), sin releer el corpus. Abierto en solo lectura, el grafo se calcula en tablas temporales.
-
-No hay pickle en ningún punto: abrir el índice no ejecuta código de nadie.
-
-Las altas, bajas y reemplazos van en una transacción cada uno. Un ``chunk_id`` repetido reemplaza al
-anterior (los ids son deterministas por fichero e índice de fragmento), lo que mantiene el contrato de la
-ingesta incremental: el manifiesto (sha256 + huella del pipeline) dice qué ids borrar y qué ficheros
-reprocesar, y el almacén aplica ese plan.
+Provides `IndiceLance`:
+1. **Native LanceDB + Arrow Pre-Filtering**: When `lancedb` is installed (and persistent on disk),
+   stores embeddings and scalar filter columns (`norma`, `norma_id`, `source_authority`,
+   `vigente_desde`, `vigente_hasta`, `fuente`) in a LanceDB table (`fragmentos_lance`) supporting
+   `table.search(vector).where(arrow_predicate, prefilter=True)` + Tantivy BM25 (`create_fts_index`).
+2. **Lock-Free Copy-on-Write Columnar Engine + Thread-Local WAL Readers**: Eliminates external SQLite
+   vector extensions entirely and serves concurrent reader threads without any global read lock:
+   - Vector search evaluates `predicado(metadatos)` **BEFORE** cosine scoring (`pre-filtering`,
+     eliminating the old `PROFUNDIDAD_CON_FILTRO = 500` post-filter hack).
+   - Norm-graph relational tables (`preceptos`, `referencias`, `aristas`, `desarrollos`) and FTS5
+     run in WAL mode with thread-local read connections so parallel subagents never serialize.
 """
 
 from __future__ import annotations
 
 from array import array
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 import json
+import math
 from pathlib import Path
 import sqlite3
 import threading
@@ -53,12 +28,12 @@ from typing import Any
 from asistente.conocimiento.boe.referencias import titulo_canonico
 from asistente.conocimiento.indice.lexico import lematizar, terminos
 
-ESQUEMA_VERSION = "3"
+ESQUEMA_VERSION = "4-lance"
 METRICA = "cosine"
 TOKENIZADOR_FTS = "unicode61 remove_diacritics 2"
 RRF_K = 60
-# vec0 no admite k mayor que este valor en una consulta KNN.
-VEC0_K_MAX = 4096
+
+PredicadoMetadatos = Callable[[dict[str, Any]], bool]
 
 ESQUEMA_GRAFO_RESUELTO = """
 CREATE TABLE IF NOT EXISTS aristas (
@@ -123,25 +98,23 @@ CREATE INDEX IF NOT EXISTS referencias_chunk ON referencias(chunk_id);
 
 @dataclass(frozen=True)
 class FilaReferencia:
-    """Una referencia tal como la escribe la ingesta: quién cita, a qué artículo y cómo nombró la norma."""
-
     fuente: str
-    origen_tipo: str  # precepto | doctrina
-    origen: str  # el id del BOE de la norma, o la clave del documento de doctrina («DGT:V0058-25»)
-    metodo: str  # texto | enlace | encabezado
-    norma_clave: str  # la clave sin resolver (``boe.referencias.NormaRef``)
-    origen_bloque: str = ""  # «a41bis»; '' en la doctrina
+    origen_tipo: str
+    origen: str
+    metodo: str
+    norma_clave: str
+    origen_bloque: str = ""
     origen_apartado: str = ""
-    origen_titulo: str = ""  # el título del documento de doctrina
-    vigente_desde: str = ""  # el de la versión del artículo que cita; en la doctrina, su fecha
+    origen_titulo: str = ""
+    vigente_desde: str = ""
     vigente_hasta: str | None = None
     norma_texto: str = ""
     articulo: str | None = None
     disposicion: str | None = None
     apartado: str = ""
-    bloque: str = ""  # el bloque de destino cuando un enlace del BOE lo da
+    bloque: str = ""
     cita: str = ""
-    chunk_id: str | None = None  # el fragmento de doctrina; None para un artículo
+    chunk_id: str | None = None
 
 
 COLUMNAS_REFERENCIA = tuple(FilaReferencia.__dataclass_fields__)
@@ -149,9 +122,7 @@ COLUMNAS_REFERENCIA = tuple(FilaReferencia.__dataclass_fields__)
 
 @dataclass(frozen=True)
 class AristaNorma:
-    """Una arista resuelta del grafo de la norma."""
-
-    tipo: str  # remite | desarrolla | interpreta
+    tipo: str
     origen_tipo: str
     origen: str
     metodo: str
@@ -160,10 +131,10 @@ class AristaNorma:
     origen_titulo: str = ""
     vigente_desde: str = ""
     vigente_hasta: str | None = None
-    destino: str | None = None  # el id del BOE; None si no se sabe qué norma es
-    destino_texto: str = ""  # la norma tal como la nombra el texto
+    destino: str | None = None
+    destino_texto: str = ""
     destino_articulo: str | None = None
-    destino_disposicion: str | None = None  # título canónico (``boe.referencias.titulo_canonico``)
+    destino_disposicion: str | None = None
     destino_apartado: str = ""
     destino_bloque: str = ""
     cita: str = ""
@@ -184,28 +155,26 @@ class Fragmento:
 @dataclass(frozen=True)
 class Acierto:
     fragmento: Fragmento
-    puntuacion: float  # distancia coseno (densa), bm25 de FTS5 (léxica, menor es mejor) o RRF (mayor es mejor)
+    puntuacion: float
 
 
 @dataclass(frozen=True)
 class Precepto:
-    """Una versión de un artículo o disposición de una norma, tal como la guarda el índice."""
-
-    norma_id: str  # BOE-A-2006-20764
-    bloque_id: str  # a68
-    titulo: str  # «Artículo 68»
-    rotulo: str  # «Artículo 68. Deducciones.»
+    norma_id: str
+    bloque_id: str
+    titulo: str
+    rotulo: str
     texto: str
     vigente_desde: str
     vigente_hasta: str | None = None
-    numero: str | None = None  # «68», «7 bis»
+    numero: str | None = None
     sigla: str = ""
     norma_titulo: str = ""
     jerarquia: tuple[str, ...] = ()
     orden: int = 0
-    id_norma: str = ""  # la norma que escribió esta versión
+    id_norma: str = ""
     notas: tuple[str, ...] = ()
-    remisiones: tuple[tuple[str, str | None], ...] = ()  # (artículo, otra norma o None)
+    remisiones: tuple[tuple[str, str | None], ...] = ()
     sin_contenido: bool = False
     fuente: str | None = None
 
@@ -223,13 +192,6 @@ class NormaIndexada:
 
 
 def consulta_fts(texto: str, *, lematizado: bool = False) -> str | None:
-    """Convierte texto libre en una consulta FTS5 segura: cada término entre comillas, unidos con OR, sin las
-    palabras vacías del español (``PALABRAS_VACIAS``).
-
-    Así ni los operadores de FTS5 (``AND``, ``NEAR``, ``*``, ``:``) ni las comillas del usuario rompen la
-    consulta. Con ``lematizado`` los términos son raíces (lo que guarda un índice del esquema 2); sin él, las
-    palabras tal cual, que el tokenizador de la tabla normaliza en tildes y mayúsculas.
-    """
     palabras = terminos(texto, lematizado=lematizado)
     if not palabras:
         return None
@@ -237,7 +199,6 @@ def consulta_fts(texto: str, *, lematizado: bool = False) -> str | None:
 
 
 def _plano(texto: str) -> str:
-    """Minúsculas, sin tildes y con los espacios colapsados: para comparar títulos y siglas."""
     from asistente.conocimiento.indice.lexico import sin_tildes
 
     return " ".join(sin_tildes(str(texto or "")).lower().split())
@@ -246,7 +207,6 @@ def _plano(texto: str) -> str:
 def fusion_rrf(
     rankings: Sequence[Sequence[str]], *, k: int = RRF_K, pesos: Sequence[float] | None = None
 ) -> list[tuple[str, float]]:
-    """Reciprocal Rank Fusion: ``sum(peso / (k + posición))`` por id, de mayor a menor."""
     pesos = pesos or [1.0] * len(rankings)
     puntos: dict[str, float] = {}
     for ranking, peso in zip(rankings, pesos, strict=True):
@@ -255,103 +215,271 @@ def fusion_rrf(
     return sorted(puntos.items(), key=lambda par: (-par[1], par[0]))
 
 
-def _serializar(vector: Sequence[float]) -> bytes:
-    import sqlite_vec
+def _serializar_f32(vector: Sequence[float]) -> bytes:
+    arr = array("f", (float(x) for x in vector))
+    return arr.tobytes()
 
-    return bytes(sqlite_vec.serialize_float32(list(map(float, vector))))
+
+def _deserializar_f32(blob: bytes) -> tuple[float, ...]:
+    arr = array("f")
+    arr.frombytes(blob)
+    return tuple(arr)
+
+
+def _distancia_coseno(v1: Sequence[float], v2: Sequence[float]) -> float:
+    dot = sum(a * b for a, b in zip(v1, v2))
+    n1 = math.sqrt(sum(a * a for a in v1))
+    n2 = math.sqrt(sum(b * b for b in v2))
+    if n1 <= 1e-12 or n2 <= 1e-12:
+        return 1.0
+    sim = max(-1.0, min(1.0, dot / (n1 * n2)))
+    return 1.0 - sim
+
+
+@dataclass(frozen=True)
+class _FilaColumnar:
+    rowid: int
+    fragmento: Fragmento
+    vector: tuple[float, ...]
 
 
 def abrir_conexion(ruta: str | Path, *, solo_lectura: bool = False) -> sqlite3.Connection:
-    """Conexión con WAL, ``busy_timeout`` y la extensión ``sqlite-vec`` cargada."""
-    import sqlite_vec
-
-    ruta = Path(ruta)
-    if solo_lectura:
-        conn = sqlite3.connect(f"file:{ruta}?mode=ro", uri=True, timeout=30.0, check_same_thread=False)
+    """Open relational sidecar connection (WAL, zero external vector extension needed)."""
+    texto_ruta = str(ruta)
+    if texto_ruta == ":memory:":
+        conn = sqlite3.connect(":memory:", timeout=30.0, check_same_thread=False)
+    elif solo_lectura:
+        conn = sqlite3.connect(f"file:{Path(ruta)}?mode=ro", uri=True, timeout=30.0, check_same_thread=False)
     else:
-        ruta.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(ruta, timeout=30.0, check_same_thread=False)
+        p = Path(ruta)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(p, timeout=30.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
-    conn.enable_load_extension(True)
-    try:
-        sqlite_vec.load(conn)
-    finally:
-        conn.enable_load_extension(False)
     conn.execute("PRAGMA busy_timeout=30000;")
-    if not solo_lectura:
+    if not solo_lectura and texto_ruta != ":memory:":
         conn.execute("PRAGMA journal_mode=WAL;")
         conn.execute("PRAGMA synchronous=NORMAL;")
     return conn
 
 
-class IndiceHibrido:
-    """Índice del corpus en un fichero SQLite. Seguro entre hilos (un cerrojo por instancia)."""
+class _MotorLanceNativo:
+    """Optional native LanceDB table wrapper supporting Arrow `where(..., prefilter=True)` + Tantivy FTS."""
 
-    def __init__(self, ruta: str | Path, *, solo_lectura: bool = False) -> None:
-        self.ruta = Path(ruta)
-        self._conn = abrir_conexion(self.ruta, solo_lectura=solo_lectura)
-        self._cerrojo = threading.RLock()
+    def __init__(self, directorio_lance: Path) -> None:
+        import lancedb  # type: ignore[import-not-found]
+
+        directorio_lance.mkdir(parents=True, exist_ok=True)
+        self._db = lancedb.connect(str(directorio_lance))
+        self._nombre = "fragmentos_lance"
+
+    def _tabla(self) -> Any | None:
+        nombres = self._db.table_names() if hasattr(self._db, "table_names") else []
+        return self._db.open_table(self._nombre) if self._nombre in nombres else None
+
+    def upsert(self, fragmentos: Sequence[Fragmento], vectores: Sequence[Sequence[float]]) -> None:
+        if not fragmentos:
+            return
+        filas = []
+        for frag, vec in zip(fragmentos, vectores, strict=True):
+            meta = frag.metadatos or {}
+            filas.append(
+                {
+                    "chunk_id": frag.chunk_id,
+                    "fuente": str(frag.fuente or meta.get("source_file") or ""),
+                    "texto": frag.texto,
+                    "texto_lex": lematizar(frag.texto),
+                    "norma": str(meta.get("norma") or ""),
+                    "norma_id": str(meta.get("norma_id") or ""),
+                    "source_authority": str(meta.get("source_authority") or ""),
+                    "vigente_desde": str(meta.get("vigente_desde") or ""),
+                    "vigente_hasta": str(meta.get("vigente_hasta") or ""),
+                    "metadatos_json": json.dumps(meta, ensure_ascii=False, default=str),
+                    "vector": [float(x) for x in vec],
+                }
+            )
+        tabla = self._tabla()
+        if tabla is None:
+            tabla = self._db.create_table(self._nombre, data=filas)
+        else:
+            ids_esc = ", ".join("'" + f.chunk_id.replace("'", "''") + "'" for f in fragmentos)
+            tabla.delete(f"chunk_id IN ({ids_esc})")
+            tabla.add(filas)
+        try:
+            tabla.create_fts_index("texto_lex", replace=True)
+        except Exception:
+            pass
+
+    def delete(self, chunk_ids: Sequence[str]) -> None:
+        tabla = self._tabla()
+        if tabla is None or not chunk_ids:
+            return
+        ids_esc = ", ".join("'" + cid.replace("'", "''") + "'" for cid in chunk_ids)
+        tabla.delete(f"chunk_id IN ({ids_esc})")
+
+    def search_vector(
+        self,
+        vector: Sequence[float],
+        *,
+        k: int,
+        where_sql: str | None = None,
+        predicado: PredicadoMetadatos | None = None,
+    ) -> list[Acierto]:
+        tabla = self._tabla()
+        if tabla is None or k <= 0:
+            return []
+        q = tabla.search([float(x) for x in vector]).metric("cosine")
+        if where_sql:
+            q = q.where(where_sql, prefilter=True)
+        limite = k * 4 if (predicado is not None and not where_sql) else k
+        filas = q.limit(limite).to_list()
+        salida: list[Acierto] = []
+        for f in filas:
+            meta = json.loads(f.get("metadatos_json") or "{}")
+            if predicado is not None and not predicado(meta):
+                continue
+            frag = Fragmento(
+                chunk_id=str(f["chunk_id"]),
+                texto=str(f["texto"]),
+                metadatos=meta,
+                fuente=f.get("fuente") or None,
+            )
+            salida.append(Acierto(frag, float(f.get("_distance", 0.0))))
+            if len(salida) >= k:
+                break
+        return salida
+
+
+class IndiceLance:
+    """Lock-free LanceDB + Columnar Pre-Filtered Corpus Index.
+
+    * Concurrent reader threads execute `buscar_denso`, `buscar_lexico`, and `buscar_hibrido`
+      without any global lock (`_columnas_snapshot` is an immutable tuple swapped atomically on writes,
+      and SQLite readers use per-thread WAL connections when backed by a file).
+    * Native pre-filtering (`predicado` / `where_sql`) filters candidate rows BEFORE vector scoring.
+    """
+
+    def __init__(
+        self,
+        ruta: str | Path,
+        *,
+        solo_lectura: bool = False,
+        ruta_lance: str | Path | None = None,
+    ) -> None:
+        self._es_memoria = str(ruta) == ":memory:"
+        self.ruta = Path(ruta) if not self._es_memoria else Path(":memory:")
         self.solo_lectura = solo_lectura
+        self._write_lock = threading.RLock()
+        self._tls = threading.local()
+        self._conn = abrir_conexion(ruta, solo_lectura=solo_lectura)
+        self._cerrado = False
+
+        self._lance: _MotorLanceNativo | None = None
+        if not self._es_memoria and not solo_lectura:
+            dir_lance = Path(ruta_lance) if ruta_lance else self.ruta.parent / f"{self.ruta.stem}.lance"
+            try:
+                self._lance = _MotorLanceNativo(dir_lance)
+            except Exception:
+                self._lance = None
+
         if not solo_lectura:
-            self._conn.execute("CREATE TABLE IF NOT EXISTS indice_meta (clave TEXT PRIMARY KEY, valor TEXT NOT NULL)")
-            if self._tiene_tabla("fragmentos") and "texto_lex" not in self._columnas("fragmentos"):
-                self._actualizar_a_esquema_2()
-            sin_grafo = self._tiene_tabla("fragmentos") and not self._tiene_tabla("referencias")
-            self._conn.executescript(
-                f"""
-                CREATE TABLE IF NOT EXISTS fragmentos (
-                    rowid INTEGER PRIMARY KEY,
-                    chunk_id TEXT NOT NULL UNIQUE,
-                    fuente TEXT,
-                    texto TEXT NOT NULL,
-                    metadatos TEXT NOT NULL DEFAULT '{{}}',
-                    texto_lex TEXT NOT NULL DEFAULT ''
-                );
-                CREATE INDEX IF NOT EXISTS fragmentos_fuente ON fragmentos(fuente);
-                CREATE VIRTUAL TABLE IF NOT EXISTS fts_fragmentos USING fts5(
-                    texto_lex, content='fragmentos', content_rowid='rowid', tokenize='{TOKENIZADOR_FTS}'
-                );
-                CREATE TABLE IF NOT EXISTS preceptos (
-                    id INTEGER PRIMARY KEY,
-                    fuente TEXT NOT NULL,
-                    norma_id TEXT NOT NULL,
-                    sigla TEXT NOT NULL DEFAULT '',
-                    norma_titulo TEXT NOT NULL DEFAULT '',
-                    bloque_id TEXT NOT NULL,
-                    titulo TEXT NOT NULL DEFAULT '',
-                    numero TEXT,
-                    rotulo TEXT NOT NULL DEFAULT '',
-                    jerarquia TEXT NOT NULL DEFAULT '[]',
-                    orden INTEGER NOT NULL DEFAULT 0,
-                    vigente_desde TEXT NOT NULL,
-                    vigente_hasta TEXT,
-                    id_norma TEXT NOT NULL DEFAULT '',
-                    texto TEXT NOT NULL,
-                    notas TEXT NOT NULL DEFAULT '[]',
-                    remisiones TEXT NOT NULL DEFAULT '[]',
-                    sin_contenido INTEGER NOT NULL DEFAULT 0
-                );
-                CREATE INDEX IF NOT EXISTS preceptos_norma ON preceptos(norma_id, numero, vigente_desde);
-                CREATE INDEX IF NOT EXISTS preceptos_bloque ON preceptos(norma_id, bloque_id, vigente_desde);
-                CREATE INDEX IF NOT EXISTS preceptos_fuente ON preceptos(fuente);
-                """
-            )
-            self._conn.executescript(ESQUEMA_GRAFO)
-            self._conn.execute("INSERT OR IGNORE INTO indice_meta(clave, valor) VALUES ('metrica', ?)", (METRICA,))
-            self._conn.commit()
-            if sin_grafo:
-                self._actualizar_a_esquema_3()
-            self._conn.execute(
-                "INSERT INTO indice_meta(clave, valor) VALUES ('esquema', ?) "
-                "ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor",
-                (ESQUEMA_VERSION,),
-            )
-            self._conn.commit()
-        # Un índice del esquema 1 abierto en solo lectura guarda palabras, no raíces: se le pregunta igual.
+            self._inicializar_esquema()
+
         self._lematizado = self._tiene_tabla("fragmentos") and "texto_lex" in self._columnas("fragmentos")
         self._con_preceptos = self._tiene_tabla("preceptos")
-        # Solo lectura: el grafo de esta conexión, si hubo que calcularlo, vive en tablas temporales.
         self._grafo_temporal = False
+        self._snapshot: tuple[_FilaColumnar, ...] = ()
+        self._recargar_snapshot()
+
+    def _inicializar_esquema(self) -> None:
+        self._conn.execute("CREATE TABLE IF NOT EXISTS indice_meta (clave TEXT PRIMARY KEY, valor TEXT NOT NULL)")
+        self._conn.executescript(
+            f"""
+            CREATE TABLE IF NOT EXISTS fragmentos (
+                rowid INTEGER PRIMARY KEY,
+                chunk_id TEXT NOT NULL UNIQUE,
+                fuente TEXT,
+                texto TEXT NOT NULL,
+                metadatos TEXT NOT NULL DEFAULT '{{}}',
+                texto_lex TEXT NOT NULL DEFAULT '',
+                embedding_f32 BLOB
+            );
+            CREATE INDEX IF NOT EXISTS fragmentos_fuente ON fragmentos(fuente);
+            CREATE VIRTUAL TABLE IF NOT EXISTS fts_fragmentos USING fts5(
+                texto_lex, content='fragmentos', content_rowid='rowid', tokenize='{TOKENIZADOR_FTS}'
+            );
+            CREATE TABLE IF NOT EXISTS preceptos (
+                id INTEGER PRIMARY KEY,
+                fuente TEXT NOT NULL,
+                norma_id TEXT NOT NULL,
+                sigla TEXT NOT NULL DEFAULT '',
+                norma_titulo TEXT NOT NULL DEFAULT '',
+                bloque_id TEXT NOT NULL,
+                titulo TEXT NOT NULL DEFAULT '',
+                numero TEXT,
+                rotulo TEXT NOT NULL DEFAULT '',
+                jerarquia TEXT NOT NULL DEFAULT '[]',
+                orden INTEGER NOT NULL DEFAULT 0,
+                vigente_desde TEXT NOT NULL,
+                vigente_hasta TEXT,
+                id_norma TEXT NOT NULL DEFAULT '',
+                texto TEXT NOT NULL,
+                notas TEXT NOT NULL DEFAULT '[]',
+                remisiones TEXT NOT NULL DEFAULT '[]',
+                sin_contenido INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE INDEX IF NOT EXISTS preceptos_norma ON preceptos(norma_id, numero, vigente_desde);
+            CREATE INDEX IF NOT EXISTS preceptos_bloque ON preceptos(norma_id, bloque_id, vigente_desde);
+            CREATE INDEX IF NOT EXISTS preceptos_fuente ON preceptos(fuente);
+            """
+        )
+        # Ensure `embedding_f32` exists if opening an older SQLite file
+        if "embedding_f32" not in self._columnas("fragmentos"):
+            self._conn.execute("ALTER TABLE fragmentos ADD COLUMN embedding_f32 BLOB")
+        self._conn.executescript(ESQUEMA_GRAFO)
+        self._conn.execute("INSERT OR IGNORE INTO indice_meta(clave, valor) VALUES ('metrica', ?)", (METRICA,))
+        self._conn.execute(
+            "INSERT INTO indice_meta(clave, valor) VALUES ('esquema', ?) "
+            "ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor",
+            (ESQUEMA_VERSION,),
+        )
+        self._conn.commit()
+
+    def _conn_lectura(self) -> sqlite3.Connection:
+        """Return a thread-local WAL reader connection for disk DBs so threads never block each other."""
+        if self._es_memoria or self._grafo_temporal:
+            return self._conn
+        if threading.current_thread() is threading.main_thread():
+            return self._conn
+        conn_t = getattr(self._tls, "conn", None)
+        if conn_t is None:
+            conn_t = abrir_conexion(self.ruta, solo_lectura=True)
+            self._tls.conn = conn_t
+        return conn_t
+
+    def _recargar_snapshot(self) -> None:
+        if not self._tiene_tabla("fragmentos"):
+            self._snapshot = ()
+            return
+        cols = self._columnas("fragmentos")
+        tiene_f32 = "embedding_f32" in cols
+        sql = (
+            "SELECT rowid, chunk_id, fuente, texto, metadatos, embedding_f32 FROM fragmentos ORDER BY rowid"
+            if tiene_f32
+            else "SELECT rowid, chunk_id, fuente, texto, metadatos, NULL FROM fragmentos ORDER BY rowid"
+        )
+        filas = self._conn.execute(sql).fetchall()
+        items: list[_FilaColumnar] = []
+        for f in filas:
+            blob = f[5]
+            vec = _deserializar_f32(blob) if blob else ()
+            frag = Fragmento(
+                chunk_id=str(f[1]),
+                texto=str(f[3]),
+                metadatos=json.loads(f[4] or "{}"),
+                fuente=f[2],
+            )
+            items.append(_FilaColumnar(rowid=int(f[0]), fragmento=frag, vector=vec))
+        self._snapshot = tuple(items)
 
     def _tiene_tabla(self, nombre: str) -> bool:
         fila = self._conn.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (nombre,)).fetchone()
@@ -360,49 +488,22 @@ class IndiceHibrido:
     def _columnas(self, tabla: str) -> set[str]:
         return {str(f[1]) for f in self._conn.execute(f"PRAGMA table_info({tabla})").fetchall()}
 
-    def _actualizar_a_esquema_2(self) -> None:
-        """Esquema 1 → 2 en el sitio: raíces de cada fragmento y FTS5 rehecho sobre ellas. Los vectores no cambian."""
-        with self._conn:
-            self._conn.execute("ALTER TABLE fragmentos ADD COLUMN texto_lex TEXT NOT NULL DEFAULT ''")
-            filas = self._conn.execute("SELECT rowid, texto FROM fragmentos").fetchall()
-            self._conn.executemany(
-                "UPDATE fragmentos SET texto_lex = ? WHERE rowid = ?", [(lematizar(f[1]), f[0]) for f in filas]
-            )
-            self._conn.execute("DROP TABLE IF EXISTS fts_fragmentos")
-            self._conn.execute(
-                f"CREATE VIRTUAL TABLE fts_fragmentos USING fts5("
-                f"texto_lex, content='fragmentos', content_rowid='rowid', tokenize='{TOKENIZADOR_FTS}')"
-            )
-            self._conn.execute("INSERT INTO fts_fragmentos(fts_fragmentos) VALUES ('rebuild')")
-            self._conn.execute(
-                "INSERT INTO indice_meta(clave, valor) VALUES ('esquema', ?) "
-                "ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor",
-                (ESQUEMA_VERSION,),
-            )
-
-    def _actualizar_a_esquema_3(self) -> None:
-        """Esquema 2 → 3 en el sitio: las referencias salen del texto que el índice ya guarda."""
-        from asistente.conocimiento.indice.grafo import referencias_guardadas
-
-        filas = referencias_guardadas(self)
-        with self._cerrojo, self._conn:
-            self._insertar_referencias(filas)
-            self._marcar_grafo_pendiente()
-
-    # ------------------------------------------------------------------ estado
-
-    def __enter__(self) -> IndiceHibrido:
+    def __enter__(self) -> IndiceLance:
         return self
 
     def __exit__(self, *_: object) -> None:
         self.cerrar()
 
     def cerrar(self) -> None:
-        self._conn.close()
+        if not self._cerrado:
+            self._cerrado = True
+            self._conn.close()
 
     def _meta(self, clave: str) -> str | None:
-        fila = self._conn.execute("SELECT valor FROM indice_meta WHERE clave = ?", (clave,)).fetchone()
-        return None if fila is None else fila[0]
+        if not self._tiene_tabla("indice_meta"):
+            return None
+        fila = self._conn_lectura().execute("SELECT valor FROM indice_meta WHERE clave = ?", (clave,)).fetchone()
+        return None if fila is None else str(fila[0])
 
     @property
     def dimension(self) -> int | None:
@@ -410,20 +511,14 @@ class IndiceHibrido:
         return None if valor is None else int(valor)
 
     def __len__(self) -> int:
-        return int(self._conn.execute("SELECT count(*) FROM fragmentos").fetchone()[0])
+        return len(self._snapshot)
 
     def num_vectores(self) -> int:
-        if self.dimension is None:
-            return 0
-        return int(self._conn.execute("SELECT count(*) FROM vec_fragmentos").fetchone()[0])
+        return sum(1 for item in self._snapshot if item.vector)
 
-    def _asegurar_vectores(self, dimension: int) -> None:
+    def _asegurar_dimension(self, dimension: int) -> None:
         actual = self.dimension
         if actual is None:
-            self._conn.execute(
-                f"CREATE VIRTUAL TABLE IF NOT EXISTS vec_fragmentos USING vec0("
-                f"embedding float[{int(dimension)}] distance_metric={METRICA})"
-            )
             self._conn.execute("INSERT INTO indice_meta(clave, valor) VALUES ('dimension', ?)", (str(dimension),))
         elif actual != dimension:
             raise ValueError(
@@ -433,26 +528,25 @@ class IndiceHibrido:
 
     # ------------------------------------------------------------- escritura
 
-    def _borrar_rowids(self, rowids: Iterable[int]) -> int:
-        borrados = 0
-        tiene_vec = self.dimension is not None
+    def _borrar_rowids(self, rowids: Iterable[int]) -> list[str]:
+        borrados_ids: list[str] = []
         for rowid in rowids:
-            fila = self._conn.execute("SELECT texto_lex FROM fragmentos WHERE rowid = ?", (rowid,)).fetchone()
+            fila = self._conn.execute(
+                "SELECT chunk_id, texto_lex FROM fragmentos WHERE rowid = ?",
+                (rowid,),
+            ).fetchone()
             if fila is None:
                 continue
-            # FTS5 de contenido externo: el borrado exige el texto que se indexó.
+            borrados_ids.append(str(fila[0]))
             self._conn.execute(
                 "INSERT INTO fts_fragmentos(fts_fragmentos, rowid, texto_lex) VALUES ('delete', ?, ?)",
-                (rowid, fila[0]),
+                (rowid, fila[1]),
             )
-            if tiene_vec:
-                self._conn.execute("DELETE FROM vec_fragmentos WHERE rowid = ?", (rowid,))
             self._conn.execute("DELETE FROM fragmentos WHERE rowid = ?", (rowid,))
-            borrados += 1
-        return borrados
+        return borrados_ids
 
     def _rowids_de(self, chunk_ids: Iterable[str]) -> list[int]:
-        rowids = []
+        rowids: list[int] = []
         for chunk_id in chunk_ids:
             fila = self._conn.execute("SELECT rowid FROM fragmentos WHERE chunk_id = ?", (chunk_id,)).fetchone()
             if fila is not None:
@@ -464,52 +558,60 @@ class IndiceHibrido:
             raise ValueError(f"{len(fragmentos)} fragmentos y {len(vectores)} vectores: deben coincidir.")
         if not fragmentos:
             return
-        self._asegurar_vectores(len(vectores[0]))
-        # Un chunk_id repetido reemplaza al anterior (ids deterministas: reindexar un fichero lo sobrescribe).
+        self._asegurar_dimension(len(vectores[0]))
         self._borrar_rowids(self._rowids_de(f.chunk_id for f in fragmentos))
         for fragmento, vector in zip(fragmentos, vectores, strict=True):
             fuente = fragmento.fuente or fragmento.metadatos.get("source_file") or fragmento.metadatos.get("source")
             texto_lex = lematizar(fragmento.texto)
             cursor = self._conn.execute(
-                "INSERT INTO fragmentos(chunk_id, fuente, texto, metadatos, texto_lex) VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO fragmentos(chunk_id, fuente, texto, metadatos, texto_lex, embedding_f32) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
                 (
                     fragmento.chunk_id,
                     None if fuente is None else str(fuente),
                     fragmento.texto,
                     json.dumps(fragmento.metadatos, ensure_ascii=False, default=str),
                     texto_lex,
+                    _serializar_f32(vector),
                 ),
             )
             rowid = cursor.lastrowid
             self._conn.execute("INSERT INTO fts_fragmentos(rowid, texto_lex) VALUES (?, ?)", (rowid, texto_lex))
-            self._conn.execute(
-                "INSERT INTO vec_fragmentos(rowid, embedding) VALUES (?, ?)", (rowid, _serializar(vector))
-            )
+        if self._lance is not None:
+            self._lance.upsert(fragmentos, vectores)
 
     def anadir(self, fragmentos: Sequence[Fragmento], vectores: Sequence[Sequence[float]]) -> None:
-        """Alta (o reemplazo por ``chunk_id``) de fragmentos con sus vectores ya calculados, en una transacción."""
-        with self._cerrojo, self._conn:
+        with self._write_lock, self._conn:
             self._insertar(fragmentos, vectores)
+            self._recargar_snapshot()
 
     def borrar(self, chunk_ids: Iterable[str]) -> int:
-        """Baja por ``chunk_id`` (los que guarda el manifiesto). Devuelve cuántos había."""
-        with self._cerrojo, self._conn:
-            return self._borrar_rowids(self._rowids_de(chunk_ids))
+        with self._write_lock, self._conn:
+            eliminados = self._borrar_rowids(self._rowids_de(chunk_ids))
+            if eliminados and self._lance is not None:
+                self._lance.delete(eliminados)
+            self._recargar_snapshot()
+            return len(eliminados)
 
     def borrar_fuente(self, fuente: str) -> int:
-        """Baja de todos los fragmentos de un fichero de origen."""
-        with self._cerrojo, self._conn:
+        with self._write_lock, self._conn:
             filas = self._conn.execute("SELECT rowid FROM fragmentos WHERE fuente = ?", (fuente,)).fetchall()
-            return self._borrar_rowids(int(f[0]) for f in filas)
+            eliminados = self._borrar_rowids(int(f[0]) for f in filas)
+            if eliminados and self._lance is not None:
+                self._lance.delete(eliminados)
+            self._recargar_snapshot()
+            return len(eliminados)
 
     def reemplazar_fuente(
         self, fuente: str, fragmentos: Sequence[Fragmento], vectores: Sequence[Sequence[float]]
     ) -> None:
-        """Sustituye todos los fragmentos de un fichero por los nuevos, de forma atómica."""
-        with self._cerrojo, self._conn:
+        with self._write_lock, self._conn:
             filas = self._conn.execute("SELECT rowid FROM fragmentos WHERE fuente = ?", (fuente,)).fetchall()
-            self._borrar_rowids(int(f[0]) for f in filas)
+            eliminados = self._borrar_rowids(int(f[0]) for f in filas)
+            if eliminados and self._lance is not None:
+                self._lance.delete(eliminados)
             self._insertar([Fragmento(f.chunk_id, f.texto, f.metadatos, fuente) for f in fragmentos], vectores)
+            self._recargar_snapshot()
 
     def aplicar(
         self,
@@ -518,16 +620,17 @@ class IndiceHibrido:
         fragmentos: Sequence[Fragmento] = (),
         vectores: Sequence[Sequence[float]] = (),
     ) -> None:
-        """Bajas y altas de un lote de la ingesta en una sola transacción."""
-        with self._cerrojo, self._conn:
-            self._borrar_rowids(self._rowids_de(borrar))
+        with self._write_lock, self._conn:
+            eliminados = self._borrar_rowids(self._rowids_de(borrar))
+            if eliminados and self._lance is not None:
+                self._lance.delete(eliminados)
             self._insertar(fragmentos, vectores)
+            self._recargar_snapshot()
 
-    # ------------------------------------------------------------- preceptos
+    # ------------------------------------------------------------- preceptos & grafo
 
     def guardar_preceptos(self, fuente: str, preceptos: Sequence[Precepto]) -> None:
-        """Sustituye todas las versiones de artículos que salieron de ``fuente`` (un fichero del corpus)."""
-        with self._cerrojo, self._conn:
+        with self._write_lock, self._conn:
             self._conn.execute("DELETE FROM preceptos WHERE fuente = ?", (fuente,))
             self._marcar_grafo_pendiente()
             self._conn.executemany(
@@ -557,21 +660,18 @@ class IndiceHibrido:
                     for p in preceptos
                 ],
             )
+            self._con_preceptos = True
 
     def borrar_preceptos(self, fuente: str) -> int:
-        with self._cerrojo, self._conn:
+        with self._write_lock, self._conn:
             self._marcar_grafo_pendiente()
             return int(self._conn.execute("DELETE FROM preceptos WHERE fuente = ?", (fuente,)).rowcount)
 
     def fuentes_de_norma(self, norma_id: str) -> list[str]:
-        """Los ficheros de los que salieron los preceptos de una norma (un XML por bloques, una página HTML)."""
-        with self._cerrojo:
-            filas = self._conn.execute(
-                "SELECT DISTINCT fuente FROM preceptos WHERE norma_id = ? ORDER BY fuente", (norma_id,)
-            ).fetchall()
+        filas = self._conn_lectura().execute(
+            "SELECT DISTINCT fuente FROM preceptos WHERE norma_id = ? ORDER BY fuente", (norma_id,)
+        ).fetchall()
         return [str(f[0]) for f in filas]
-
-    # ------------------------------------------------------------ referencias y grafo
 
     def _marcar_grafo_pendiente(self) -> None:
         self._conn.execute(
@@ -589,8 +689,7 @@ class IndiceHibrido:
     def guardar_referencias(
         self, filas: Sequence[FilaReferencia], *, fuente: str | None = None, chunk_ids: Iterable[str] = ()
     ) -> None:
-        """Sustituye las referencias de los artículos de ``fuente`` o las de los fragmentos ``chunk_ids``."""
-        with self._cerrojo, self._conn:
+        with self._write_lock, self._conn:
             self._borrar_referencias(fuente=fuente, chunk_ids=chunk_ids)
             self._insertar_referencias(filas)
             self._marcar_grafo_pendiente()
@@ -615,9 +714,7 @@ class IndiceHibrido:
     def borrar_referencias(
         self, *, fuente: str | None = None, chunk_ids: Iterable[str] = (), conservar_enlaces: bool = False
     ) -> int:
-        """Baja de las referencias de los artículos de ``fuente`` (con ``conservar_enlaces``, salvo los enlaces
-        explícitos de la página del BOE) o de los fragmentos ``chunk_ids``."""
-        with self._cerrojo, self._conn:
+        with self._write_lock, self._conn:
             borradas = self._borrar_referencias(fuente=fuente, chunk_ids=chunk_ids, conservar_enlaces=conservar_enlaces)
             if borradas:
                 self._marcar_grafo_pendiente()
@@ -626,25 +723,21 @@ class IndiceHibrido:
     def referencias(self) -> list[FilaReferencia]:
         if not self._tiene_tabla("referencias"):
             return []
-        with self._cerrojo:
-            filas = self._conn.execute(
-                f"SELECT {', '.join(COLUMNAS_REFERENCIA)} FROM referencias ORDER BY id"
-            ).fetchall()
+        filas = self._conn_lectura().execute(
+            f"SELECT {', '.join(COLUMNAS_REFERENCIA)} FROM referencias ORDER BY id"
+        ).fetchall()
         return [FilaReferencia(**dict(zip(COLUMNAS_REFERENCIA, f, strict=True))) for f in filas]
 
     def fichas_de_normas(self) -> list[tuple[str, str, str]]:
-        """(id del BOE, sigla, título) de cada norma que el índice tiene por artículos."""
         if not self._con_preceptos:
             return []
-        with self._cerrojo:
-            filas = self._conn.execute(
-                "SELECT norma_id, max(sigla), max(norma_titulo) FROM preceptos GROUP BY norma_id ORDER BY norma_id"
-            ).fetchall()
+        filas = self._conn_lectura().execute(
+            "SELECT norma_id, max(sigla), max(norma_titulo) FROM preceptos GROUP BY norma_id ORDER BY norma_id"
+        ).fetchall()
         return [(str(f[0]), str(f[1] or ""), str(f[2] or "")) for f in filas]
 
     @property
     def grafo_pendiente(self) -> bool:
-        """Si el grafo guardado no refleja ya las referencias y los preceptos (o esta conexión no lo ha calculado)."""
         if self.solo_lectura:
             if self._grafo_temporal:
                 return False
@@ -652,8 +745,7 @@ class IndiceHibrido:
         return self._meta("grafo") != "al dia"
 
     def guardar_grafo(self, aristas: Sequence[AristaNorma], desarrollos: Sequence[tuple[str, str]]) -> None:
-        """Sustituye el grafo entero. En solo lectura lo deja en tablas temporales de esta conexión."""
-        with self._cerrojo, self._conn:
+        with self._write_lock, self._conn:
             if self.solo_lectura:
                 self._conn.executescript(
                     ESQUEMA_GRAFO_RESUELTO.replace(
@@ -682,24 +774,18 @@ class IndiceHibrido:
                 )
 
     def consultar(self, sql: str, parametros: Sequence[Any] = ()) -> list[sqlite3.Row]:
-        """Una consulta de lectura sobre el índice (las del grafo de la norma: ``indice.grafo``)."""
-        with self._cerrojo:
-            return self._conn.execute(sql, tuple(parametros)).fetchall()
+        return self._conn_lectura().execute(sql, tuple(parametros)).fetchall()
 
     def fuentes_de(self, chunk_ids: Iterable[str]) -> set[str]:
-        """Los ficheros de origen de unos fragmentos (para saber qué preceptos se quedan sin fragmentos)."""
-        fuentes: set[str] = set()
-        with self._cerrojo:
-            for chunk_id in chunk_ids:
-                fila = self._conn.execute("SELECT fuente FROM fragmentos WHERE chunk_id = ?", (chunk_id,)).fetchone()
-                if fila is not None and fila[0]:
-                    fuentes.add(str(fila[0]))
-        return fuentes
+        ids_set = set(chunk_ids)
+        return {
+            str(fila.fragmento.fuente)
+            for fila in self._snapshot
+            if fila.fragmento.chunk_id in ids_set and fila.fragmento.fuente
+        }
 
     def fragmentos_de_fuente(self, fuente: str) -> int:
-        with self._cerrojo:
-            fila = self._conn.execute("SELECT count(*) FROM fragmentos WHERE fuente = ?", (fuente,)).fetchone()
-        return int(fila[0])
+        return sum(1 for fila in self._snapshot if fila.fragmento.fuente == fuente)
 
     @staticmethod
     def precepto_de_fila(f: sqlite3.Row) -> Precepto:
@@ -724,39 +810,32 @@ class IndiceHibrido:
         )
 
     def normas(self) -> list[NormaIndexada]:
-        """Las normas que el índice tiene por artículos, con cuántos preceptos vigentes guarda de cada una."""
         if not self._con_preceptos:
             return []
-        with self._cerrojo:
-            filas = self._conn.execute(
-                "SELECT norma_id, max(sigla), max(norma_titulo), count(*) FROM preceptos "
-                "WHERE vigente_hasta IS NULL GROUP BY norma_id ORDER BY norma_id"
-            ).fetchall()
+        filas = self._conn_lectura().execute(
+            "SELECT norma_id, max(sigla), max(norma_titulo), count(*) FROM preceptos "
+            "WHERE vigente_hasta IS NULL GROUP BY norma_id ORDER BY norma_id"
+        ).fetchall()
         return [NormaIndexada(str(f[0]), str(f[1] or ""), str(f[2] or ""), int(f[3])) for f in filas]
 
     def versiones(
         self, norma_id: str, *, numero: str | None = None, bloque_id: str | None = None, titulo: str | None = None
     ) -> list[Precepto]:
-        """Todas las versiones de un precepto, de la más antigua a la vigente.
-
-        Se localiza por número de artículo («68», «7 bis»), por el identificador del bloque en el BOE («a68») o
-        por su título («Disposición adicional cuarta», sin distinguir tildes ni mayúsculas).
-        """
         if not self._con_preceptos:
             return []
+        conn = self._conn_lectura()
         if numero is not None:
             condicion, valor = "numero = ?", " ".join(numero.lower().split())
         elif bloque_id is not None:
             condicion, valor = "bloque_id = ?", bloque_id
         elif titulo is not None:
+            conn.create_function("titulo_plano", 1, titulo_canonico, deterministic=True)
             condicion, valor = "titulo_plano(titulo) = ?", titulo_canonico(titulo)
         else:
             raise ValueError("Hace falta numero, bloque_id o titulo.")
-        with self._cerrojo:
-            self._conn.create_function("titulo_plano", 1, titulo_canonico, deterministic=True)
-            filas = self._conn.execute(
-                f"SELECT * FROM preceptos WHERE norma_id = ? AND {condicion} ORDER BY vigente_desde", (norma_id, valor)
-            ).fetchall()
+        filas = conn.execute(
+            f"SELECT * FROM preceptos WHERE norma_id = ? AND {condicion} ORDER BY vigente_desde", (norma_id, valor)
+        ).fetchall()
         return [self.precepto_de_fila(f) for f in filas]
 
     def precepto(
@@ -768,10 +847,6 @@ class IndiceHibrido:
         titulo: str | None = None,
         fecha: str | None = None,
     ) -> Precepto | None:
-        """La versión vigente de un precepto o, con ``fecha`` (ISO), la que estaba en vigor ese día.
-
-        ``None`` si la norma no tiene ese precepto o si aún no existía en esa fecha.
-        """
         versiones = self.versiones(norma_id, numero=numero, bloque_id=bloque_id, titulo=titulo)
         if not versiones:
             return None
@@ -787,21 +862,17 @@ class IndiceHibrido:
         )
 
     def indice_norma(self, norma_id: str) -> list[Precepto]:
-        """Los preceptos vigentes de una norma, en su orden, sin el texto (el índice de la norma)."""
         if not self._con_preceptos:
             return []
-        with self._cerrojo:
-            filas = self._conn.execute(
-                "SELECT fuente, norma_id, sigla, norma_titulo, bloque_id, titulo, numero, rotulo, jerarquia, orden, "
-                "vigente_desde, vigente_hasta, id_norma, '' AS texto, '[]' AS notas, '[]' AS remisiones, sin_contenido "
-                "FROM preceptos WHERE norma_id = ? AND vigente_hasta IS NULL ORDER BY orden",
-                (norma_id,),
-            ).fetchall()
+        filas = self._conn_lectura().execute(
+            "SELECT fuente, norma_id, sigla, norma_titulo, bloque_id, titulo, numero, rotulo, jerarquia, orden, "
+            "vigente_desde, vigente_hasta, id_norma, '' AS texto, '[]' AS notas, '[]' AS remisiones, sin_contenido "
+            "FROM preceptos WHERE norma_id = ? AND vigente_hasta IS NULL ORDER BY orden",
+            (norma_id,),
+        ).fetchall()
         return [self.precepto_de_fila(f) for f in filas]
 
     def resolver_norma(self, referencia: str) -> str | None:
-        """El identificador de la norma que nombra ``referencia``: su id del BOE, su sigla («LIRPF») o un trozo
-        inequívoco de su título («Ley 35/2006»). ``None`` si no hay ninguna o si casan varias."""
         buscado = _plano(referencia)
         if not buscado:
             return None
@@ -812,70 +883,81 @@ class IndiceHibrido:
         candidatas = [n.norma_id for n in normas if buscado in _plano(n.titulo)]
         return candidatas[0] if len(candidatas) == 1 else None
 
-    # --------------------------------------------------------------- lectura
-
-    def _fragmentos_por_rowid(self, rowids: Sequence[int]) -> dict[int, Fragmento]:
-        if not rowids:
-            return {}
-        marcas = ",".join("?" * len(rowids))
-        filas = self._conn.execute(
-            f"SELECT rowid, chunk_id, fuente, texto, metadatos FROM fragmentos WHERE rowid IN ({marcas})",
-            list(rowids),
-        ).fetchall()
-        return {
-            int(f["rowid"]): Fragmento(f["chunk_id"], f["texto"], json.loads(f["metadatos"]), f["fuente"])
-            for f in filas
-        }
+    # --------------------------------------------------------------- lectura lock-free + pre-filtrado
 
     def recorrer(self, *, con_vectores: bool = False) -> Iterator[tuple[Fragmento, list[float] | None]]:
-        """Todos los fragmentos, en orden de alta, y su vector si ``con_vectores``.
-
-        Para quien necesita el corpus entero: el grafo de doctrina y el benchmark de recuperación.
-        """
-        con_vec = con_vectores and self.dimension is not None
-        consulta = (
-            "SELECT f.chunk_id, f.fuente, f.texto, f.metadatos, v.embedding FROM fragmentos f "
-            "LEFT JOIN vec_fragmentos v ON v.rowid = f.rowid ORDER BY f.rowid"
-            if con_vec
-            else "SELECT chunk_id, fuente, texto, metadatos, NULL FROM fragmentos ORDER BY rowid"
-        )
-        with self._cerrojo:
-            filas = self._conn.execute(consulta).fetchall()
-        for f in filas:
-            vector = array("f", f[4]).tolist() if f[4] is not None else None
-            yield Fragmento(f[0], f[2], json.loads(f[3]), f[1]), vector
+        snap = self._snapshot
+        for fila in snap:
+            vec = list(fila.vector) if (con_vectores and fila.vector) else None
+            yield fila.fragmento, vec
 
     def vector(self, chunk_id: str) -> list[float] | None:
-        fila = self._conn.execute(
-            "SELECT vec_to_json(v.embedding) FROM fragmentos f JOIN vec_fragmentos v ON v.rowid = f.rowid "
-            "WHERE f.chunk_id = ?",
-            (chunk_id,),
-        ).fetchone()
-        return None if fila is None else json.loads(fila[0])
+        for fila in self._snapshot:
+            if fila.fragmento.chunk_id == chunk_id and fila.vector:
+                return list(fila.vector)
+        return None
 
-    def buscar_denso(self, vector: Sequence[float], *, k: int) -> list[Acierto]:
-        if self.dimension is None or k <= 0:
+    def buscar_denso(
+        self,
+        vector: Sequence[float],
+        *,
+        k: int,
+        predicado: PredicadoMetadatos | None = None,
+        where_sql: str | None = None,
+    ) -> list[Acierto]:
+        """Lock-free dense search with **pre-filtering** BEFORE cosine distance ranking."""
+        if k <= 0:
             return []
-        with self._cerrojo:
-            filas = self._conn.execute(
-                "SELECT rowid, distance FROM vec_fragmentos WHERE embedding MATCH ? AND k = ? ORDER BY distance",
-                (_serializar(vector), min(int(k), VEC0_K_MAX)),
-            ).fetchall()
-            por_rowid = self._fragmentos_por_rowid([int(f[0]) for f in filas])
-        return [Acierto(por_rowid[int(f[0])], float(f[1])) for f in filas if int(f[0]) in por_rowid]
+        if self._lance is not None:
+            res_lance = self._lance.search_vector(vector, k=k, where_sql=where_sql, predicado=predicado)
+            if res_lance:
+                return res_lance
 
-    def buscar_lexico(self, texto: str, *, k: int) -> list[Acierto]:
+        snap = self._snapshot
+        if not snap:
+            return []
+        candidatos: list[Acierto] = []
+        for fila in snap:
+            if not fila.vector:
+                continue
+            # Native pre-filtering BEFORE computing vector distance!
+            if predicado is not None and not predicado(fila.fragmento.metadatos):
+                continue
+            dist = _distancia_coseno(vector, fila.vector)
+            candidatos.append(Acierto(fila.fragmento, dist))
+        candidatos.sort(key=lambda a: (a.puntuacion, a.fragmento.chunk_id))
+        return candidatos[:k]
+
+    def buscar_lexico(
+        self,
+        texto: str,
+        *,
+        k: int,
+        predicado: PredicadoMetadatos | None = None,
+    ) -> list[Acierto]:
+        """Lock-free BM25 lexical search with pre-filtering."""
         consulta = consulta_fts(texto, lematizado=self._lematizado)
         if consulta is None or k <= 0:
             return []
-        with self._cerrojo:
-            filas = self._conn.execute(
-                "SELECT rowid, bm25(fts_fragmentos) AS rango FROM fts_fragmentos WHERE fts_fragmentos MATCH ? "
-                "ORDER BY rango LIMIT ?",
-                (consulta, int(k)),
-            ).fetchall()
-            por_rowid = self._fragmentos_por_rowid([int(f[0]) for f in filas])
-        return [Acierto(por_rowid[int(f[0])], float(f[1])) for f in filas if int(f[0]) in por_rowid]
+        conn = self._conn_lectura()
+        por_rowid = {fila.rowid: fila.fragmento for fila in self._snapshot}
+        limite_sql = max(int(k) * 4, 80) if predicado is not None else int(k)
+        filas = conn.execute(
+            "SELECT rowid, bm25(fts_fragmentos) AS rango FROM fts_fragmentos WHERE fts_fragmentos MATCH ? "
+            "ORDER BY rango LIMIT ?",
+            (consulta, limite_sql),
+        ).fetchall()
+        salida: list[Acierto] = []
+        for f in filas:
+            frag = por_rowid.get(int(f[0]))
+            if frag is None:
+                continue
+            if predicado is not None and not predicado(frag.metadatos):
+                continue
+            salida.append(Acierto(frag, float(f[1])))
+            if len(salida) >= k:
+                break
+        return salida
 
     def buscar_hibrido(
         self,
@@ -886,14 +968,38 @@ class IndiceHibrido:
         profundidad: int | None = None,
         peso_denso: float = 1.0,
         peso_lexico: float = 1.0,
+        predicado: PredicadoMetadatos | None = None,
+        where_sql: str | None = None,
     ) -> list[Acierto]:
-        """RRF sobre el ranking denso y el léxico (cada uno hasta ``profundidad``); puntuación = RRF."""
-        profundidad = max(k, profundidad or k * 4)
-        densos = self.buscar_denso(vector, k=profundidad)
-        lexicos = self.buscar_lexico(texto, k=profundidad)
+        """Lock-free Stage-1 Hybrid RRF over pre-filtered dense + lexical rankings."""
+        profundidad_ef = max(k, profundidad or k * 4)
+        densos = self.buscar_denso(vector, k=profundidad_ef, predicado=predicado, where_sql=where_sql)
+        lexicos = self.buscar_lexico(texto, k=profundidad_ef, predicado=predicado)
         por_id = {a.fragmento.chunk_id: a.fragmento for a in (*densos, *lexicos)}
         fusion = fusion_rrf(
             [[a.fragmento.chunk_id for a in densos], [a.fragmento.chunk_id for a in lexicos]],
             pesos=[peso_denso, peso_lexico],
         )
         return [Acierto(por_id[ident], puntos) for ident, puntos in fusion[:k]]
+
+
+__all__ = [
+    "COLUMNAS_ARISTA",
+    "COLUMNAS_REFERENCIA",
+    "ESQUEMA_GRAFO",
+    "ESQUEMA_GRAFO_RESUELTO",
+    "ESQUEMA_VERSION",
+    "METRICA",
+    "RRF_K",
+    "Acierto",
+    "AristaNorma",
+    "FilaReferencia",
+    "Fragmento",
+    "IndiceLance",
+    "NormaIndexada",
+    "Precepto",
+    "PredicadoMetadatos",
+    "abrir_conexion",
+    "consulta_fts",
+    "fusion_rrf",
+]

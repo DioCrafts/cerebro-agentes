@@ -239,7 +239,7 @@ def _decimal(valor: Any) -> Decimal | None:
         return None
     try:
         numero = Decimal(str(valor).strip().replace(" ", ""))
-    except InvalidOperation, ValueError:
+    except (InvalidOperation, ValueError):
         return None
     return numero if numero.is_finite() else None
 
@@ -789,8 +789,12 @@ def recoger(
     marca = marca or Marca()
     nombres = {**_nombres_modulos(), **dict(nombres or {})}
     recogida = Recogida(evento_hasta=marca.evento_id)
-    case_id = case.case_id
-    recogida.hechos_caso = {f.name: f.value for f in getattr(case, "facts", ())}
+    case_id = case.gemelo_id
+    recogida.hechos_caso = (
+        case.hechos_planos()
+        if hasattr(case, "hechos_planos")
+        else {f.name: f.value for f in getattr(case, "facts", ())}
+    )
 
     def paso(nombre: str, funcion: Callable[[], list[Senal]]) -> None:
         try:

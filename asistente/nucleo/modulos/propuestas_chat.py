@@ -42,7 +42,8 @@ from typing import Any
 
 from asistente.nucleo.agent.providers.base import ToolSpec
 from asistente.nucleo.agent.tools import ExtraTool, ToolOutcome
-from asistente.nucleo.decision.schemas import CaseState, Fact, FactValueType
+from asistente.nucleo.decision.schemas import Fact, FactValueType
+from asistente.nucleo.gemelo.modelo import GemeloDigital
 from asistente.nucleo.memoria import reloj
 from asistente.nucleo.memoria.modelo import BLOQUEAN_AVISOS, cubre, evaluar, normalizar_texto
 from asistente.nucleo.modulos.contrato import Modulo
@@ -194,7 +195,7 @@ class PropuestasChat:
 
     def __init__(
         self,
-        case: CaseState,
+        gemelo: GemeloDigital,
         modulos: Sequence[Modulo],
         *,
         query: str,
@@ -202,7 +203,7 @@ class PropuestasChat:
         hoy: date,
         propuestas: Sequence[PropuestaHecho],
     ) -> None:
-        self._case = case
+        self._gemelo = gemelo
         self._modulos = list(modulos)
         self._query = query
         self._asistente = [m for m in asistente if m.strip()]
@@ -214,26 +215,25 @@ class PropuestasChat:
     @classmethod
     def para(
         cls,
-        case: CaseState | None,
+        gemelo: GemeloDigital | None,
         modulos: Sequence[Modulo] | None,
         *,
         query: str,
         chat_history: Sequence[dict[str, Any]] | None = None,
         hoy: date | None = None,
     ) -> PropuestasChat | None:
-        """None without a case, without a module that has a bridge, or with nothing to propose."""
-        if case is None or not modulos or not any(_propone_al_fiscal(m) for m in modulos):
+        if gemelo is None or not modulos or not any(_propone_al_fiscal(m) for m in modulos):
             return None
         dia = hoy or reloj.hoy()
         try:
-            propuestas = propuestas_para(case, modulos, hoy=dia)
-        except Exception:  # the chat never fails because of a bridge
-            logger.exception("Tax bridges failed for case %s", case.case_id)
+            propuestas = propuestas_para(gemelo, modulos, hoy=dia)
+        except Exception:
+            logger.exception("Tax bridges failed for gemelo %s", gemelo.gemelo_id)
             return None
         if not propuestas:
             return None
         asistente = [_texto(m) for m in chat_history or () if isinstance(m, dict) and m.get("role") == "assistant"]
-        return cls(case, modulos, query=query, asistente=asistente, hoy=dia, propuestas=propuestas)
+        return cls(gemelo, modulos, query=query, asistente=asistente, hoy=dia, propuestas=propuestas)
 
     def vincular(self, toolbox: Any) -> None:
         """Write accepted facts into the advisor's toolbox (saved with the run) and cite from its ledger."""
@@ -248,11 +248,10 @@ class PropuestasChat:
 
     # ------------------------------------------------------------------ #
 
-    def _caso(self) -> CaseState:
-        return getattr(self._toolbox, "case", None) or self._case
+    def _gemelo_actual(self) -> GemeloDigital:
+        return getattr(self._toolbox, "gemelo", None) or self._gemelo
 
     def _retenida_por(self, propuesta: PropuestaHecho, decisiones: Sequence[Any], hechos: dict[str, Any]) -> Any:
-        """The decision in force that holds the proposal back (a «no» about it, or about all tax proposals)."""
         ambito = ambito_de(propuesta)
         for decision in decisiones:
             if decision.tipo in BLOQUEAN_AVISOS and cubre(decision.ambito, ambito):
@@ -264,17 +263,16 @@ class PropuestasChat:
         from asistente.nucleo.memoria.servicio import decisiones_del_caso
 
         try:
-            return decisiones_del_caso(settings.DECISION_STATE_DB_PATH, self._case.case_id)
-        except Exception:  # unreadable memory: offer nothing rather than re-offer a rejected proposal
-            logger.exception("Decision memory unreadable for case %s", self._case.case_id)
+            return decisiones_del_caso(settings.DECISION_STATE_DB_PATH, self._gemelo.gemelo_id)
+        except Exception:
+            logger.exception("Decision memory unreadable for gemelo %s", self._gemelo.gemelo_id)
             return None
 
     def ofrecibles(self) -> list[PropuestaHecho]:
-        """The proposals not held back by a decision of the user."""
         decisiones = self._decisiones()
         if decisiones is None:
             return []
-        hechos = {f.name: f.value for f in self._caso().facts}
+        hechos = {f.name: f.value for f in self._gemelo_actual().facts}
         return [p for p in self._propuestas if self._retenida_por(p, decisiones, hechos) is None]
 
     def ya_ofrecida(self, propuesta: PropuestaHecho) -> bool:
@@ -321,10 +319,10 @@ class PropuestasChat:
     def _aceptar(self, arguments: dict[str, Any]) -> ToolOutcome:
         puente = str(arguments.get("puente") or "").strip()
         cita = str(arguments.get("cita_del_usuario") or "").strip()
-        case = self._caso()
+        gemelo = self._gemelo_actual()
         try:
-            propuestas = {p.modulo: p for p in propuestas_para(case, self._modulos, hoy=self._hoy)}
-        except Exception as exc:  # pragma: no cover - propuestas_para already isolates each bridge
+            propuestas = {p.modulo: p for p in propuestas_para(gemelo, self._modulos, hoy=self._hoy)}
+        except Exception as exc:
             return _error(f"No se ha guardado nada: no se pudo calcular la propuesta ({type(exc).__name__}).")
         propuesta = propuestas.get(puente)
         if propuesta is None:
@@ -350,7 +348,7 @@ class PropuestasChat:
             source=fuente_de(propuesta),
             confidence=0.9,
         )
-        self._guardar(case, hecho)
+        self._guardar(gemelo, hecho)
         return ToolOutcome(
             content=(
                 f"Guardado: {propuesta.nombre} = {cifra} (origen: el módulo {propuesta.modulo}, confirmado por el "
@@ -360,22 +358,22 @@ class PropuestasChat:
             summary=f"propuesta aceptada: {propuesta.nombre} ({propuesta.modulo})",
         )
 
-    def _guardar(self, case: CaseState, hecho: Fact) -> None:
+    def _guardar(self, gemelo: GemeloDigital, hecho: Fact) -> None:
         from asistente.nucleo.decision.interpreter import _merge_facts
 
-        hechos = _merge_facts([hecho], case)
+        hechos = _merge_facts([hecho], gemelo)
         conocidos = {f.name for f in hechos}
-        nuevo = case.model_copy(
+        nuevo = gemelo.model_copy(
             update={
                 "facts": hechos,
-                "missing_facts": [m for m in case.missing_facts if m.fact_name not in conocidos],
+                "missing_facts": [m for m in gemelo.missing_facts if m.fact_name not in conocidos],
                 "updated_at": datetime.now(UTC),
             }
         )
         if self._toolbox is not None:
-            self._toolbox.case = nuevo
+            self._toolbox.gemelo = nuevo
             self._toolbox.case_changed = True
-        self._case = nuevo
+        self._gemelo = nuevo
 
 
 def _cifra(propuesta: PropuestaHecho) -> str:

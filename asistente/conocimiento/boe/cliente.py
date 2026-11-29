@@ -123,7 +123,7 @@ def guardar_bloques(
     if datos is None:
         try:
             datos = metadatos(boe_id)
-        except httpx.HTTPError, RuntimeError, ValueError:
+        except (httpx.HTTPError, RuntimeError, ValueError):
             datos = {}
     actualizada = str(datos.get("fecha_actualizacion") or "")[:8]
     rango = datos.get("rango")

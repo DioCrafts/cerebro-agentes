@@ -62,9 +62,8 @@ from asistente.conocimiento.recodificacion.nucleo import leer_texto, resumen_de
 from asistente.conocimiento.rollover import heredar_citas, preparar_ejercicio
 from asistente.conocimiento.verificacion import cargar_y_verificar, leer_snapshot, url_de
 from asistente.conocimiento.vigencia_normas import estado_desde_xml, guardar_estados, leer_estados
-from asistente.nucleo.decision.schemas import CaseStatus
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
 from asistente.nucleo.eventos import emitir_novedades
+from asistente.nucleo.gemelo.almacen import AlmacenGemelo
 from asistente.nucleo.proactive.impacto import (
     clave_evento,
     parse_fecha_actualizacion,
@@ -161,7 +160,7 @@ def run_daily(db_path: str | None, hoy: date | None) -> None:
     caso. No usa ningún LLM."""
     path = db_path or settings.DECISION_STATE_DB_PATH
     summary = ejecutar_para_todos(
-        SQLiteCaseStateStore(path),
+        AlmacenGemelo(path),
         NotificationStore(path),
         hoy=hoy or hoy_en_espana(),
         auth=_auth_de(path),
@@ -202,7 +201,7 @@ def run_weekly(db_path: str | None, hoy: date | None) -> None:
 
     path = db_path or settings.DECISION_STATE_DB_PATH
     summary = resumen_semanal_para_todos(
-        SQLiteCaseStateStore(path),
+        AlmacenGemelo(path),
         NotificationStore(path),
         hoy=hoy or hoy_en_espana(),
         acciones=AccionStore(path),
@@ -293,7 +292,7 @@ def boe_impact(changes_log: Path, snapshot_dir: Path, since: date | None, yes: b
 
             provider = create_provider()
         path = db_path or settings.DECISION_STATE_DB_PATH
-        cases = [case for case in SQLiteCaseStateStore(path).list_all_cases() if case.status != CaseStatus.CLOSED]
+        cases = [case for case in AlmacenGemelo(path).listar_todos() if case.estado != "cerrado"]
         summary = procesar_eventos(
             provider, eventos=events, html_por_boe_id=load_html, cases=cases, store=NotificationStore(path)
         )
@@ -921,7 +920,7 @@ def _revisar_novedades(
     notificaciones = 0
     if notify and revision.novedades:
         path = db_path or settings.DECISION_STATE_DB_PATH
-        cases = [case for case in SQLiteCaseStateStore(path).list_all_cases() if case.status != CaseStatus.CLOSED]
+        cases = [case for case in AlmacenGemelo(path).listar_todos() if case.estado != "cerrado"]
         store = NotificationStore(path)
         notificaciones = sum(notificar_novedad(novedad, cases, store) for novedad in revision.novedades)
         emitir_novedades(path, revision.novedades)  # event bus: wakes the modules subscribed to new norms
@@ -994,6 +993,8 @@ def hay_credenciales_llm() -> bool:
         return bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"))
     if proveedor == "openai":
         return bool(os.environ.get("OPENAI_API_KEY"))
+    if proveedor in ("gemini", "google"):
+        return bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
     return bool(settings.LOCAL_LLM_MODEL)
 
 

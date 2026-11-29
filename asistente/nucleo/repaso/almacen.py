@@ -6,7 +6,7 @@ batch and the request id to collect. It is also the watermark: what is newer tha
 «new» in the next one.
 
 Privacy: the snapshot holds the same titles and figures as the digest notification itself; nothing else. The rows
-go with the case (trigger on ``case_states``, so no erasure path can leave them behind), are exported with
+go with the twin (trigger on ``gemelo_digital``, so no erasure path can leave them behind), are exported with
 :func:`exportar_repaso`, and rows older than :data:`DIAS_RETENCION` are purged (the latest of each case stays: it is
 the watermark). Batch ``custom_id`` values are hashes: no personal data travels in them.
 """
@@ -94,7 +94,7 @@ class RepasoStore:
                 conn.execute(PASADAS)
                 conn.execute(INDICE_LOTES)
                 existe = conn.execute(
-                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'case_states'"
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'gemelo_digital'"
                 ).fetchone()
                 if existe is not None:
                     conn.execute(DISPARADOR)

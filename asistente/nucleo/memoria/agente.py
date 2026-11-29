@@ -24,7 +24,7 @@ from typing import Any
 
 from asistente.nucleo.agent.providers.base import ToolSpec
 from asistente.nucleo.agent.tools import ExtraTool, ToolOutcome
-from asistente.nucleo.decision.schemas import CaseState
+from asistente.nucleo.gemelo.modelo import GemeloDigital
 from asistente.nucleo.memoria import reloj
 from asistente.nucleo.memoria.ambitos import CATALOGO, etiqueta
 from asistente.nucleo.memoria.modelo import (
@@ -134,8 +134,8 @@ def _ruta() -> str:
     return settings.DECISION_STATE_DB_PATH
 
 
-def _hechos(case: CaseState | None) -> dict[str, Any] | None:
-    return {f.name: f.value for f in case.facts} if case is not None else None
+def _hechos(gemelo: GemeloDigital | None) -> dict[str, Any] | None:
+    return gemelo.hechos_planos() if gemelo is not None else None
 
 
 def _lineas(
@@ -160,11 +160,13 @@ def _lineas(
     return lineas
 
 
-def bloque_para_especialista(case: CaseState | None, modulo: str) -> str:
+def bloque_para_especialista(gemelo: GemeloDigital | None, modulo: str) -> str:
     """The decisions of ONE module that still matter, for its specialist ("" when none)."""
-    if case is None:
+    if gemelo is None:
         return ""
-    lineas = _lineas(decisiones_del_caso(_ruta(), case.case_id), hoy=reloj.hoy(), hechos=_hechos(case), modulo=modulo)
+    lineas = _lineas(
+        decisiones_del_caso(_ruta(), gemelo.gemelo_id), hoy=reloj.hoy(), hechos=_hechos(gemelo), modulo=modulo
+    )
     return ESPECIALISTA_MEMORIA.format(lineas="\n".join(lineas)) if lineas else ""
 
 
@@ -192,36 +194,36 @@ def _decimal(valor: Any, campo: str) -> Decimal | None:
 
 
 class MemoriaAgente:
-    """The decisions of one run of the central agent (only with a case)."""
+    """The decisions of one run of the central agent (only with a twin)."""
 
-    def __init__(self, case: CaseState, mensajes_usuario: Sequence[str]) -> None:
-        self._case = case
+    def __init__(self, gemelo: GemeloDigital, mensajes_usuario: Sequence[str]) -> None:
+        self._gemelo = gemelo
         self._mensajes = [m for m in mensajes_usuario if isinstance(m, str) and m.strip()]
-        self._caso_actual: Callable[[], CaseState | None] = lambda: self._case
+        self._gemelo_actual: Callable[[], GemeloDigital | None] = lambda: self._gemelo
 
     @classmethod
     def para(
-        cls, case: CaseState | None, *, query: str, chat_history: Sequence[dict[str, Any]] | None = None
+        cls, gemelo: GemeloDigital | None, *, query: str, chat_history: Sequence[dict[str, Any]] | None = None
     ) -> MemoriaAgente | None:
-        """None without a case: the tools need a case to keep the decisions in."""
-        if case is None:
+        """None without a twin: the tools need a twin to keep the decisions in."""
+        if gemelo is None:
             return None
         mensajes = [query] + [
             str(m.get("content") or "") for m in chat_history or () if isinstance(m, dict) and m.get("role") == "user"
         ]
-        return cls(case, mensajes)
+        return cls(gemelo, mensajes)
 
     def vincular(self, toolbox: Any) -> None:
-        """Read the case from the advisor's toolbox (facts recorded during the run count)."""
-        self._caso_actual = lambda: getattr(toolbox, "case", None) or self._case
+        """Read the twin from the advisor's toolbox (facts recorded during the run count)."""
+        self._gemelo_actual = lambda: getattr(toolbox, "gemelo", None) or self._gemelo
 
     def herramientas(self) -> list[ExtraTool]:
         return [(REGISTRAR_DECISION, self._registrar), (LEER_PREFERENCIAS, self._leer)]
 
     def contexto(self) -> str:
         """The block for the first user message ("" when there is nothing to say)."""
-        case = self._caso_actual() or self._case
-        lineas = _lineas(decisiones_del_caso(_ruta(), case.case_id), hoy=reloj.hoy(), hechos=_hechos(case))
+        gemelo = self._gemelo_actual() or self._gemelo
+        lineas = _lineas(decisiones_del_caso(_ruta(), gemelo.gemelo_id), hoy=reloj.hoy(), hechos=_hechos(gemelo))
         if not lineas:
             return ""
         return (
@@ -233,10 +235,10 @@ class MemoriaAgente:
 
     def _leer(self, arguments: dict[str, Any]) -> ToolOutcome:
         del arguments
-        case = self._caso_actual() or self._case
+        gemelo = self._gemelo_actual() or self._gemelo
         hoy = reloj.hoy()
-        hechos = _hechos(case)
-        decisiones = decisiones_del_caso(_ruta(), case.case_id)
+        hechos = _hechos(gemelo)
+        decisiones = decisiones_del_caso(_ruta(), gemelo.gemelo_id)
         salida = []
         for decision in decisiones:
             evaluacion: Evaluacion = evaluar(decision, hoy=hoy, hechos=hechos)
@@ -250,7 +252,7 @@ class MemoriaAgente:
         )
 
     def _registrar(self, arguments: dict[str, Any]) -> ToolOutcome:
-        case = self._caso_actual() or self._case
+        gemelo = self._gemelo_actual() or self._gemelo
         ambito = str(arguments.get("ambito") or "").strip()
         tipo = arguments.get("tipo")
         cita = str(arguments.get("cita_del_usuario") or "").strip()
@@ -295,15 +297,15 @@ class MemoriaAgente:
             caducidad = _fecha(arguments.get("caducidad"), "caducidad")
             resultado = registrar(
                 _ruta(),
-                case_id=case.case_id,
-                user_id=case.user_id,
+                case_id=gemelo.gemelo_id,
+                user_id=gemelo.user_id,
                 ambito=ambito,
                 tipo=tipo,
                 razon=razon or cita,
                 fuente="chat",
                 caducidad=caducidad if caducidad is not None else "por_defecto",
                 condiciones=[{k: v for k, v in c.items() if v not in (None, "")} for c in condiciones],
-                hechos=_hechos(case),
+                hechos=_hechos(gemelo),
             )
         except DecisionInvalidaError as exc:
             return _error(f"No se ha guardado: {exc}")

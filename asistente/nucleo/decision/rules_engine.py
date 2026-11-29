@@ -18,13 +18,13 @@ from asistente.nucleo.decision.rules import (
     load_rules_from_directory,
 )
 from asistente.nucleo.decision.schemas import (
-    CaseState,
     EvidenceRef,
     EvidenceSourceType,
     Fact,
     ObligationCandidate,
     parse_fiscal_year,
 )
+from asistente.nucleo.gemelo.modelo import GemeloDigital
 from asistente.plataforma.settings import RULES_DIR
 
 
@@ -94,10 +94,10 @@ class RulesEngine:
     def from_rules_directory(cls, directory: str = RULES_DIR) -> RulesEngine:
         return cls(ruleset=load_rules_from_directory(directory))
 
-    def evaluate(self, case_state: CaseState, recent_facts: list[Fact]) -> RulesEngineResult:
-        fiscal_year = self._fiscal_year_from_case(case_state)
+    def evaluate(self, gemelo: GemeloDigital, recent_facts: list[Fact]) -> RulesEngineResult:
+        fiscal_year = self._fiscal_year_from_gemelo(gemelo)
         applicable_rules = self._select_applicable_rules(fiscal_year)
-        fact_map = self._build_fact_map(case_state, recent_facts)
+        fact_map = self._build_fact_map(gemelo, recent_facts)
 
         traces: list[RuleTrace] = []
         obligations: list[ObligationCandidate] = []
@@ -109,7 +109,7 @@ class RulesEngine:
             trace, matched = self._evaluate_rule(rule, fact_map)
             traces.append(trace)
             if matched:
-                obligations.append(self._build_candidate_obligation(rule, case_state, trace.missing_facts))
+                obligations.append(self._build_candidate_obligation(rule, gemelo, trace.missing_facts))
                 rule_obligation_map[rule.id] = rule.generated_obligation.obligation_id
 
         deduped_obligations, updated_traces = self._resolve_conflicts(obligations, traces, rule_obligation_map)
@@ -121,16 +121,25 @@ class RulesEngine:
             fiscal_year=fiscal_year,
         )
 
-    def _fiscal_year_from_case(self, case_state: CaseState) -> int:
-        year = parse_fiscal_year(case_state.tax_period)
+    def _periodo_referencia(self, gemelo: GemeloDigital) -> str:
+        raw = gemelo.obtener_metadato_dominio("fiscal", "ejercicio")
+        if raw is None:
+            for fact in gemelo.facts:
+                if fact.name == "periodo_fiscal" and fact.value is not None:
+                    raw = fact.value
+                    break
+        return str(raw) if raw is not None else str(datetime.now(UTC).year)
+
+    def _fiscal_year_from_gemelo(self, gemelo: GemeloDigital) -> int:
+        year = parse_fiscal_year(self._periodo_referencia(gemelo))
         return year if year is not None else datetime.now(UTC).year
 
     def _select_applicable_rules(self, fiscal_year: int) -> list[DecisionRule]:
         anchor = date(fiscal_year, 12, 31)
         return [rule for rule in self.ruleset.rules if rule.valid_from <= anchor <= rule.valid_to]
 
-    def _build_fact_map(self, case_state: CaseState, recent_facts: list[Fact]) -> dict[str, Any]:
-        merged = {fact.name: fact.value for fact in case_state.facts}
+    def _build_fact_map(self, gemelo: GemeloDigital, recent_facts: list[Fact]) -> dict[str, Any]:
+        merged = {fact.name: fact.value for fact in gemelo.facts}
         for fact in recent_facts:
             merged[fact.name] = fact.value
         return merged
@@ -194,7 +203,7 @@ class RulesEngine:
                 if expected is None or isinstance(expected, list):
                     return False  # float() would raise TypeError, caught below
                 return actual >= float(expected)
-            except TypeError, ValueError:
+            except (TypeError, ValueError):
                 return False
         if op is ConditionOperator.LTE:
             try:
@@ -202,34 +211,30 @@ class RulesEngine:
                 if expected is None or isinstance(expected, list):
                     return False  # float() would raise TypeError, caught below
                 return actual <= float(expected)
-            except TypeError, ValueError:
+            except (TypeError, ValueError):
                 return False
         return False
 
     def _build_candidate_obligation(
-        self, rule: DecisionRule, case_state: CaseState, missing_facts: list[str]
+        self, rule: DecisionRule, gemelo: GemeloDigital, missing_facts: list[str]
     ) -> ObligationCandidate:
         now = datetime.now(UTC)
         deadline = rule.generated_obligation.deadline
-        fiscal_year = parse_fiscal_year(case_state.tax_period)
+        periodo = self._periodo_referencia(gemelo)
+        fiscal_year = parse_fiscal_year(periodo)
         return ObligationCandidate(
             due_date=deadline.resolve(fiscal_year) if deadline is not None and fiscal_year is not None else None,
             due_date_note=deadline.note if deadline is not None else None,
             obligation_id=rule.generated_obligation.obligation_id,
             title=rule.generated_obligation.title,
             description=rule.generated_obligation.description,
-            jurisdiction=rule.jurisdiction,
-            tax_period=case_state.tax_period,
+            ambito_territorial=rule.jurisdiction,
+            periodo_referencia=periodo,
             status=rule.generated_obligation.status,
             risk_level=rule.risk_level,
             confidence=rule.base_confidence,
             trigger_facts=[cond.fact for cond in rule.conditions],
             blocking_missing_facts=missing_facts,
-            # Carry the rule's normative backing onto the obligation so the
-            # audit trail, the explainer's "Fuentes" section and the planner
-            # checklist can cite the BOE/AEAT source that justifies the
-            # recommendation. Previously hardcoded to ``[]``, which left every
-            # engine-generated obligation untraceable.
             evidence_refs=[_source_ref_to_evidence(ref, rule.base_confidence) for ref in rule.source_refs],
             created_at=now,
             updated_at=now,
@@ -297,7 +302,7 @@ def clear_rules_cache() -> None:
 
 
 def evaluate_rules(
-    case_state: CaseState, recent_facts: list[Fact], rules_directory: str = RULES_DIR
+    gemelo: GemeloDigital, recent_facts: list[Fact], rules_directory: str = RULES_DIR
 ) -> RulesEngineResult:
     engine = _engine_for_directory(rules_directory)
-    return engine.evaluate(case_state=case_state, recent_facts=recent_facts)
+    return engine.evaluate(gemelo=gemelo, recent_facts=recent_facts)

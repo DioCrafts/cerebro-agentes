@@ -21,7 +21,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo.almacen import AlmacenGemelo
 from asistente.plataforma.api.security import require_api_key
 from asistente.plataforma.auth.deps import CaseAccess, get_case_access, require_case_access
 
@@ -160,9 +160,9 @@ def _respuesta(pasada: Any, db_path: str) -> RepasoInfo:
     )
 
 
-def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRouter:
+def build_router(*, get_case_store: Callable[[], AlmacenGemelo]) -> APIRouter:
     router = APIRouter(tags=["repaso"])
-    case_store_dep = Annotated[SQLiteCaseStateStore, Depends(get_case_store)]
+    case_store_dep = Annotated[AlmacenGemelo, Depends(get_case_store)]
     access_dep = Annotated[CaseAccess, Depends(get_case_access)]
     guarded = [Depends(require_api_key), Depends(require_case_access)]
 
@@ -173,7 +173,7 @@ def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRo
         from asistente.nucleo.repaso.almacen import RepasoStore, tabla_existe
 
         access.check(case_id)
-        if cases.get_case(case_id) is None:
+        if cases.obtener(case_id) is None:
             raise HTTPException(status_code=404, detail="case not found")
         if not tabla_existe(cases.db_path):
             raise HTTPException(status_code=404, detail="No hay ningún repaso de este caso.")

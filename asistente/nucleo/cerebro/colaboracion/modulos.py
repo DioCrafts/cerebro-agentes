@@ -313,10 +313,10 @@ class _Caja:
         return bool(getattr(self._contexto.pizarra, "cancelada", False))
 
     def _perfil(self) -> dict[str, Any]:
-        return perfil_de(self._turno.expediente.case)
+        return perfil_de(self._turno.expediente.gemelo)
 
     def _contexto_modulo(self) -> ContextoModulo:
-        case = self._turno.expediente.case
+        gemelo = self._turno.expediente.gemelo
         modulo = self._modulo
 
         def registrar(valores: Mapping[str, Any]) -> None:
@@ -327,11 +327,12 @@ class _Caja:
             )
 
         return ContextoModulo(
-            perfil=perfil_de(case),
+            perfil=perfil_de(gemelo),
             hoy=self._turno.hoy,
-            case_id=case.case_id if case is not None else None,
-            registrar=registrar if case is not None else None,
+            case_id=gemelo.gemelo_id if gemelo is not None else None,
+            registrar=registrar if gemelo is not None else None,
             procedencia=self.procedencia,
+            gemelo=gemelo,
         )
 
     def _leer_expediente(self) -> ToolOutcome:
@@ -342,8 +343,8 @@ class _Caja:
         )
 
     def _proponer_accion(self, herramienta: HerramientaModulo, argumentos: Mapping[str, Any]) -> ToolOutcome:
-        case = self._turno.expediente.case
-        if case is None:
+        gemelo = self._turno.expediente.gemelo
+        if gemelo is None:
             return _error(
                 "Esta herramienta actúa fuera de la aplicación y solo puede quedar pendiente de confirmación en un "
                 "expediente; esta conversación no tiene expediente. No se ha hecho nada."
@@ -351,7 +352,7 @@ class _Caja:
         if self._cancelado():
             return _error("La consulta se ha cancelado: no se ha propuesto nada.")
         accion = AccionPendiente(
-            case_id=case.case_id,
+            case_id=gemelo.gemelo_id,
             modulo=self._modulo.clave,
             herramienta=herramienta.spec.name,
             argumentos=dict(argumentos),
@@ -563,7 +564,7 @@ class EspecialistaDeModulo:
         try:
             from asistente.nucleo.memoria.agente import bloque_para_especialista
 
-            return bloque_para_especialista(contexto.turno.expediente.case, self.clave)
+            return bloque_para_especialista(contexto.turno.expediente.gemelo, self.clave)
         except Exception:  # the decisions memory is optional: never fail the specialist over it
             logger.warning("decisions memory unavailable for %s", self.clave, exc_info=True)
             return ""

@@ -150,7 +150,7 @@ class InvestigacionAgente:
     def para(
         cls,
         proveedor: Any | None,
-        case: Any | None,
+        gemelo: Any | None,
         *,
         query: str,
         chat_history: Sequence[dict[str, Any]] | None = None,
@@ -161,18 +161,16 @@ class InvestigacionAgente:
         from asistente.nucleo.proactive.jobs import hoy_en_espana
 
         privados: list[str] = []
-        if case is not None:
+        if gemelo is not None:
             from asistente.nucleo.modulos.perfil import perfil_de
 
-            # The case's facts as stored and as the modules read them (the profile).
-            datos = {f.name: f.value for f in getattr(case, "facts", None) or []} | perfil_de(case)
+            datos = {f.name: f.value for f in getattr(gemelo, "facts", None) or []} | perfil_de(gemelo)
             privados = valores_privados(datos)
         return cls(
             herramienta_investigar(
                 proveedor=proveedor,
                 hoy=hoy_en_espana,
-                # The user is the case's owner (resolved by the capability when accounts are on).
-                case_id=getattr(case, "case_id", None),
+                case_id=getattr(gemelo, "gemelo_id", None),
                 privados=privados,
                 mensajes_usuario=mensajes_del_usuario(query, chat_history),
             )

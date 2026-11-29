@@ -111,7 +111,7 @@ from asistente.nucleo.cerebro.prompts import (
     SINTESIS_SYSTEM_PROMPT,
     prompt,
 )
-from asistente.nucleo.decision.schemas import CaseState
+from asistente.nucleo.gemelo.modelo import GemeloDigital
 from asistente.nucleo.modulos.contrato import Modulo
 from asistente.plataforma import settings
 
@@ -406,9 +406,9 @@ class _Turno:
 
     def textos_usuario(self) -> list[str]:
         """The user's own words for the figures gate: this conversation's messages and, from the conversation memory,
-        the literal words each remembered fact was extracted from (Hindsight's source chunk, which only ever holds
+        the literal words each remembered fact was extracted from (the source utterance, which only ever holds
         what the user wrote). A figure the user gave in an earlier conversation is theirs, not an invention; a
-        figure only in an observation (written by Hindsight's model) is not."""
+        figure only in a consolidated observation is not."""
         textos = list(self.contexto.mensajes_usuario)
         textos.extend(r.origen.cita for r in self.contexto.memoria.recuerdos if r.origen.cita)
         return textos
@@ -564,8 +564,7 @@ class Cerebro:
         query: str,
         *,
         chat_history: list[dict[str, Any]] | None = None,
-        case: CaseState | None = None,
-        gemelo: Any | None = None,
+        gemelo: GemeloDigital | None = None,
         on_event: Callable[[dict[str, Any]], None] | None = None,
         modulos: Sequence[Modulo] | None = None,
         conversacion_id: str | None = None,
@@ -575,7 +574,7 @@ class Cerebro:
         when nothing useful could be produced — exactly when the advisor alone would have raised.
 
         ``user_id``: the signed-in account (the API passes it); the conversation memory is read for it, the same owner
-        the finished turn is stored under. Without it, the case's owner."""
+        the finished turn is stored under. Without it, the digital twin's owner."""
 
         def emit(event_type: str, **data: Any) -> None:
             if on_event is None:
@@ -587,24 +586,12 @@ class Cerebro:
 
         inicio = time.monotonic()
         historial = [m for m in chat_history or [] if isinstance(m, dict)]
-        if gemelo is None and case is not None:
-            almacen_g = self._obtener_almacen_gemelo()
-            if almacen_g is not None:
-                try:
-                    gemelo = almacen_g.obtener(case.case_id)
-                except Exception:
-                    logger.exception("could not load stored digital twin for case")
-        if case is None and gemelo is not None:
-            try:
-                case = gemelo.a_case_state()
-            except Exception:
-                case = None
-        expediente = ExpedienteCompartido(case, gemelo=gemelo)
-        memoria = self._recuperar(case, query, conversacion_id, user_id, gemelo=expediente.gemelo)
+        expediente = ExpedienteCompartido(gemelo)
+        memoria = self._recuperar(expediente.gemelo, query, conversacion_id, user_id)
         try:
             from asistente.capacidades.camel import GuardianFlujoCaMeL
 
-            guardian = GuardianFlujoCaMeL.desde_expediente(case=case, gemelo=expediente.gemelo)
+            guardian = GuardianFlujoCaMeL.desde_expediente(gemelo=expediente.gemelo)
         except Exception:
             guardian = None
         contexto = ContextoTurno(
@@ -627,7 +614,7 @@ class Cerebro:
             proveedor=self._para("cerebro:intencion") if self._modelo_intencion else None,
             umbral=self._umbral,
             usar_modelo=self._modelo_intencion,
-        ).entender(query, chat_history=historial, case=case)
+        ).entender(query, chat_history=historial, gemelo=expediente.gemelo)
         turno = _Turno(
             consulta=query,
             historial=historial,
@@ -662,17 +649,15 @@ class Cerebro:
 
     def _recuperar(
         self,
-        case: CaseState | None,
+        gemelo: GemeloDigital | None,
         consulta: str,
         conversacion_id: str | None,
         user_id: str | None = None,
-        *,
-        gemelo: Any | None = None,
     ) -> BloqueMemoria:
         try:
             bloque = self._memoria.recuperar(
-                case_id=case.case_id if case is not None else None,
-                user_id=user_id or (case.user_id if case is not None else None),
+                case_id=gemelo.gemelo_id if gemelo is not None else None,
+                user_id=user_id or (gemelo.user_id if gemelo is not None else None),
                 consulta=consulta,
                 conversacion_id=conversacion_id,
                 limite=int(getattr(settings, "CEREBRO_MEMORIA_LIMITE", 8)),
@@ -683,7 +668,7 @@ class Cerebro:
             logger.exception("conversation memory unavailable this turn")
             bloque = BloqueMemoria()
 
-        target_id = case.case_id if case is not None else (getattr(gemelo, "gemelo_id", None) if gemelo is not None else None)
+        target_id = gemelo.gemelo_id if gemelo is not None else None
         mem_unif = self._obtener_memoria_unificada()
         if target_id and mem_unif is not None:
             try:
@@ -1110,12 +1095,17 @@ class Cerebro:
             informe_verificador: VerificationReport | None = None
             if fragmentos:
                 emit("verifying", citations=len(fragmentos))
-                caso = turno.contexto.expediente.case
+                gemelo_turno = turno.contexto.expediente.gemelo
+                periodo_fiscal = (
+                    str(gemelo_turno.obtener_metadato_dominio("fiscal", "ejercicio") or "")
+                    if gemelo_turno is not None
+                    else ""
+                )
                 informe_verificador = self._verificador.verify(
                     question=turno.consulta,
                     answer=respuesta,
                     fragments=fragmentos,
-                    fecha_caso=caso.tax_period if caso is not None else None,
+                    fecha_caso=periodo_fiscal or None,
                 )
             problemas: list[ClaimCheck] = []
             doctrina: list[str] = []
@@ -1285,7 +1275,6 @@ class Cerebro:
             provider=proveedor.name,
             model=proveedor.model,
             usage=uso,
-            updated_case=expediente.case if expediente.cambiado else None,
             updated_gemelo=expediente.gemelo if expediente.cambiado else None,
             acciones_propuestas=list(acciones),
             cerebro=self._informe_cerebro(
@@ -1304,13 +1293,8 @@ class Cerebro:
     def _persistir_cierre_turno(self, turno: _Turno, resultado: AgentResult) -> None:
         """Persist verified non-health specialist conclusions into ``MemoriaUnificada`` and sync ``GemeloDigital``."""
         expediente = turno.contexto.expediente
-        case = expediente.case
         gemelo = expediente.gemelo
-        target_id = (
-            case.case_id
-            if case is not None
-            else (getattr(gemelo, "gemelo_id", None) if gemelo is not None else None)
-        )
+        target_id = gemelo.gemelo_id if gemelo is not None else None
         mem_unif = self._obtener_memoria_unificada()
         if target_id and mem_unif is not None and resultado.mode not in (AgentMode.ABSTAINED, AgentMode.CLARIFICATION):
             for informe in turno.informes:

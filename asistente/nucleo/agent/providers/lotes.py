@@ -37,7 +37,7 @@ import os
 from pathlib import Path
 import tempfile
 import time
-from typing import Any, Protocol
+from typing import Any, Protocol, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -411,8 +411,11 @@ class ProveedorEnLote:
 # --------------------------------------------------------------------------- #
 
 
-def ejecutar_en_lotes[R](
-    ronda: Callable[[], R],
+_R = TypeVar("_R")
+
+
+def ejecutar_en_lotes(
+    ronda: Callable[[], _R],
     cola: ColaDeLotes,
     *,
     contable: Contable | None = None,
@@ -420,7 +423,7 @@ def ejecutar_en_lotes[R](
     intervalo: float = 60.0,
     max_espera: timedelta = timedelta(hours=24),
     max_rondas: int = 40,
-) -> R:
+) -> _R:
     """Run ``ronda`` (side-effect free; its calls go to :class:`ProveedorEnLote`) to completion.
 
     Returns the result of the first round that queued nothing. A budget exhausted

@@ -1,13 +1,4 @@
-"""Shared turn-processing pipeline for the decision engine.
-
-Both the FastAPI ``/cases/{id}/turn`` endpoint and the Streamlit UI need to turn
-a user message into an updated :class:`CaseState`: extract facts, resolve the
-fiscal period, run the rules engine and apply the :class:`QuestionPolicy`
-(``ask_counts`` / ``gave_up_facts`` / ``asked_facts``). Both used to inline this
-logic, and the UI silently skipped the question policy, so the two paths drifted
-apart. This module is the single implementation both callers delegate to;
-persistence and auditing stay with each caller.
-"""
+"""Shared turn-processing pipeline for the decision engine on ``GemeloDigital``."""
 
 from __future__ import annotations
 
@@ -18,26 +9,30 @@ from asistente.nucleo.decision.fact_extractor import FactExtractor
 from asistente.nucleo.decision.interpreter import InterpretationResult, QuestionPrompt, interpret_turn
 from asistente.nucleo.decision.question_policy import QuestionPolicy
 from asistente.nucleo.decision.rules_engine import RulesEngineResult, evaluate_rules
-from asistente.nucleo.decision.schemas import CaseState, Fact
+from asistente.nucleo.decision.schemas import Fact
 from asistente.nucleo.decision.taxonomy import SupportedIntent
+from asistente.nucleo.gemelo.modelo import GemeloDigital
 
 
 @dataclass(frozen=True)
 class TurnOutcome:
     """Everything a caller needs to persist, audit and render a turn."""
 
-    case_state: CaseState
+    gemelo: GemeloDigital
     interpretation: InterpretationResult
     rules_result: RulesEngineResult
     selected_questions: list[QuestionPrompt]
 
 
-def resolve_tax_period(case: CaseState, facts: list[Fact]) -> str:
-    """Return the fiscal period the user mentioned this turn, else the case's."""
+def resolve_periodo_fiscal(gemelo: GemeloDigital, facts: list[Fact]) -> str:
+    """Return the fiscal period the user mentioned this turn, else the digital twin's fiscal metadata."""
     period_fact = next((fact for fact in facts if fact.name == "periodo_fiscal"), None)
-    if period_fact is None:
-        return case.tax_period
-    return str(period_fact.value)
+    if period_fact is not None and period_fact.value is not None:
+        return str(period_fact.value)
+    existente = gemelo.obtener_metadato_dominio("fiscal", "ejercicio")
+    if existente is not None:
+        return str(existente)
+    return str(datetime.now(UTC).year)
 
 
 def _to_supported_intent(intent_value: str) -> SupportedIntent:
@@ -49,38 +44,31 @@ def _to_supported_intent(intent_value: str) -> SupportedIntent:
 
 def process_turn(
     *,
-    case: CaseState,
+    gemelo: GemeloDigital,
     user_input: str,
     extractor: FactExtractor,
     chat_history: list[dict[str, str]] | list[str] | None = None,
     max_questions: int = 1,
 ) -> TurnOutcome:
-    """Run the full interpret → rules → question-policy pipeline for one turn.
-
-    The returned :class:`CaseState` already carries the merged facts, resolved
-    tax period, candidate obligations and the updated question-policy
-    bookkeeping. Callers are responsible for saving it and emitting audit
-    events.
-    """
+    """Run the full interpret -> rules -> question-policy pipeline for one turn."""
     interpretation = interpret_turn(
         user_input,
         chat_history=chat_history or [],
-        current_case_state=case,
+        current_gemelo=gemelo,
         extractor=extractor,
     )
 
-    # Both use THIS turn's facts: the period the user named now, and the
-    # "recent" facts the rules engine merges over the case's existing ones.
-    effective_tax_period = resolve_tax_period(case, interpretation.extracted_facts)
-    case_for_rules = case.model_copy(update={"tax_period": effective_tax_period})
-    rules_result = evaluate_rules(case_state=case_for_rules, recent_facts=interpretation.extracted_facts)
+    effective_period = resolve_periodo_fiscal(gemelo, interpretation.extracted_facts)
+    meta_fiscal = {**(gemelo.metadatos_dominio.get("fiscal") or {}), "ejercicio": effective_period}
+    meta_actualizado = {**gemelo.metadatos_dominio, "fiscal": meta_fiscal}
 
-    updated = case.model_copy(
+    gemelo_for_rules = gemelo.model_copy(update={"metadatos_dominio": meta_actualizado})
+    rules_result = evaluate_rules(gemelo=gemelo_for_rules, recent_facts=interpretation.extracted_facts)
+
+    updated = gemelo.model_copy(
         update={
-            # Persist the ACCUMULATED facts (this turn merged with prior ones),
-            # never just this turn's — otherwise earlier facts get overwritten.
             "facts": interpretation.all_facts,
-            "tax_period": effective_tax_period,
+            "metadatos_dominio": meta_actualizado,
             "missing_facts": interpretation.missing_facts,
             "obligation_candidates": rules_result.candidate_obligations,
             "updated_at": datetime.now(UTC),
@@ -89,7 +77,7 @@ def process_turn(
 
     intent = _to_supported_intent(interpretation.intent.value)
     policy_result = QuestionPolicy().select_next_questions(
-        case_state=updated,
+        gemelo=updated,
         intent=intent,
         candidate_questions=interpretation.next_questions,
         max_questions=max_questions,
@@ -114,7 +102,7 @@ def process_turn(
     )
 
     return TurnOutcome(
-        case_state=updated,
+        gemelo=updated,
         interpretation=interpretation,
         rules_result=rules_result,
         selected_questions=selected_questions,

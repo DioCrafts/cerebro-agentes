@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 from asistente.conocimiento.boe.bloques import Norma
 from asistente.conocimiento.boe.cargar import SUFIJO_BLOQUES, cargar_norma, formato
 from asistente.conocimiento.fragmento import FragmentoRecuperado
-from asistente.conocimiento.indice.almacen import FilaReferencia, Fragmento, IndiceHibrido, Precepto
+from asistente.conocimiento.indice.almacen import FilaReferencia, Fragmento, IndiceLance, Precepto
 from asistente.conocimiento.indice.grafo import referencias_de_doctrina, referencias_de_norma, resumen_remisiones
 
 if TYPE_CHECKING:
@@ -46,7 +46,7 @@ def borrar_indice(output_dir: str | Path) -> None:
 
 class EscritorSqlite:
     def __init__(self, output_dir: str | Path, embeddings: Embedder) -> None:
-        self.indice = IndiceHibrido(ruta_indice(output_dir))
+        self.indice = IndiceLance(ruta_indice(output_dir))
         self._embeddings = embeddings
 
     def delete(self, ids: Iterable[str]) -> int:
@@ -110,13 +110,8 @@ def preceptos_de(norma: Norma, fuente: str | Path) -> tuple[list[Precepto], list
     return preceptos, referencias
 
 
-def guardar_norma_de(indice: IndiceHibrido, fuente: str | Path) -> int:
-    """(Re)write the articles of the law in ``fuente`` and their references. Returns how many versions it stored;
-    0 when the file cannot be read (the fragments are indexed all the same: reading by identifier is what is lost).
-
-    A law can reach the corpus twice, by blocks (every version) and as the BOE's page (the text in force and its
-    links). The blocks win for the articles; the page still adds its explicit links.
-    """
+def guardar_norma_de(indice: IndiceLance, fuente: str | Path) -> int:
+    """(Re)write the articles of the law in ``fuente`` and their references."""
     fuente = str(fuente)
     try:
         norma = cargar_norma(fuente)
@@ -130,7 +125,6 @@ def guardar_norma_de(indice: IndiceHibrido, fuente: str | Path) -> int:
         indice.guardar_referencias([r for r in referencias if r.metodo == "enlace"], fuente=fuente)
         return 0
     if not es_html:
-        # The blocks replace the page's articles and what its text says; its explicit links stay.
         for otra in otras:
             indice.borrar_preceptos(otra)
             indice.borrar_referencias(fuente=otra, conservar_enlaces=True)
@@ -140,12 +134,8 @@ def guardar_norma_de(indice: IndiceHibrido, fuente: str | Path) -> int:
 
 
 def leer_fragmentos(directorio: str | Path) -> list[FragmentoRecuperado]:
-    """Todos los fragmentos de ``<directorio>/indice.sqlite``, en orden de alta, sin vectores.
-
-    ``FileNotFoundError`` si no hay índice: abrirlo en solo lectura no crea un fichero vacío.
-    """
     ruta = ruta_indice(directorio)
     if not ruta.exists():
         raise FileNotFoundError(ruta)
-    with IndiceHibrido(ruta, solo_lectura=True) as indice:
+    with IndiceLance(ruta, solo_lectura=True) as indice:
         return [FragmentoRecuperado(texto=f.texto, metadatos=f.metadatos, id=f.chunk_id) for f, _ in indice.recorrer()]

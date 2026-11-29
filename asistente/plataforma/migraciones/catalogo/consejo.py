@@ -7,7 +7,7 @@ deliberation — the pseudonymised dossier, the proposals, the anonymous critiqu
 ``extra_json`` (origin, suggested options, live progress). ``pregunta_huella`` is a hash of the normalised question
 (the same convocation is not created twice), never the question.
 
-The two triggers erase the sessions with the case (``case_states``) and with the account (``users``), so no code
+The two triggers erase the sessions with the twin (``gemelo_digital``) and with the account (``users``), so no code
 path that erases either can leave them behind; that is why the owner depends on ``decision`` and ``auth``. The store
 (``asistente/nucleo/consejo/almacen.py``) runs exactly these statements when the migrations are off.
 """
@@ -47,9 +47,9 @@ SESIONES = """
 IDX_CASO = "CREATE INDEX IF NOT EXISTS idx_consejo_sesiones_caso ON consejo_sesiones(case_id, user_id, creada)"
 IDX_ESTADO = "CREATE INDEX IF NOT EXISTS idx_consejo_sesiones_estado ON consejo_sesiones(estado, arriendo_hasta)"
 DISPARADOR_CASO = """
-        CREATE TRIGGER IF NOT EXISTS consejo_borrar_con_caso AFTER DELETE ON case_states
+        CREATE TRIGGER IF NOT EXISTS consejo_borrar_con_caso AFTER DELETE ON gemelo_digital
         BEGIN
-            DELETE FROM consejo_sesiones WHERE case_id = OLD.case_id;
+            DELETE FROM consejo_sesiones WHERE case_id = OLD.gemelo_id;
         END
         """
 DISPARADOR_USUARIO = """

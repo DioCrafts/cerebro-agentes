@@ -40,7 +40,7 @@ import logging
 from pathlib import Path
 import re
 import statistics
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -349,7 +349,10 @@ def spec_activa(clave: str, directorio: str | Path | None = None) -> Spec:
     return aplicada
 
 
-def reglas_de[M: BaseModel](clave: str, modelo: type[M], directorio: str | Path | None = None) -> M:
+_M = TypeVar("_M", bound=BaseModel)
+
+
+def reglas_de(clave: str, modelo: type[_M], directorio: str | Path | None = None) -> _M:
     """The rules of the spec in force, validated; the bundled rules if the applied ones do not validate."""
     spec = spec_activa(clave, directorio)
     key = (clave, spec.version, spec.origen)
@@ -420,7 +423,7 @@ def observaciones_de(entrada: dict[str, Any] | None) -> list[Observacion]:
     for raw in (entrada or {}).get("observaciones") or []:
         try:
             out.append(Observacion(**raw))
-        except TypeError, ValidationError:
+        except (TypeError, ValidationError):
             continue
     return out
 
@@ -495,7 +498,7 @@ def leer_muestra(clave: str, nombre: str, directorio: str | Path | None = None) 
     path = _ruta_muestra(clave, nombre, directorio)
     try:
         return Muestra(**json.loads(path.read_text(encoding="utf-8")))
-    except OSError, ValueError, ValidationError:
+    except (OSError, ValueError, ValidationError):
         return None
 
 
@@ -851,7 +854,7 @@ def listar_propuestas(directorio: str | Path | None = None) -> list[Propuesta]:
     for path in sorted((_base(directorio) / "propuestas").glob("*.json")):
         try:
             out.append(Propuesta(**json.loads(path.read_text(encoding="utf-8"))))
-        except OSError, ValueError, ValidationError:
+        except (OSError, ValueError, ValidationError):
             logger.warning("Unreadable format proposal: %s", path)
     return out
 

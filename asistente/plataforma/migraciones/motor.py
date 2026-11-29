@@ -7,7 +7,7 @@ Model
 * ``depende_de`` orders owners: an owner's migrations run after those of the owners it depends on (and
   :func:`asegurar_esquema` brings those up to date first).
 * ``requiere_tablas`` defers a migration until another owner's table exists (a trigger ``AFTER DELETE ON
-  case_states`` needs ``case_states``): until then it is *aplazada* — not applied, not recorded, retried the
+  gemelo_digital`` needs ``gemelo_digital``): until then it is *aplazada* — not applied, not recorded, retried the
   next time — and the owner's later migrations wait behind it.
 * Every applied migration is a row of ``schema_migrations`` (owner, version, name, checksum, date). A
   migration whose text changed after it was applied is reported by :func:`estado` (``sumas_distintas``):

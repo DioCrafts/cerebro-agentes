@@ -27,7 +27,7 @@ from typing import Any
 
 from asistente.nucleo.agent.providers.base import ToolSpec
 from asistente.nucleo.agent.tools import ExtraTool, ToolOutcome
-from asistente.nucleo.decision.schemas import CaseState
+from asistente.nucleo.gemelo.modelo import GemeloDigital
 from asistente.nucleo.memoria.modelo import normalizar_texto
 from asistente.nucleo.modulos.propuestas_chat import AFIRMACIONES, NEGACIONES
 from asistente.nucleo.tareas import servicio
@@ -198,7 +198,7 @@ class TareasAgente:
 
     def __init__(
         self,
-        case: CaseState,
+        case: GemeloDigital,
         *,
         query: str,
         usuario: Sequence[str],
@@ -217,7 +217,7 @@ class TareasAgente:
     @classmethod
     def para(
         cls,
-        case: CaseState | None,
+        case: GemeloDigital | None,
         *,
         query: str,
         chat_history: Sequence[dict[str, Any]] | None = None,
@@ -228,7 +228,7 @@ class TareasAgente:
         if case is None:
             return None
         if modulos is not None and not any(getattr(m, "clave", "fiscal") != "fiscal" for m in modulos):
-            if not _tiene_tareas(case.case_id):
+            if not _tiene_tareas(case.gemelo_id):
                 return None
         historial = [m for m in chat_history or () if isinstance(m, dict)]
         usuario = [query] + [_texto(m) for m in historial if m.get("role") == "user"]
@@ -267,7 +267,7 @@ class TareasAgente:
 
     def _tarea(self, referencia: Any) -> Tarea | None:
         ref = str(referencia or "").strip()
-        for tarea in self.motor().store.list(self._case.case_id):
+        for tarea in self.motor().store.list(self._case.gemelo_id):
             if ref in (tarea.id, tarea.ref) or ref.upper() == tarea.ref:
                 return tarea
         return None
@@ -276,7 +276,7 @@ class TareasAgente:
         return self._asistente[-1] if self._asistente else ""
 
     def _activos(self) -> list[str]:
-        return [m.clave for m in self.motor().modulos_de(self._case.case_id)]
+        return [m.clave for m in self.motor().modulos_de(self._case.gemelo_id)]
 
     # ------------------------------------------------------------------ tools
 
@@ -299,7 +299,7 @@ class TareasAgente:
                     return _error("`parametros` debe ser un objeto.")
                 tarea, avisos = servicio.proponer_desde_plantilla(
                     store,
-                    case_id=self._case.case_id,
+                    case_id=self._case.gemelo_id,
                     user_id=self._case.user_id,
                     plantilla_id=str(plantilla_id),
                     objetivo=objetivo,
@@ -313,7 +313,7 @@ class TareasAgente:
                     return _error("Un plan propio necesita `titulo`.")
                 tarea, avisos = servicio.proponer_plan(
                     store,
-                    case_id=self._case.case_id,
+                    case_id=self._case.gemelo_id,
                     user_id=self._case.user_id,
                     titulo=titulo[:120],
                     objetivo=objetivo,
@@ -350,7 +350,7 @@ class TareasAgente:
         if not tarea.ambito_decision:
             return ""
         try:
-            decisiones = decisiones_del_caso(settings.DECISION_STATE_DB_PATH, self._case.case_id)
+            decisiones = decisiones_del_caso(settings.DECISION_STATE_DB_PATH, self._case.gemelo_id)
         except Exception:
             return ""
         for decision in decisiones:
@@ -386,7 +386,7 @@ class TareasAgente:
             return ToolOutcome(
                 content=json.dumps(detalle, ensure_ascii=False, default=str), summary=f"tarea {tarea.ref}"
             )
-        tareas = [servicio.resumen(t) for t in store.list(self._case.case_id)]
+        tareas = [servicio.resumen(t) for t in store.list(self._case.gemelo_id)]
         salida = {
             "hoy": self._dia().isoformat(),
             "tareas": tareas,

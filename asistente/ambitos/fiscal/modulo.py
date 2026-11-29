@@ -15,14 +15,14 @@ from datetime import date, timedelta
 from functools import cached_property
 from typing import Any
 
-from asistente.ambitos.fiscal.avisos import TIPOS_EN_BANDEJA, ejecutar_para_caso
+from asistente.ambitos.fiscal.avisos import TIPOS_EN_BANDEJA, ejecutar_para_caso, ejercicio_de_gemelo
 from asistente.ambitos.fiscal.calculo.optimizador import detalle_a_texto
 from asistente.ambitos.fiscal.especificaciones import AYUDA_REGISTRAR_HECHOS
-from asistente.ambitos.fiscal.herramientas import HERRAMIENTAS, caso_desde_perfil
+from asistente.ambitos.fiscal.herramientas import HERRAMIENTAS, gemelo_desde_perfil
 from asistente.ambitos.fiscal.profile import DETALLE_FACT_TYPES
 from asistente.ambitos.fiscal.vocabulario import HECHOS_FISCALES
-from asistente.nucleo.decision.schemas import CaseState
 from asistente.nucleo.eventos.tipos import CAMBIO_NORMATIVO, FECHA_UMBRAL, NORMA_BOE, PERFIL_CAMBIADO
+from asistente.nucleo.gemelo.modelo import GemeloDigital
 from asistente.nucleo.modulos.contrato import AvisoModulo, ContextoModulo, FuenteModulo, HechoModulo, HerramientaModulo
 from asistente.nucleo.modulos.ganchos import (
     DatoOfrecido,
@@ -52,38 +52,37 @@ def resolver_calendario_fiscal(identificador: str, hechos: Mapping[str, Any], ho
     return None, ""
 
 
-def proxima_revision(case: CaseState, *, hoy: date) -> date | None:
-    """Next day the tax jobs could write a new notice for `case` without an external event."""
+def proxima_revision(gemelo: GemeloDigital, *, hoy: date) -> date | None:
+    """Next day the tax jobs could write a new notice for `gemelo` without an external event."""
     from asistente.ambitos.fiscal.avisos import _CIERRE_EJERCICIO_ID, facts_de
     from asistente.ambitos.fiscal.calculo.calendario import proximos_vencimientos
-    from asistente.nucleo.decision.schemas import parse_fiscal_year
 
     candidatos: list[date] = []
-    for vencimiento in proximos_vencimientos(facts_de(case), hoy=hoy, dias=400):
+    for vencimiento in proximos_vencimientos(facts_de(gemelo), hoy=hoy, dias=400):
         if vencimiento.id.split(":", 1)[0] == _CIERRE_EJERCICIO_ID:
             continue
         entra = vencimiento.fecha - timedelta(days=DIAS_AVISO_PLAZO)
         if entra > hoy:
             candidatos.append(entra)
     inicio_plan = date(hoy.year, 10, 1)
-    if parse_fiscal_year(case.tax_period) == hoy.year and hoy < inicio_plan:
+    if ejercicio_de_gemelo(gemelo, defecto=hoy.year) == hoy.year and hoy < inicio_plan:
         candidatos.append(inicio_plan)
     return min(candidatos, default=None)
 
 
-def al_evento_en_bandeja(evento: Any, case: CaseState, *, hoy: date, store: NotificationStore) -> int | None:
-    """Match new BOE norms or consolidated law changes against `case`."""
+def al_evento_en_bandeja(evento: Any, gemelo: GemeloDigital, *, hoy: date, store: NotificationStore) -> int | None:
+    """Match new BOE norms or consolidated law changes against `gemelo`."""
     tipo = getattr(evento, "tipo", None)
     if tipo == NORMA_BOE:
         from asistente.nucleo.proactive.novedades import Novedad, notificar_novedad
 
         novedad = Novedad.model_validate(evento.payload["novedad"])
-        return int(notificar_novedad(novedad, [case], store))
+        return int(notificar_novedad(novedad, [gemelo], store))
     if tipo == CAMBIO_NORMATIVO:
         from asistente.nucleo.proactive.impacto import CambioNormativo, notificar_cambio
 
         cambio = CambioNormativo.model_validate(evento.payload["cambio"])
-        return int(notificar_cambio(cambio, [case], store))
+        return int(notificar_cambio(cambio, [gemelo], store))
     return None
 
 
@@ -186,11 +185,11 @@ class ModuloFiscal:
         )
 
     def avisos(self, contexto: ContextoModulo) -> list[AvisoModulo]:
-        caso = caso_desde_perfil(contexto.perfil, hoy=contexto.hoy, case_id=contexto.case_id)
+        gemelo = gemelo_desde_perfil(contexto.perfil, hoy=contexto.hoy, gemelo_id=contexto.case_id)
         store = NotificationStore(":memory:")
         try:
-            ejecutar_para_caso(caso, hoy=contexto.hoy, store=store)
-            notas = store.list(caso.case_id)
+            ejecutar_para_caso(gemelo, hoy=contexto.hoy, store=store)
+            notas = store.list(gemelo.gemelo_id)
         finally:
             store.close()
         return [
@@ -208,8 +207,8 @@ class ModuloFiscal:
             for n in reversed(notas)
         ]
 
-    def ejecutar_en_bandeja(self, case: CaseState, *, hoy: date, store: NotificationStore) -> dict[str, int]:
-        return ejecutar_para_caso(case, hoy=hoy, store=store)
+    def ejecutar_en_bandeja(self, gemelo: GemeloDigital, *, hoy: date, store: NotificationStore) -> dict[str, int]:
+        return ejecutar_para_caso(gemelo, hoy=hoy, store=store)
 
 
 MODULO = ModuloFiscal()

@@ -166,7 +166,7 @@ def sitios(guiones: list[SpecGuion] | None = None, *, directorio: str | Path | N
             continue
         try:
             reglas = Sitio.de_guion(spec.reglas)
-        except ValueError, ValidationError:
+        except (ValueError, ValidationError):
             logger.exception("the site of browser script %s cannot be derived", clave)
             continue
         encontrados[clave] = SpecSitio(fuente=f"sitio_{clave}", version=spec.version, origen="guion", reglas=reglas)

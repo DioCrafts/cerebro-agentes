@@ -29,7 +29,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from asistente.nucleo.agent.providers.base import LLMProvider
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo.almacen import AlmacenGemelo
 from asistente.nucleo.tareas import servicio
 from asistente.nucleo.tareas.modelo import EN_MARCHA, EntradaHistorial, PasoSpec, Tarea
 from asistente.nucleo.tareas.motor import Motor
@@ -104,23 +104,23 @@ def proveedor_planificador() -> LLMProvider:
         raise HTTPException(status_code=503, detail="No hay ningún modelo configurado para proponer planes.") from exc
 
 
-def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRouter:
+def build_router(*, get_case_store: Callable[[], AlmacenGemelo]) -> APIRouter:
     router = APIRouter(tags=["tareas"])
-    case_store_dep = Annotated[SQLiteCaseStateStore, Depends(get_case_store)]
+    case_store_dep = Annotated[AlmacenGemelo, Depends(get_case_store)]
     access_dep = Annotated[CaseAccess, Depends(get_case_access)]
     guarded = [Depends(require_api_key)]
 
     @contextmanager
-    def _motor(cases: SQLiteCaseStateStore, access: CaseAccess) -> Generator[Motor]:
+    def _motor(cases: AlmacenGemelo, access: CaseAccess) -> Generator[Motor]:
         motor = Motor(cases.db_path, ejecutar_consultas=False, auth=access.store)
         try:
             yield motor
         finally:
             motor.close()
 
-    def _caso(case_id: str, cases: SQLiteCaseStateStore, access: CaseAccess) -> None:
+    def _caso(case_id: str, cases: AlmacenGemelo, access: CaseAccess) -> None:
         access.check(case_id)
-        if cases.get_case(case_id) is None:
+        if cases.obtener(case_id) is None:
             raise HTTPException(status_code=404, detail="case not found")
 
     def _tarea(motor: Motor, tarea_id: str, access: CaseAccess) -> Tarea:
@@ -248,7 +248,7 @@ def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRo
             return _detalle(motor, tarea)
 
     def _operar(
-        tarea_id: str, cases: SQLiteCaseStateStore, access: CaseAccess, operacion: Callable[[Motor, Tarea], Tarea]
+        tarea_id: str, cases: AlmacenGemelo, access: CaseAccess, operacion: Callable[[Motor, Tarea], Tarea]
     ) -> TareaDetalle:
         with _motor(cases, access) as motor:
             tarea = _tarea(motor, tarea_id, access)

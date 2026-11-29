@@ -8,9 +8,9 @@ Two tables:
   **redacted**: the user's words and the proposal are replaced by «[borrado]»; only the event, the ámbito
   and the dates remain.
 
-When a case is erased (``SQLiteCaseStateStore.delete_case``, e.g. ``DELETE /me``), a trigger on
-``case_states`` erases its decisions and their history in the same transaction: no code path that erases a
-case can leave them behind.
+When a twin is erased (``AlmacenGemelo.borrar``, e.g. ``DELETE /me``), a trigger on
+``gemelo_digital`` erases its decisions and their history in the same transaction: no code path that erases a
+twin can leave them behind.
 """
 
 from __future__ import annotations
@@ -60,15 +60,15 @@ def _crear_tablas(conn: sqlite3.Connection) -> None:
 
 
 def _crear_disparador(conn: sqlite3.Connection) -> bool:
-    """Erase a case's decisions with the case. Only possible once the cases table exists."""
-    existe = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'case_states'").fetchone()
+    """Erase a twin's decisions with the twin. Only possible once the twin table exists."""
+    existe = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'gemelo_digital'").fetchone()
     if existe is None:
         return False
     conn.execute("""
-        CREATE TRIGGER IF NOT EXISTS decisiones_borrar_con_caso AFTER DELETE ON case_states
+        CREATE TRIGGER IF NOT EXISTS decisiones_borrar_con_caso AFTER DELETE ON gemelo_digital
         BEGIN
-            DELETE FROM decisiones WHERE case_id = OLD.case_id;
-            DELETE FROM decisiones_historial WHERE case_id = OLD.case_id;
+            DELETE FROM decisiones WHERE case_id = OLD.gemelo_id;
+            DELETE FROM decisiones_historial WHERE case_id = OLD.gemelo_id;
         END
         """)
     return True

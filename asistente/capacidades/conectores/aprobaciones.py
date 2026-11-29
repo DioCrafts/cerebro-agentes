@@ -72,7 +72,7 @@ def leer(directorio: str | Path | None = None) -> Aprobaciones:
         return Aprobaciones()
     try:
         return Aprobaciones.model_validate(json.loads(texto))
-    except ValueError, ValidationError:
+    except (ValueError, ValidationError):
         logger.error("MCP approvals %s are not valid: no connector tool is offered", fichero)
         return Aprobaciones()
 

@@ -30,7 +30,8 @@ from asistente.nucleo.agent.search import CorpusSearcher, SearchFilters, normali
 from asistente.nucleo.decision.fact_extractor import KNOWN_FACT_NAMES, SHARED_HOUSEHOLD_FACTS, _coerce_value
 from asistente.nucleo.decision.interpreter import _merge_facts
 from asistente.nucleo.decision.rules_engine import evaluate_rules
-from asistente.nucleo.decision.schemas import CaseState, Fact
+from asistente.nucleo.decision.schemas import Fact
+from asistente.nucleo.gemelo.modelo import GemeloDigital
 from asistente.nucleo.modulos.contrato import ContextoModulo, ResultadoHerramienta
 from asistente.nucleo.modulos.perfil import tipo_esperado
 from asistente.nucleo.proactive.jobs import hoy_en_espana
@@ -330,7 +331,7 @@ class Toolbox:
         *,
         searcher: CorpusSearcher,
         ledger: EvidenceLedger,
-        case: CaseState | None = None,
+        gemelo: GemeloDigital | None = None,
         default_k: int = 6,
         graph: DoctrineGraph | None = None,
         allowed: frozenset[str] | None = None,
@@ -338,7 +339,7 @@ class Toolbox:
         mensajes_usuario: Sequence[str] | None = None,
         modulos: Sequence[Modulo] | None = None,
     ) -> None:
-        # Subagents get a subset of the tools (a researcher must not edit the case).
+        # Subagents get a subset of the tools (a researcher must not edit the twin).
         self._allowed = allowed
         # The user's own messages of this conversation: what registrar_hechos may record (agent/procedencia.py).
         # None (a toolbox outside a conversation) records nothing.
@@ -350,8 +351,8 @@ class Toolbox:
         self._graph = graph
         self._searcher = searcher
         self.ledger = ledger
-        self.case = case
-        self.case_changed = False
+        self.gemelo = gemelo
+        self.gemelo_changed = False
         self._default_k = default_k
         # The modules this toolbox draws on (default: every module the operator has on, from the registry).
         fuentes = tuple(modulos) if modulos is not None else tuple(modulos_del_nucleo())
@@ -386,7 +387,7 @@ class Toolbox:
         specs.extend(herramienta.spec for _modulo, herramienta in self._directas.values())
         if self._graph is not None:
             specs.append(VALIDITY_TOOL)
-        if self.case is not None:
+        if self.gemelo is not None:
             specs.extend([READ_CASE_TOOL, self._record_spec, EVALUATE_RULES_TOOL])
         specs.extend(spec for spec, _handler in self._extra)
         if self._allowed is not None:
@@ -414,7 +415,7 @@ class Toolbox:
         handlers.update({spec.name: handler for spec, handler in self._extra if spec.name not in handlers})
         handler = handlers.get(call.name)
         unavailable = (
-            (call.name in _CASE_ONLY_TOOLS and self.case is None)
+            (call.name in _CASE_ONLY_TOOLS and self.gemelo is None)
             or (self._allowed is not None and call.name not in self._allowed)
         ) or (call.name == VALIDITY_TOOL.name and self._graph is None)
         unavailable = unavailable or (
@@ -438,11 +439,11 @@ class Toolbox:
             from asistente.nucleo.modulos.perfil import perfil_de
 
             contexto = ContextoModulo(
-                perfil=perfil_de(self.case),
+                perfil=perfil_de(self.gemelo),
                 hoy=hoy_en_espana(),
-                case_id=self.case.case_id if self.case is not None else None,
+                case_id=self.gemelo.gemelo_id if self.gemelo is not None else None,
                 evidencia=self.ledger,
-                caso=self.case,
+                gemelo=self.gemelo,
             )
             resultado = herramienta.ejecutar(arguments, contexto)
             if not isinstance(resultado, ResultadoHerramienta):
@@ -747,13 +748,13 @@ class Toolbox:
         return ToolOutcome(content="\n\n".join(blocks), summary=f"vigencia de {len(citas[:3])} referencia(s)")
 
     def _case_snapshot(self) -> dict[str, Any]:
-        case = self.case
-        assert case is not None
+        gemelo = self.gemelo
+        assert gemelo is not None
         return {
-            "ejercicio": case.tax_period,
-            "jurisdiccion": case.jurisdiction,
-            "hechos": {fact.name: fact.value for fact in case.facts},
-            "datos_pendientes": [missing.fact_name for missing in case.missing_facts],
+            "ejercicio": str(gemelo.obtener_metadato_dominio("fiscal", "ejercicio") or ""),
+            "ambito_territorial": str(gemelo.obtener_metadato_dominio("fiscal", "ambito_territorial") or "ES"),
+            "hechos": {fact.name: fact.value for fact in gemelo.facts},
+            "datos_pendientes": [missing.fact_name for missing in gemelo.missing_facts],
             "obligaciones_candidatas": [
                 {
                     "id": obligation.obligation_id,
@@ -761,7 +762,7 @@ class Toolbox:
                     "estado": obligation.status.value,
                     "faltan_para_confirmar": obligation.blocking_missing_facts,
                 }
-                for obligation in case.obligation_candidates
+                for obligation in gemelo.obligation_candidates
             ],
         }
 
@@ -774,7 +775,7 @@ class Toolbox:
         )
 
     def _record_facts(self, arguments: dict[str, Any]) -> ToolOutcome:
-        assert self.case is not None
+        assert self.gemelo is not None
         raw_facts = arguments.get("hechos")
         if not isinstance(raw_facts, list) or not raw_facts:
             return _error("Falta 'hechos' (lista no vacía de {nombre, valor}).")
@@ -791,8 +792,6 @@ class Toolbox:
                 continue
             normalizar = self._estructurados.get(name)
             if normalizar is not None:
-                # Structured fact (its shape is known by a module: the tax module's children's detail, spouse's
-                # figures, optimiser's preferences): validated and stored as canonical JSON text.
                 try:
                     value = normalizar(value)
                 except ValueError as exc:
@@ -807,7 +806,6 @@ class Toolbox:
             if coerced is None:
                 rejected.append(f"{name}: valor {value!r} no es de tipo {expected.value}")
                 continue
-            # Only what the user said (docs/seguridad.md, S-16): text the model read cannot write the case.
             motivo = sin_respaldo(
                 coerced,
                 expected,
@@ -831,19 +829,24 @@ class Toolbox:
             )
 
         if accepted:
-            merged = _merge_facts(accepted, self.case)
+            merged = _merge_facts(accepted, self.gemelo)
             known = {fact.name for fact in merged}
-            update: dict[str, Any] = {
-                "facts": merged,
-                # CaseState forbids a fact being both known and missing.
-                "missing_facts": [m for m in self.case.missing_facts if m.fact_name not in known],
-                "updated_at": datetime.now(UTC),
-            }
+            metadatos_dom = {k: dict(v) for k, v in self.gemelo.metadatos_dominios.items()}
             period = next((fact for fact in accepted if fact.name == "periodo_fiscal"), None)
             if period is not None:
-                update["tax_period"] = str(period.value)
-            self.case = self.case.model_copy(update=update)
-            self.case_changed = True
+                metadatos_dom.setdefault("fiscal", {})["ejercicio"] = str(period.value)
+            update: dict[str, Any] = {
+                "facts": merged,
+                "missing_facts": [m for m in self.gemelo.missing_facts if m.fact_name not in known],
+                "metadatos_dominios": metadatos_dom,
+                "actualizado_en": datetime.now(UTC),
+            }
+            self.gemelo = self.gemelo.model_copy(update=update)
+            for fact in accepted:
+                self.gemelo.sincronizar_hecho_escalar(
+                    fact.name, fact.value, fuente="user_statement_via_agent", confianza=fact.confidence
+                )
+            self.gemelo_changed = True
 
         lines = [f"Registrados: {', '.join(f'{fact.name}={fact.value}' for fact in accepted) or 'ninguno'}."]
         if rejected:
@@ -858,13 +861,13 @@ class Toolbox:
 
     def _evaluate_rules(self, arguments: dict[str, Any]) -> ToolOutcome:
         del arguments
-        assert self.case is not None
-        result = evaluate_rules(case_state=self.case, recent_facts=[])
-        if list(result.candidate_obligations) != list(self.case.obligation_candidates):
-            self.case = self.case.model_copy(
-                update={"obligation_candidates": result.candidate_obligations, "updated_at": datetime.now(UTC)}
+        assert self.gemelo is not None
+        result = evaluate_rules(gemelo=self.gemelo, recent_facts=[])
+        if list(result.candidate_obligations) != list(self.gemelo.obligation_candidates):
+            self.gemelo = self.gemelo.model_copy(
+                update={"obligation_candidates": result.candidate_obligations, "actualizado_en": datetime.now(UTC)}
             )
-            self.case_changed = True
+            self.gemelo_changed = True
         payload = {
             "ejercicio_evaluado": result.fiscal_year,
             "obligaciones_candidatas": [

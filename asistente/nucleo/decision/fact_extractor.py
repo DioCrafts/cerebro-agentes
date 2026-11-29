@@ -18,7 +18,8 @@ import os
 import re
 from typing import Any, Protocol
 
-from asistente.nucleo.decision.schemas import CaseState, Fact, FactValueType
+from asistente.nucleo.decision.schemas import Fact, FactValueType
+from asistente.nucleo.gemelo.modelo import GemeloDigital
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +64,7 @@ class FactExtractor(Protocol):
         self,
         user_input: str,
         chat_history: list[dict[str, str]] | list[str],
-        current_case_state: CaseState | None,
+        current_gemelo: GemeloDigital | None,
     ) -> ExtractionPayload: ...
 
 
@@ -79,9 +80,9 @@ class RegexFactExtractor:
         self,
         user_input: str,
         chat_history: list[dict[str, str]] | list[str],
-        current_case_state: CaseState | None,
+        current_gemelo: GemeloDigital | None,
     ) -> ExtractionPayload:
-        del chat_history, current_case_state
+        del chat_history, current_gemelo
         text = user_input.lower().strip()
         intent, confidence = self._detect_intent(text)
         facts = self._extract_facts(text)
@@ -247,7 +248,7 @@ class OpenAIFactExtractor:
         self,
         user_input: str,
         chat_history: list[dict[str, str]] | list[str],
-        current_case_state: CaseState | None,
+        current_gemelo: GemeloDigital | None,
     ) -> ExtractionPayload:
         from asistente.nucleo.agent.providers.openai_provider import (
             is_reasoning_model,
@@ -256,7 +257,7 @@ class OpenAIFactExtractor:
         )
 
         client = self._ensure_client()
-        messages = self._build_messages(user_input, chat_history, current_case_state)
+        messages = self._build_messages(user_input, chat_history, current_gemelo)
         # Reasoning models reject a sampling temperature.
         sampling: dict[str, Any] = {} if is_reasoning_model(self._model) else {"temperature": 0}
         try:
@@ -297,7 +298,7 @@ class OpenAIFactExtractor:
         # clamp in `_materialize_facts`.
         try:
             confidence = float(data.get("intent_confidence", 0.0))
-        except TypeError, ValueError:
+        except (TypeError, ValueError):
             confidence = 0.0
         confidence = max(0.0, min(1.0, confidence))
 
@@ -308,19 +309,18 @@ class OpenAIFactExtractor:
     def _build_messages(
         user_input: str,
         chat_history: list[dict[str, str]] | list[str],
-        current_case_state: CaseState | None,
+        current_gemelo: GemeloDigital | None,
     ) -> list[dict[str, str]]:
-        case_summary: dict[str, Any] = {"facts": []}
-        if current_case_state is not None:
-            case_summary = {
-                "case_id": current_case_state.case_id,
-                "jurisdiction": current_case_state.jurisdiction,
-                "tax_period": current_case_state.tax_period,
+        gemelo_summary: dict[str, Any] = {"facts": []}
+        if current_gemelo is not None:
+            gemelo_summary = {
+                "gemelo_id": current_gemelo.gemelo_id,
+                "metadatos_dominio": current_gemelo.metadatos_dominio,
                 "facts": [
-                    {"name": f.name, "value": f.value, "confidence": f.confidence} for f in current_case_state.facts
+                    {"name": f.name, "value": f.value, "confidence": f.confidence} for f in current_gemelo.facts
                 ],
-                "missing_facts": [m.fact_name for m in current_case_state.missing_facts],
-                "gave_up_facts": list(getattr(current_case_state, "gave_up_facts", []) or []),
+                "missing_facts": [m.fact_name for m in current_gemelo.missing_facts],
+                "gave_up_facts": list(getattr(current_gemelo, "gave_up_facts", []) or []),
             }
 
         normalized_history: list[dict[str, str]] = []
@@ -332,7 +332,7 @@ class OpenAIFactExtractor:
                     normalized_history.append({"role": role, "content": content})
 
         user_payload = {
-            "current_case_state": case_summary,
+            "current_gemelo": gemelo_summary,
             "chat_history": normalized_history,
             "user_input": user_input,
         }
@@ -367,7 +367,7 @@ class OpenAIFactExtractor:
 
             try:
                 confidence = float(raw.get("confidence", 0.5))
-            except TypeError, ValueError:
+            except (TypeError, ValueError):
                 confidence = 0.5
             confidence = max(0.0, min(1.0, confidence))
 
@@ -447,11 +447,11 @@ class ProviderFactExtractor:
         self,
         user_input: str,
         chat_history: list[dict[str, str]] | list[str],
-        current_case_state: CaseState | None,
+        current_gemelo: GemeloDigital | None,
     ) -> ExtractionPayload:
         from asistente.nucleo.agent.providers.base import ProviderError
 
-        messages = OpenAIFactExtractor._build_messages(user_input, chat_history, current_case_state)
+        messages = OpenAIFactExtractor._build_messages(user_input, chat_history, current_gemelo)
         try:
             data = self._provider.complete_json(
                 system=_SYSTEM_PROMPT + _PROVIDER_PROMPT_SUFFIX,
@@ -467,7 +467,7 @@ class ProviderFactExtractor:
             intent = "unknown"
         try:
             confidence = float(data.get("intent_confidence", 0.0))
-        except TypeError, ValueError:
+        except (TypeError, ValueError):
             confidence = 0.0
         confidence = max(0.0, min(1.0, confidence))
 
@@ -660,6 +660,8 @@ def _provider_credentials_available() -> bool:
     provider = settings.LLM_PROVIDER.strip().lower()
     if provider in ("anthropic", "claude"):
         return bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"))
+    if provider in ("gemini", "google"):
+        return bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
     if provider == "local":
         return bool(settings.LOCAL_LLM_MODEL)
     return False  # "openai" is chosen below by its key, with the extractor's own OpenAI model

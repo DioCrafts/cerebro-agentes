@@ -36,8 +36,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from asistente.capacidades.documentos.lectura import DocumentoNoLegibleError, decode_upload
 from asistente.nucleo.agent.providers.base import LLMProvider, ProviderError
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
 from asistente.nucleo.eventos import emitir_cambio_modulo
+from asistente.nucleo.gemelo.almacen import AlmacenGemelo
 from asistente.nucleo.memoria.almacen import almacen, tabla_existe
 from asistente.nucleo.memoria.servicio import desde_accion
 from asistente.nucleo.modulos.acciones import AccionPendiente, AccionStore, completar_accion, describir
@@ -247,13 +247,13 @@ def _capacidad_de(modulo: Modulo) -> str | None:
 
 def build_router(
     *,
-    get_case_store: Callable[[], SQLiteCaseStateStore],
+    get_case_store: Callable[[], AlmacenGemelo],
     get_notification_store: Callable[[], NotificationStore],
     get_accion_store: Callable[..., AccionStore],
     get_document_provider: Callable[..., LLMProvider] | None = None,
 ) -> APIRouter:
     router = APIRouter()
-    case_store_dep = Annotated[SQLiteCaseStateStore, Depends(get_case_store)]
+    case_store_dep = Annotated[AlmacenGemelo, Depends(get_case_store)]
     notification_store_dep = Annotated[NotificationStore, Depends(get_notification_store)]
     accion_store_dep = Annotated[AccionStore, Depends(get_accion_store)]
     access_dep = Annotated[CaseAccess, Depends(get_case_access)]
@@ -322,7 +322,7 @@ def build_router(
     ) -> AccionesResponse:
         """The actions of one case (``?case_id=``), newest first. Another user's case is a 404."""
         access.check(case_id)
-        if cases.get_case(case_id) is None:
+        if cases.obtener(case_id) is None:
             raise HTTPException(status_code=404, detail="case not found")
         try:  # a confirmation whose process died half-way is shown as failed, never stuck «ejecutando»
             acciones.recuperar_atascadas()
@@ -339,7 +339,7 @@ def build_router(
         from asistente.nucleo.modulos.puentes import propuestas_para
 
         access.check(case_id)
-        case = cases.get_case(case_id)
+        case = cases.obtener(case_id)
         if case is None:
             raise HTTPException(status_code=404, detail="case not found")
         propuestas = propuestas_para(case, modulos_activos_para_caso(case_id, access.store), hoy=hoy_en_espana())
@@ -366,7 +366,7 @@ def build_router(
         accion = _accion_del_usuario(accion_id, acciones, access)
         if accion.estado != "pendiente":
             raise HTTPException(status_code=409, detail="Esta acción ya se decidió; no se puede ejecutar de nuevo.")
-        case = cases.get_case(accion.case_id)
+        case = cases.obtener(accion.case_id)
         if case is None:
             raise HTTPException(status_code=404, detail="case not found")
         activos = {m.clave: m for m in modulos_activos_para_caso(accion.case_id, access.store)}
@@ -395,7 +395,7 @@ def build_router(
             valores_escritos.append(valores)
 
         contexto = ContextoModulo(
-            perfil=perfil_de(case), hoy=hoy_en_espana(), case_id=case.case_id, registrar=registrar
+            perfil=perfil_de(case), hoy=hoy_en_espana(), case_id=case.gemelo_id, registrar=registrar, gemelo=escrito["case"]
         )
 
         def ejecutar() -> tuple[str, bool]:
@@ -411,12 +411,12 @@ def build_router(
             if not valores_escritos:
                 return
             # Re-read on every attempt: another turn may have saved the case while the tool ran.
-            actual = cases.get_case(accion.case_id)
+            actual = cases.obtener(accion.case_id)
             if actual is None:
                 raise LookupError(accion.case_id)
             for valores in valores_escritos:
                 actual = registrar_hechos_de_modulo(actual, modulo, valores, fuente=f"modulo:{modulo.clave}")
-            cases.save_case(actual)
+            cases.guardar(actual)
 
         # Always leaves the action decided, saving with retries on a version conflict (asistente/nucleo/modulos).
         final = completar_accion(acciones, accion_id, ejecutar=ejecutar, guardar=guardar)
@@ -431,7 +431,7 @@ def build_router(
                 decision="aceptacion",
                 user_id=access.user.id if access.user is not None else None,
             )
-        cases.append_audit_event(
+        cases.registrar_auditoria(
             accion.case_id,
             {
                 "event_type": "accion_confirmada",
@@ -464,7 +464,7 @@ def build_router(
             decision="rechazo",
             user_id=access.user.id if access.user is not None else None,
         )
-        cases.append_audit_event(
+        cases.registrar_auditoria(
             accion.case_id,
             {
                 "event_type": "accion_rechazada",
@@ -475,9 +475,9 @@ def build_router(
         )
         return rechazada
 
-    def _modulo_activo(clave: str, case_id: str, access: CaseAccess, cases: SQLiteCaseStateStore) -> Modulo:
+    def _modulo_activo(clave: str, case_id: str, access: CaseAccess, cases: AlmacenGemelo) -> Modulo:
         access.check(case_id)
-        if cases.get_case(case_id) is None:
+        if cases.obtener(case_id) is None:
             raise HTTPException(status_code=404, detail="case not found")
         modulo = {m.clave: m for m in modulos_activos_para_caso(case_id, access.store)}.get(clave)
         if modulo is None:
@@ -519,7 +519,7 @@ def build_router(
                 )
             )
             return EjecucionResponse(accion=accion)
-        case = cases.get_case(payload.case_id)
+        case = cases.obtener(payload.case_id)
         assert case is not None
         escrito: dict[str, Any] = {"case": case, "cambiado": False}
 
@@ -528,7 +528,7 @@ def build_router(
             escrito["cambiado"] = True
 
         contexto = ContextoModulo(
-            perfil=perfil_de(case), hoy=hoy_en_espana(), case_id=case.case_id, registrar=registrar
+            perfil=perfil_de(case), hoy=hoy_en_espana(), case_id=case.gemelo_id, registrar=registrar, gemelo=escrito["case"]
         )
         try:
             resultado = herramienta.ejecutar(dict(payload.argumentos), contexto)
@@ -541,9 +541,9 @@ def build_router(
             raise HTTPException(status_code=500, detail=f"La herramienta falló: {type(exc).__name__}.") from exc
         guardado = bool(escrito["cambiado"]) and not resultado.es_error
         if guardado:
-            cases.save_case(escrito["case"])
+            cases.guardar(escrito["case"])
         # Only the argument NAMES: an uploaded file (a bank statement) must not be copied into the audit trail.
-        cases.append_audit_event(
+        cases.registrar_auditoria(
             payload.case_id,
             {
                 "event_type": "module_tool_run_by_user",
@@ -607,7 +607,7 @@ def build_router(
             datos = propuesta
         else:
             raise HTTPException(status_code=500, detail="El módulo devolvió una propuesta no válida.")
-        cases.append_audit_event(
+        cases.registrar_auditoria(
             payload.case_id,
             {
                 "event_type": "module_document_read",
@@ -623,21 +623,21 @@ def build_router(
     return router
 
 
-def _borrar_hechos(cases: SQLiteCaseStateStore, case_id: str, clave: str, nombres: set[str]) -> None:
+def _borrar_hechos(cases: AlmacenGemelo, case_id: str, clave: str, nombres: set[str]) -> None:
     """Erase a module's facts from one case, and their values from its audit trail."""
-    case = cases.get_case(case_id)
+    case = cases.obtener(case_id)
     if case is None:
         return
     borrados = sorted(f.name for f in case.facts if f.name in nombres)
     if not borrados:
         return
-    cases.save_case(
+    cases.guardar(
         case.model_copy(
             update={"facts": [f for f in case.facts if f.name not in nombres], "updated_at": datetime.now(UTC)}
         )
     )
-    redactados = sum(cases.redact_fact_in_audit(case_id, nombre) for nombre in borrados)
-    cases.append_audit_event(
+    redactados = sum(cases.redactar_hecho_auditoria(case_id, nombre) for nombre in borrados)
+    cases.registrar_auditoria(
         case_id,
         {
             "event_type": "module_data_erased",

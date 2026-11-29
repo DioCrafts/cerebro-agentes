@@ -53,9 +53,9 @@ _TIMEOUT_SECONDS = 15
 TTL_SEGUNDOS = 4 * 24 * 3600
 # Collapses undelivered messages at the push service (RFC 8030 §5.4) and on screen (the notification tag).
 TEMA = "avisos"
-ETIQUETA = "haciendagpt-avisos"
+ETIQUETA = "asistente-avisos"
 
-TITULO = "HaciendaGPT"
+TITULO = "Asistente"
 TEXTO_URGENTE = "Tienes un aviso urgente: abre la app"
 TEXTO_AVISO = "Tienes un aviso nuevo: abre la app"
 TEXTO_PRUEBA = "Prueba: este dispositivo recibirá tus avisos"

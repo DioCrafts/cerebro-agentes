@@ -30,8 +30,8 @@ from asistente.nucleo.agent.evidence import EvidenceLedger
 from asistente.nucleo.agent.providers.base import LLMProvider, ToolCall, ToolSpec
 from asistente.nucleo.agent.team import SubagentRun, run_subagent
 from asistente.nucleo.agent.tools import ToolOutcome
-from asistente.nucleo.decision.schemas import CaseState
 from asistente.nucleo.evaluacion.variantes import prompt_activo
+from asistente.nucleo.gemelo.modelo import GemeloDigital
 from asistente.nucleo.modulos.acciones import AccionPendiente, describir
 from asistente.nucleo.modulos.contrato import ContextoModulo, HerramientaModulo, Modulo, ResultadoHerramienta
 from asistente.nucleo.modulos.perfil import (
@@ -77,10 +77,10 @@ def _contiene_no_confiable(texto: str | None) -> bool:
 
 
 class CajaExpediente(Protocol):
-    """The case the specialists read and write (a task's own box)."""
+    """The digital twin the specialists read and write (a task's own box)."""
 
-    case: CaseState | None
-    case_changed: bool
+    gemelo: GemeloDigital | None
+    gemelo_changed: bool
 
 
 class ModuleToolbox:
@@ -198,8 +198,8 @@ class Coordinador:
         try:
             from asistente.capacidades.camel import GuardianFlujoCaMeL
 
-            case = self._toolbox.case if self._toolbox is not None else None
-            self.guardian_camel = GuardianFlujoCaMeL.desde_expediente(case=case)
+            gemelo = self._toolbox.gemelo if self._toolbox is not None else None
+            self.guardian_camel = GuardianFlujoCaMeL.desde_expediente(gemelo=gemelo)
         except Exception:
             logger.exception("could not build GuardianFlujoCaMeL for task specialist coordinator")
         return self.guardian_camel
@@ -207,36 +207,39 @@ class Coordinador:
     # ------------------------------------------------------------------ #
 
     def perfil(self) -> dict[str, Any]:
-        return perfil_de(self._toolbox.case if self._toolbox is not None else None)
+        return perfil_de(self._toolbox.gemelo if self._toolbox is not None else None)
 
     def contexto(self, modulo: Modulo) -> ContextoModulo:
-        case = self._toolbox.case if self._toolbox is not None else None
+        gemelo = self._toolbox.gemelo if self._toolbox is not None else None
 
         def registrar(valores: Mapping[str, Any]) -> None:
             toolbox = self._toolbox
-            if toolbox is None or toolbox.case is None:
+            if toolbox is None or toolbox.gemelo is None:
                 raise HechoInvalidoError("No hay expediente en el que guardar los datos.")
-            toolbox.case = registrar_hechos_de_modulo(toolbox.case, modulo, valores, fuente=f"modulo:{modulo.clave}")
-            toolbox.case_changed = True
+            toolbox.gemelo = registrar_hechos_de_modulo(
+                toolbox.gemelo, modulo, valores, fuente=f"modulo:{modulo.clave}"
+            )
+            toolbox.gemelo_changed = True
 
         return ContextoModulo(
             perfil=self.perfil(),
             hoy=hoy_en_espana(),
-            case_id=case.case_id if case is not None else None,
-            registrar=registrar if case is not None else None,
+            case_id=gemelo.gemelo_id if gemelo is not None else None,
+            registrar=registrar if gemelo is not None else None,
+            gemelo=gemelo,
         )
 
     def proponer_accion(
         self, modulo: Modulo, herramienta: HerramientaModulo, argumentos: Mapping[str, Any]
     ) -> ToolOutcome:
-        case = self._toolbox.case if self._toolbox is not None else None
-        if case is None:
+        gemelo = self._toolbox.gemelo if self._toolbox is not None else None
+        if gemelo is None:
             return _error(
                 "Esta herramienta actúa fuera de la aplicación y solo puede quedar pendiente de confirmación en un "
                 "expediente; esta conversación no tiene expediente. No se ha hecho nada."
             )
         accion = AccionPendiente(
-            case_id=case.case_id,
+            case_id=gemelo.gemelo_id,
             modulo=modulo.clave,
             herramienta=herramienta.spec.name,
             argumentos=dict(argumentos),
@@ -271,7 +274,7 @@ class Coordinador:
         # The user's decisions about THIS module only (asistente/nucleo/memoria): never another module's.
         from asistente.nucleo.memoria.agente import bloque_para_especialista
 
-        memoria = bloque_para_especialista(self._toolbox.case if self._toolbox is not None else None, modulo.clave)
+        memoria = bloque_para_especialista(self._toolbox.gemelo if self._toolbox is not None else None, modulo.clave)
         if memoria:
             mensaje += f"\n\n{memoria}"
         mensaje = f"Fecha de hoy: {hoy_en_espana().isoformat()}\n\n{mensaje}"

@@ -12,8 +12,8 @@
 The same DDL is the baseline of the migrations (``plataforma/migraciones/catalogo/tareas.py``; a test compares
 both byte for byte): change the schema there with a new migration, never here alone.
 
-When a case is erased (``SQLiteCaseStateStore.delete_case``, e.g. ``DELETE /me``) a trigger on
-``case_states`` erases its tasks, their history and their signals in the same transaction.
+When a twin is erased (``AlmacenGemelo.borrar``, e.g. ``DELETE /me``) a trigger on
+``gemelo_digital`` erases its tasks, their history and their signals in the same transaction.
 """
 
 from __future__ import annotations
@@ -80,11 +80,11 @@ _DDL = (
 )
 
 _DISPARADOR = """
-    CREATE TRIGGER IF NOT EXISTS tareas_borrar_con_caso AFTER DELETE ON case_states
+    CREATE TRIGGER IF NOT EXISTS tareas_borrar_con_caso AFTER DELETE ON gemelo_digital
     BEGIN
-        DELETE FROM tareas WHERE case_id = OLD.case_id;
-        DELETE FROM tareas_historial WHERE case_id = OLD.case_id;
-        DELETE FROM tareas_senales WHERE case_id = OLD.case_id;
+        DELETE FROM tareas WHERE case_id = OLD.gemelo_id;
+        DELETE FROM tareas_historial WHERE case_id = OLD.gemelo_id;
+        DELETE FROM tareas_senales WHERE case_id = OLD.gemelo_id;
     END
 """
 
@@ -102,7 +102,7 @@ def crear_tablas(conn: sqlite3.Connection) -> None:
 
 
 def crear_disparador(conn: sqlite3.Connection) -> bool:
-    existe = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'case_states'").fetchone()
+    existe = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'gemelo_digital'").fetchone()
     if existe is None:
         return False
     conn.execute(_DISPARADOR)

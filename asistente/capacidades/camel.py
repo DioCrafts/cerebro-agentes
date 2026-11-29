@@ -209,8 +209,8 @@ class GuardianFlujoCaMeL:
     @classmethod
     def desde_expediente(
         cls,
-        case: Any | None = None,
         gemelo: Any | None = None,
+        *,
         secretos_adicionales: Iterable[str] = (),
     ) -> GuardianFlujoCaMeL:
         secretos: set[str] = set()
@@ -221,72 +221,53 @@ class GuardianFlujoCaMeL:
             if norm:
                 secretos.add(norm)
 
-        if case is not None:
-            perfil = getattr(case, "household_profile", None) or {}
-            if isinstance(perfil, Mapping):
-                for clave, valor in perfil.items():
-                    norm = _normalizar_secreto(valor)
-                    if norm and any(
-                        pista in str(clave).lower()
-                        for pista in (
-                            "nif",
-                            "dni",
-                            "iban",
-                            "cups",
-                            "cuenta",
-                            "poliza",
-                            "salario",
-                            "sueldo",
-                            "ingresos",
-                            "ahorro",
-                            "patrimonio",
-                            "hipoteca",
-                            "salud",
-                            "medic",
-                            "direccion_habitual",
-                            "telefono",
-                            "email",
+        if gemelo is not None:
+            for fact in getattr(gemelo, "facts", None) or ():
+                val = getattr(fact, "value", None)
+                norm = _normalizar_secreto(val)
+                if norm and len(norm) >= 7:
+                    secretos.add(norm)
+                    if "@" in norm:
+                        emails.add(norm)
+            for ent in (getattr(gemelo, "entidades", None) or {}).values():
+                dominio = getattr(ent, "dominio", "")
+                conf = getattr(ent, "confidencialidad", "")
+                for clave, v in (getattr(ent, "atributos", None) or {}).items():
+                    norm = _normalizar_secreto(v)
+                    if not norm:
+                        continue
+                    if (
+                        dominio == "salud"
+                        or conf in {"sensible", "secreto_salud"}
+                        or len(norm) >= 7
+                        or any(
+                            pista in str(clave).lower()
+                            for pista in (
+                                "nif",
+                                "dni",
+                                "iban",
+                                "cups",
+                                "cuenta",
+                                "poliza",
+                                "salario",
+                                "sueldo",
+                                "ingresos",
+                                "ahorro",
+                                "patrimonio",
+                                "hipoteca",
+                                "salud",
+                                "medic",
+                                "direccion_habitual",
+                                "telefono",
+                                "email",
+                            )
                         )
                     ):
                         secretos.add(norm)
                         if "@" in norm:
                             emails.add(norm)
-            for lista_hechos in (getattr(case, "facts", None), getattr(case, "extracted_facts", None)):
-                for fact in lista_hechos or ():
-                    val = getattr(fact, "value", None)
-                    norm = _normalizar_secreto(val)
-                    if norm and len(norm) >= 7:
-                        secretos.add(norm)
-                        if "@" in norm:
-                            emails.add(norm)
-
-        if gemelo is not None:
-            for ent in (getattr(gemelo, "entidades", None) or {}).values():
-                dominio = getattr(ent, "dominio", "")
-                conf = getattr(ent, "confidencialidad", "")
-                if dominio == "salud" or conf in {"sensible", "secreto_salud"}:
-                    for v in (getattr(ent, "atributos", None) or {}).values():
-                        norm = _normalizar_secreto(v)
-                        if norm:
-                            secretos.add(norm)
 
         return cls(secretos_hogar=secretos, emails_usuario=emails)
-
-    @classmethod
-    def desde_case(
-        cls,
-        case: Any | None = None,
-        *,
-        gemelo: Any | None = None,
-        textos_usuario: Iterable[str] = (),
-        secretos_adicionales: Iterable[str] = (),
-    ) -> GuardianFlujoCaMeL:
-        _ = textos_usuario  # user prompt texts are inspected for provenance separately; secrets come from case/gemelo
-        return cls.desde_expediente(
-            case=case,
-            gemelo=gemelo,
-            secretos_adicionales=secretos_adicionales,
-        )
 
     def registrar_cuarentena(self, resultado: ResultadoCuarentenaCaMeL) -> None:
         """Record sanitized non-secret values extracted by `LectorCuarentenaCaMeL`."""

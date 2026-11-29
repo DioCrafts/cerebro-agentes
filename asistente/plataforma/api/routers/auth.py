@@ -32,8 +32,8 @@ from asistente.capacidades.navegador import tareas as tareas_navegador
 from asistente.capacidades.navegador import vigilancia
 from asistente.capacidades.navegador.persistencia import exportar as exportar_navegador
 from asistente.nucleo.consejo.almacen import borrar_consejo_de_usuario, exportar_consejo
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
 from asistente.nucleo.evaluacion import revision as evaluacion_revision
+from asistente.nucleo.gemelo.almacen import AlmacenGemelo
 from asistente.nucleo.memoria.almacen import exportar_decisiones
 from asistente.nucleo.modulos.acciones import AccionStore
 from asistente.nucleo.proactive.store import NotificationStore
@@ -221,7 +221,7 @@ def _too_many_attempts(retry_after: int) -> HTTPException:
 
 def build_router(
     *,
-    get_case_store: Callable[[], SQLiteCaseStateStore],
+    get_case_store: Callable[[], AlmacenGemelo],
     get_notification_store: Callable[[], NotificationStore],
     get_accion_store: Callable[..., AccionStore] | None = None,
 ) -> APIRouter:
@@ -234,7 +234,7 @@ def build_router(
     guarded = [Depends(require_api_key), Depends(require_auth_enabled)]
     auth_store_dep = Annotated[AuthStore, Depends(get_auth_store)]
     user_dep = Annotated[User, Depends(require_user)]
-    case_store_dep = Annotated[SQLiteCaseStateStore, Depends(get_case_store)]
+    case_store_dep = Annotated[AlmacenGemelo, Depends(get_case_store)]
     notification_store_dep = Annotated[NotificationStore, Depends(get_notification_store)]
 
     @router.get("/auth/config", response_model=AuthConfig)
@@ -367,13 +367,13 @@ def build_router(
         """
         exported_cases: list[dict[str, Any]] = []
         for case_id in store.case_ids_of(user.id):
-            case = cases.get_case(case_id)
+            case = cases.obtener(case_id)
             if case is None:
                 continue
             exported_cases.append(
                 {
                     "case": case.model_dump(mode="json"),
-                    "audit_events": cases.list_audit_events(case_id),
+                    "audit_events": cases.listar_auditoria(case_id),
                     "notifications": [n.model_dump(mode="json") for n in notifications.list(case_id)],
                     "notification_deliveries": notifications.deliveries_for_case(case_id),
                     "pending_actions": acciones.exportar(case_id) if acciones is not None else [],
@@ -385,7 +385,7 @@ def build_router(
                     "tareas": exportar_tareas(cases.db_path, case_id),
                     # Browser tasks (capacidades/navegador): state, steps and the parameters of a prepared one.
                     "navegador": exportar_navegador(cases.db_path, case_id),
-                    # Conversation memory (asistente/nucleo/recuerdos, in Hindsight): the user's retained messages
+                    # Conversation memory (asistente/nucleo/recuerdos, GrafoMemoriaBitemporal): retained messages
                     # and «lo que sé de ti» with the conversation and date of each fact.
                     "recuerdos": recuerdos_servicio.exportar_recuerdos(cases.db_path, case_id=case_id, user_id=user.id),
                     # The brain's proactive passes (asistente/nucleo/repaso): the ranked points and the text of each
@@ -450,8 +450,7 @@ def build_router(
         anonimizar_consumo(cases.db_path, user_id=user.id, case_ids=store.case_ids_of(user.id))
         # Revoke the Gmail grants at Google now (the rows go with each case through the store's erasure hook).
         correo_oauth.revocar_de_usuario(store.case_ids_of(user.id), db_path=cases.db_path)
-        # Conversation memory: every Hindsight bank of the account and of its cases. Raises if Hindsight cannot be
-        # reached, so nothing else is erased yet and the user can ask again.
+        # Conversation memory: every bitemporal memory scope of the account and of its twins.
         recuerdos_servicio.borrar_de_usuario(cases.db_path, user_id=user.id, case_ids=store.case_ids_of(user.id))
         # The household council's sessions (the triggers erase them too; this also checkpoints the WAL).
         borrar_consejo_de_usuario(cases.db_path, user_id=user.id, case_ids=store.case_ids_of(user.id))
@@ -464,7 +463,7 @@ def build_router(
             vigilancia.borrar_de_caso(case_id)
             for tarea in tareas_navegador.gestor().de_caso(case_id):
                 tareas_navegador.gestor().cerrar(tarea)
-            cases.delete_case(case_id)
+            cases.borrar(case_id)
         # Research with sources: the user's web consent and cached reports (its own store).
         investigacion_capacidad.borrar_usuario(user.id)
         store.delete_user(user.id)

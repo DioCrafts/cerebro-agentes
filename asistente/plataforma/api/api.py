@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime
 import json
 import logging
 import threading
-from typing import Annotated, Any
+from typing import Annotated, Any, TypeVar
 from uuid import uuid4
 
 from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, HTTPException, Response
@@ -20,14 +20,17 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 
 
-def _thread_safe_singleton[T](factory: Callable[[], T]) -> Callable[[], T]:
+_T = TypeVar("_T")
+
+
+def _thread_safe_singleton(factory: Callable[[], _T]) -> Callable[[], _T]:
     """Lazy, thread-safe replacement for ``functools.lru_cache(maxsize=1)``.
 
     ``functools.lru_cache`` is documented as **not** thread-safe for
     concurrent first calls: under a request burst (e.g. uvicorn worker
     thread pool serving the first ``/agent``) two threads can both observe a
     cache miss and run ``factory()`` in parallel. For ``_build_agent``
-    that meant loading the 1.1 GB MLX embedder twice into RAM. This
+    that meant loading the multi-hundred-MB embedder twice into RAM. This
     decorator wraps the factory in double-checked locking so the work
     happens exactly once.
 
@@ -39,10 +42,10 @@ def _thread_safe_singleton[T](factory: Callable[[], T]) -> Callable[[], T]:
     so tests start clean).
     """
     lock = threading.Lock()
-    holder: list[T] = []
+    holder: list[_T] = []
     error_holder: list[Exception] = []
 
-    def wrapper() -> T:
+    def wrapper() -> _T:
         if holder:
             return holder[0]
         if error_holder:
@@ -68,7 +71,7 @@ def _thread_safe_singleton[T](factory: Callable[[], T]) -> Callable[[], T]:
     return wrapper
 
 
-def _uno_por_ruta[T](fabrica: Callable[[str], T]) -> Callable[[], T]:
+def _uno_por_ruta(fabrica: Callable[[str], _T]) -> Callable[[], _T]:
     """One store per database file, with ``settings.DECISION_STATE_DB_PATH`` read on every call.
 
     The path used to be imported by value and the store kept for the whole process, so whoever pointed the
@@ -77,9 +80,9 @@ def _uno_por_ruta[T](fabrica: Callable[[str], T]) -> Callable[[], T]:
     the schema DDL still runs once per file, not once per request. ``cache_clear()`` forgets every store.
     """
     lock = threading.Lock()
-    por_ruta: dict[str, T] = {}
+    por_ruta: dict[str, _T] = {}
 
-    def wrapper() -> T:
+    def wrapper() -> _T:
         ruta = str(settings.DECISION_STATE_DB_PATH)
         with lock:
             if ruta not in por_ruta:
@@ -120,15 +123,14 @@ from asistente.nucleo.decision.fact_extractor import (
 from asistente.nucleo.decision.planner import Planner
 from asistente.nucleo.decision.rules_engine import evaluate_rules
 from asistente.nucleo.decision.schemas import (
-    CaseState,
     Fact,
+    FactValueType,
     MissingFact,
     ObligationCandidate,
     parse_fiscal_year,
 )
-from asistente.nucleo.decision.state_store import CaseVersionConflictError
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
 from asistente.nucleo.decision.turn_service import process_turn
+from asistente.nucleo.gemelo.modelo import ConflictoVersionGemeloError, GemeloDigital
 from asistente.nucleo.modulos.acciones import AccionPendiente, AccionStore
 from asistente.nucleo.modulos.contrato import Modulo
 from asistente.nucleo.modulos.perfil import TIPO_DE_HECHO, HechoInvalidoError, hecho_de_modulo, normalizar_valor
@@ -194,8 +196,8 @@ _logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def _arranque(_app: FastAPI) -> AsyncGenerator[None]:
-    """Refuses to serve with no authentication at all (see ``comprobar_arranque``), and starts the conversation
-    memory's Hindsight daemon in the background so the first question does not find it cold."""
+    """Refuses to serve with no authentication at all (see ``comprobar_arranque``), and warms up the in-process
+    bitemporal conversation memory in the background so the first question does not find it cold."""
     comprobar_arranque()
     from asistente.nucleo.recuerdos.servicio import calentar_memoria
 
@@ -286,23 +288,16 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts_permitidos())
 
 
 @_uno_por_ruta
-def _build_case_store(ruta: str) -> SQLiteCaseStateStore:
-    # The store of the configured file (DECISION_STATE_DB_PATH), cached so the schema DDL runs once per file
-    # and not on every request.
-    return SQLiteCaseStateStore(ruta)
-
-
-def get_case_store() -> SQLiteCaseStateStore:
-    # Thin wrapper so tests can still override it via app.dependency_overrides.
-    return _build_case_store()
-
-
-@_uno_por_ruta
 def _build_gemelo_store(ruta: str) -> AlmacenGemelo:
     return AlmacenGemelo(ruta)
 
 
 def get_gemelo_store() -> AlmacenGemelo:
+    return _build_gemelo_store()
+
+
+def get_case_store() -> AlmacenGemelo:
+    # Thin wrapper so tests can still override it via app.dependency_overrides.
     return _build_gemelo_store()
 
 
@@ -321,7 +316,7 @@ _accion_stores: dict[str, AccionStore] = {}
 _accion_stores_lock = threading.Lock()
 
 
-def get_accion_store(cases: Annotated[SQLiteCaseStateStore, Depends(get_case_store)]) -> AccionStore:
+def get_accion_store(cases: Annotated[AlmacenGemelo, Depends(get_case_store)]) -> AccionStore:
     """Pending actions live in the cases' SQLite file (one backup and one erasure cover them), so they
     follow whichever case store is in use. Overridable via ``app.dependency_overrides``."""
     with _accion_stores_lock:
@@ -349,8 +344,7 @@ class CreateCaseRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     user_id: str = Field(min_length=1)
-    jurisdiction: str = Field(default="ES", min_length=2)
-    tax_period: str = Field(min_length=4)
+    periodo_fiscal: str | None = Field(default=None, min_length=4)
 
 
 class TurnRequest(BaseModel):
@@ -396,35 +390,51 @@ def metrics() -> Response:
     )
 
 
-@app.post("/cases", response_model=CaseState, dependencies=[Depends(require_api_key)])
+@app.post("/cases", response_model=GemeloDigital, dependencies=[Depends(require_api_key)])
 def create_case(
     payload: CreateCaseRequest,
-    store: Annotated[SQLiteCaseStateStore, Depends(get_case_store)],
+    store: Annotated[AlmacenGemelo, Depends(get_case_store)],
     access: Annotated[CaseAccess, Depends(get_case_access)],
-) -> CaseState:
+) -> GemeloDigital:
     now = datetime.now(UTC)
-    case = CaseState(
-        case_id=f"case_{uuid4().hex}",
+    facts: list[Fact] = []
+    meta_dominio: dict[str, dict[str, Any]] = {}
+    if payload.periodo_fiscal:
+        facts.append(
+            Fact(
+                fact_id="fact_periodo_fiscal",
+                name="periodo_fiscal",
+                value=payload.periodo_fiscal,
+                value_type=FactValueType.STRING,
+                source="case_created",
+                confidence=1.0,
+            )
+        )
+        meta_dominio["fiscal"] = {"ejercicio": payload.periodo_fiscal}
+    case = GemeloDigital(
+        gemelo_id=f"case_{uuid4().hex}",
         user_id=access.owner_id(payload.user_id),
-        jurisdiction=payload.jurisdiction,
-        tax_period=payload.tax_period,
+        facts=facts,
+        metadatos_dominio=meta_dominio,
         created_at=now,
         updated_at=now,
     )
-    store.save_case(case)
-    access.claim(case.case_id)
-    store.append_audit_event(case.case_id, {"event_type": "case_created"})
+    store.guardar(case)
+    access.claim(case.gemelo_id)
+    store.registrar_auditoria(case.gemelo_id, {"event_type": "case_created"})
     return case
 
 
 @app.get(
-    "/cases/{case_id}", response_model=CaseState, dependencies=[Depends(require_api_key), Depends(require_case_access)]
+    "/cases/{case_id}",
+    response_model=GemeloDigital,
+    dependencies=[Depends(require_api_key), Depends(require_case_access)],
 )
-def get_case(
+def leer_expediente(
     case_id: str,
-    store: Annotated[SQLiteCaseStateStore, Depends(get_case_store)],
-) -> CaseState:
-    case = store.get_case(case_id)
+    store: Annotated[AlmacenGemelo, Depends(get_case_store)],
+) -> GemeloDigital:
+    case = store.obtener(case_id)
     if case is None:
         raise HTTPException(status_code=404, detail="case not found")
     return case
@@ -433,12 +443,12 @@ def get_case(
 @app.get("/cases/{case_id}/audit", dependencies=[Depends(require_api_key), Depends(require_case_access)])
 def get_case_audit(
     case_id: str,
-    store: Annotated[SQLiteCaseStateStore, Depends(get_case_store)],
+    store: Annotated[AlmacenGemelo, Depends(get_case_store)],
 ) -> dict:
-    case = store.get_case(case_id)
+    case = store.obtener(case_id)
     if case is None:
         raise HTTPException(status_code=404, detail="case not found")
-    return {"case_id": case_id, "events": store.list_audit_events(case_id)}
+    return {"case_id": case_id, "events": store.listar_auditoria(case_id)}
 
 
 @app.post(
@@ -449,11 +459,11 @@ def get_case_audit(
 def post_turn(
     case_id: str,
     payload: TurnRequest,
-    store: Annotated[SQLiteCaseStateStore, Depends(get_case_store)],
+    store: Annotated[AlmacenGemelo, Depends(get_case_store)],
     extractor: Annotated[FactExtractor, Depends(get_fact_extractor)],
     access: Annotated[CaseAccess, Depends(get_case_access)],
 ) -> TurnResponse:
-    case = store.get_case(case_id)
+    case = store.obtener(case_id)
     if case is None:
         raise HTTPException(status_code=404, detail="case not found")
     comprobar_pregunta(payload.user_input)
@@ -462,7 +472,7 @@ def post_turn(
         # Attributed to the user, so the per-user daily budget applies to the extractor's calls too.
         with contexto_consumo(user_id=_consumidor(access, case), case_id=case_id):
             outcome = process_turn(
-                case=case,
+                gemelo=case,
                 user_input=payload.user_input,
                 extractor=extractor,
                 chat_history=recortar_historial(payload.chat_history),
@@ -470,18 +480,13 @@ def post_turn(
     except OpenAIExtractionError as exc:
         if isinstance(exc.__cause__, PresupuestoAgotadoError):
             raise HTTPException(status_code=429, detail=str(exc.__cause__)) from exc
-        # The fact extractor (LLM) failed after its own retries. Surface a clean
-        # 503 instead of an opaque 500 — and never silently fall back to the
-        # weaker regex extractor, which could persist wrong fiscal facts.
         raise _no_disponible(
             "No se pudieron extraer los hechos de la consulta. Inténtalo de nuevo en unos minutos.", exc
         ) from exc
 
     try:
-        updated = store.save_case(outcome.case_state)
-    except CaseVersionConflictError as exc:
-        # Another turn updated this case between our read and write. Ask the
-        # client to retry against the fresh state rather than clobber it.
+        updated = store.guardar(outcome.gemelo)
+    except ConflictoVersionGemeloError as exc:
         raise HTTPException(
             status_code=409,
             detail="El caso se modificó concurrentemente; vuelve a cargarlo y reintenta.",
@@ -490,11 +495,11 @@ def post_turn(
     # execute planner for side effect of validation and auditability
     Planner().plan(updated, outcome.rules_result.candidate_obligations)
 
-    store.append_audit_event(case_id, {"event_type": "turn_processed", "input": payload.user_input})
-    store.append_audit_event(
+    store.registrar_auditoria(case_id, {"event_type": "turn_processed", "input": payload.user_input})
+    store.registrar_auditoria(
         case_id,
         build_recommendation_audit_event(
-            case_state=updated,
+            gemelo=updated,
             interpretation=outcome.interpretation,
             rules_result=outcome.rules_result,
             obligations=outcome.rules_result.candidate_obligations,
@@ -535,7 +540,6 @@ class AgentResponse(AgentResult):
     # What the advisor knows about the user after this turn, so the UI can show
     # (and let the user correct) the facts the answer was based on.
     facts: list[Fact] = Field(default_factory=list)
-    tax_period: str | None = None
     # Actions a module specialist prepared in this turn: they wait for the user's confirmation.
     pending_actions: list[AccionPendiente] = Field(default_factory=list)
 
@@ -561,18 +565,18 @@ def get_agent() -> Cerebro:
         raise _no_disponible("El agente no está disponible.", exc) from exc
 
 
-def _consumidor(access: CaseAccess, case: CaseState | None) -> str | None:
+def _consumidor(access: CaseAccess, case: GemeloDigital | None) -> str | None:
     """Who the model calls of a request are charged to (per-user budget): the session's user, else the case's."""
     if access.user is not None:
         return access.user.id
     return case.user_id if case is not None else None
 
 
-def _load_agent_case(case_id: str | None, store: SQLiteCaseStateStore, access: CaseAccess) -> CaseState | None:
+def _load_agent_case(case_id: str | None, store: AlmacenGemelo, access: CaseAccess) -> GemeloDigital | None:
     if case_id is None:
         return None
     access.check(case_id)
-    case = store.get_case(case_id)
+    case = store.obtener(case_id)
     if case is None:
         raise HTTPException(status_code=404, detail="case not found")
     return case
@@ -599,13 +603,13 @@ def _del_cerebro(conversacion_id: str | None, user_id: str | None) -> dict[str, 
     return extra
 
 
-def _usuario_del_turno(access: CaseAccess, case: CaseState | None) -> str | None:
+def _usuario_del_turno(access: CaseAccess, case: GemeloDigital | None) -> str | None:
     """Whose turn this is: the signed-in account, else the case's owner (the memory reads and stores for them)."""
     return access.user.id if access.user is not None else (case.user_id if case is not None else None)
 
 
 def _registrar_en_memoria(
-    agent: Any, payload: AgentRequest, case: CaseState | None, result: AgentResult, access: CaseAccess
+    agent: Any, payload: AgentRequest, case: GemeloDigital | None, result: AgentResult, access: CaseAccess
 ) -> None:
     """Hand the finished turn to the conversation memory (``ProveedorMemoria.registrar_turno`` of the brain's memory
     service). Only brain turns with a ``conversacion_id``; never fails the request (the memory is optional)."""
@@ -689,25 +693,20 @@ def _guardar_acciones(result: AgentResult, acciones: AccionStore) -> list[Accion
 
 def _finish_agent_turn(
     payload: AgentRequest,
-    case: CaseState | None,
+    case: GemeloDigital | None,
     result: AgentResult,
-    store: SQLiteCaseStateStore,
+    store: AlmacenGemelo,
     acciones: AccionStore | None = None,
     agent: Any = None,
 ) -> AgentResponse:
-    """Persist what the agent changed on the case, audit the turn, build the response.
-
-    The audit event holds the conversation's record for this case (the question, the answer, the tool trace, the
-    verified claims), under the case's rules: exported with the account, erased with the case or the account. With
-    the brain it also carries its full report (capped), the prompt variant in use and the model of each purpose,
-    which the evaluation reads when the user says an answer was wrong."""
+    """Persist what the agent changed on the digital twin, audit the turn, build the response."""
     case_updated = False
     pendientes: list[AccionPendiente] = []
     if payload.case_id is not None:
-        if result.updated_case is not None:
+        if result.updated_gemelo is not None:
             try:
-                store.save_case(result.updated_case)
-            except CaseVersionConflictError as exc:
+                store.guardar(result.updated_gemelo)
+            except ConflictoVersionGemeloError as exc:
                 raise HTTPException(
                     status_code=409,
                     detail="El caso se modificó concurrentemente; vuelve a cargarlo y reintenta.",
@@ -730,7 +729,6 @@ def _finish_agent_turn(
             event["pending_actions"] = [
                 {"id": a.id, "modulo": a.modulo, "herramienta": a.herramienta} for a in pendientes
             ]
-        # The answer's text, next to the question (``input``) it answers: the record of the conversation.
         event["answer"] = result.answer[:_MAX_RESPUESTA_AUDITADA]
         variante = _variante_en_uso()
         if variante is not None:
@@ -742,7 +740,6 @@ def _finish_agent_turn(
         if informe_cerebro is not None:
             event["informe_cerebro"] = informe_cerebro
         if result.cerebro is not None:
-            # What the household brain did: its plan, who it consulted and what its gates said.
             event["cerebro"] = {
                 "ruta": result.cerebro.ruta,
                 "tipo": result.cerebro.intencion.tipo,
@@ -751,16 +748,15 @@ def _finish_agent_turn(
                 "revisiones_sintesis": result.cerebro.revisiones_sintesis,
                 "violaciones_cifras": len(result.cerebro.puerta.violaciones) if result.cerebro.puerta else 0,
             }
-        store.append_audit_event(payload.case_id, event)
+        store.registrar_auditoria(payload.case_id, event)
 
-    final_case = result.updated_case or case
+    final_case = result.updated_gemelo or case
     return AgentResponse(
         **result.model_dump(),
         case_id=payload.case_id,
         case_updated=case_updated,
         obligations=list(final_case.obligation_candidates) if final_case is not None else [],
         facts=list(final_case.facts) if final_case is not None else [],
-        tax_period=final_case.tax_period if final_case is not None else None,
         pending_actions=pendientes,
     )
 
@@ -769,15 +765,13 @@ def _finish_agent_turn(
 def post_agent(
     payload: AgentRequest,
     agent: Annotated[Cerebro, Depends(get_agent)],
-    store: Annotated[SQLiteCaseStateStore, Depends(get_case_store)],
+    store: Annotated[AlmacenGemelo, Depends(get_case_store)],
     access: Annotated[CaseAccess, Depends(get_case_access)],
     acciones: Annotated[AccionStore, Depends(get_accion_store)],
     tareas_de_fondo: BackgroundTasks,
 ) -> AgentResponse:
-    """One turn of the household brain: it understands the request, consults the specialists it needs (the tax one
-    searches the corpus and cites fragments) and writes one answer, whose claims are checked against the fragments
-    they cite before the response is labelled ``verified``.
-    """
+    """One turn of the household brain: it understands the request, consults the specialists it needs and writes
+    one verified answer."""
     case = _load_agent_case(payload.case_id, store, access)
     comprobar_pregunta(payload.query)
     try:
@@ -788,7 +782,7 @@ def post_agent(
             result = agent.run(
                 payload.query,
                 chat_history=recortar_historial(payload.chat_history),
-                case=case,
+                gemelo=case,
                 modulos=_modulos_del_turno(payload.case_id, access),
                 **_del_cerebro(payload.conversacion_id, _usuario_del_turno(access, case)),
             )
@@ -797,7 +791,6 @@ def post_agent(
     except ProviderError as exc:
         raise _no_disponible(_PROVEEDOR_NO_RESPONDE, exc) from exc
     response = _finish_agent_turn(payload, case, result, store, acciones, agent)
-    # After the response is sent: the memory may summarise, the user does not wait for it.
     tareas_de_fondo.add_task(_registrar_en_memoria, agent, payload, case, result, access)
     return response
 
@@ -841,23 +834,11 @@ async def post_agent_stream(
     payload: AgentRequest,
     request: Request,
     agent: Annotated[Cerebro, Depends(get_agent)],
-    store: Annotated[SQLiteCaseStateStore, Depends(get_case_store)],
+    store: Annotated[AlmacenGemelo, Depends(get_case_store)],
     access: Annotated[CaseAccess, Depends(get_case_access)],
     acciones: Annotated[AccionStore, Depends(get_accion_store)],
 ) -> StreamingResponse:
-    """Same as ``/agent``, streamed as Server-Sent Events (``text/event-stream``) so the UI shows live progress.
-
-    Named events, each with an increasing ``id``: ``progress`` (``data``: the agent's event — searches issued,
-    verification, revision, text deltas) while it works; ``cola`` once if the turn waits for a free slot (the
-    process runs at most ``AGENT_MAX_TURNOS_SIMULTANEOS`` turns at once); ``: ping`` comments as keep-alives; then
-    exactly one terminal event — ``result`` (``data``: the ``AgentResponse``) or ``error`` (``data``:
-    ``{"status", "detail"}``). Request-level failures that happen before the run starts (404 case, 503 agent
-    unavailable, 401) are still plain HTTP errors.
-
-    The turn runs in its own thread, not on the event loop nor in the shared worker pool. When the client goes away
-    the turn's cancellation token is set: the agent stops before its next model call, so an answer nobody will read
-    stops spending.
-    """
+    """Same as ``/agent``, streamed as Server-Sent Events (``text/event-stream``) so the UI shows live progress."""
     case = await run_in_threadpool(_load_agent_case, payload.case_id, store, access)
     comprobar_pregunta(payload.query)
     historial = recortar_historial(payload.chat_history)
@@ -866,7 +847,6 @@ async def post_agent_stream(
 
     def turno(publicar: Callable[[dict[str, Any]], None], cancelacion: threading.Event) -> None:
         def progreso(event: dict[str, Any]) -> None:
-            # Also checked here: a provider that is not metered (tests, a local model) stops at its next event.
             if cancelacion.is_set():
                 raise TurnoCanceladoError("el cliente se ha desconectado")
             publicar({"event": "progress", "data": event})
@@ -876,7 +856,7 @@ async def post_agent_stream(
                 result = agent.run(
                     payload.query,
                     chat_history=historial,
-                    case=case,
+                    gemelo=case,
                     on_event=progreso,
                     modulos=modulos,
                     **del_cerebro,
@@ -985,29 +965,35 @@ async def _eventos_del_turno(
 
 
 def _save_case_after_user_edit(
-    case: CaseState, facts: list[Fact], store: SQLiteCaseStateStore, audit_event: dict, tax_period: str | None = None
-) -> CaseState:
-    """Persist a user-driven change to the case facts and re-evaluate obligations."""
+    case: GemeloDigital,
+    facts: list[Fact],
+    store: AlmacenGemelo,
+    audit_event: dict,
+    periodo_fiscal: str | None = None,
+) -> GemeloDigital:
+    """Persist a user-driven change to the digital twin's facts and re-evaluate obligations."""
     known = {fact.name for fact in facts}
+    meta = dict(case.metadatos_dominio)
+    if periodo_fiscal is not None:
+        meta["fiscal"] = {**(meta.get("fiscal") or {}), "ejercicio": periodo_fiscal}
     edited = case.model_copy(
         update={
             "facts": facts,
-            "tax_period": tax_period or case.tax_period,
-            # CaseState forbids a fact being both known and missing.
+            "metadatos_dominio": meta,
             "missing_facts": [m for m in case.missing_facts if m.fact_name not in known],
             "updated_at": datetime.now(UTC),
         }
     )
-    rules_result = evaluate_rules(case_state=edited, recent_facts=[])
+    rules_result = evaluate_rules(gemelo=edited, recent_facts=[])
     edited = edited.model_copy(update={"obligation_candidates": rules_result.candidate_obligations})
     try:
-        updated = store.save_case(edited)
-    except CaseVersionConflictError as exc:
+        updated = store.guardar(edited)
+    except ConflictoVersionGemeloError as exc:
         raise HTTPException(
             status_code=409,
             detail="El caso se modificó concurrentemente; vuelve a cargarlo y reintenta.",
         ) from exc
-    store.append_audit_event(case.case_id, audit_event)
+    store.registrar_auditoria(case.gemelo_id, audit_event)
     return updated
 
 
@@ -1019,20 +1005,18 @@ class FactUpdateRequest(BaseModel):
 
 @app.put(
     "/cases/{case_id}/facts/{fact_name}",
-    response_model=CaseState,
+    response_model=GemeloDigital,
     dependencies=[Depends(require_api_key), Depends(require_case_access)],
 )
 def put_case_fact(
     case_id: str,
     fact_name: str,
     payload: FactUpdateRequest,
-    store: Annotated[SQLiteCaseStateStore, Depends(get_case_store)],
+    store: Annotated[AlmacenGemelo, Depends(get_case_store)],
     access: Annotated[CaseAccess, Depends(get_case_access)],
-) -> CaseState:
-    """Set one fact of a case to a value the user typed — correcting what the
-    advisor recorded, or filling it in directly. The value is coerced to the
-    fact's type exactly like an extracted one; obligations are re-evaluated."""
-    case = store.get_case(case_id)
+) -> GemeloDigital:
+    """Set one fact of a digital twin to a value the user typed."""
+    case = store.obtener(case_id)
     if case is None:
         raise HTTPException(status_code=404, detail="case not found")
     expected = SHARED_HOUSEHOLD_FACTS.get(fact_name)
@@ -1051,18 +1035,16 @@ def put_case_fact(
             status_code=422, detail=f"El valor no es válido para este dato (se espera {expected.value})."
         )
     if fact_name in DETALLE_FACT_TYPES:
-        # The structured facts (the children's detail, the spouse's figures, the optimiser's
-        # preferences) are JSON text: stored only when they validate, in their canonical form.
         try:
             value = detalle_a_texto(fact_name, value)
         except DatosInvalidosError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-    tax_period: str | None = None
+    periodo_fiscal: str | None = None
     if fact_name == "periodo_fiscal":
         year = parse_fiscal_year(str(value))
         if year is None or not 1990 <= year <= datetime.now(UTC).year + 1:
             raise HTTPException(status_code=422, detail="El ejercicio debe ser un año de cuatro cifras.")
-        value = tax_period = str(year)
+        value = periodo_fiscal = str(year)
 
     fact = Fact(
         fact_id=f"fact_{fact_name}",
@@ -1078,22 +1060,19 @@ def put_case_fact(
         facts,
         store,
         {"event_type": "fact_edited_by_user", "fact_name": fact_name, "value": value},
-        tax_period=tax_period,
+        periodo_fiscal=periodo_fiscal,
     )
 
 
 def _put_module_fact(
-    case: CaseState, fact_name: str, raw: str | float | bool, store: SQLiteCaseStateStore, access: CaseAccess
-) -> CaseState:
-    """A household module's fact: validated by the module (``validar``), JSON facts stored canonical.
-
-    Only facts of a module the owner of the case has switched on can be written.
-    """
+    case: GemeloDigital, fact_name: str, raw: str | float | bool, store: AlmacenGemelo, access: CaseAccess
+) -> GemeloDigital:
+    """A household module's fact: validated by the module (``validar``), JSON facts stored canonical."""
     propio = hecho_de_modulo(fact_name)
     if propio is None:
         raise HTTPException(status_code=404, detail="fact not found")
     modulo, hecho = propio
-    if modulo.clave not in {m.clave for m in modulos_activos_para_caso(case.case_id, access.store)}:
+    if modulo.clave not in {m.clave for m in modulos_activos_para_caso(case.gemelo_id, access.store)}:
         raise HTTPException(
             status_code=409, detail=f"El módulo «{modulo.nombre}» no está activado: actívalo para guardar sus datos."
         )
@@ -1120,22 +1099,17 @@ def _put_module_fact(
 
 @app.delete(
     "/cases/{case_id}/facts/{fact_name}",
-    response_model=CaseState,
+    response_model=GemeloDigital,
     dependencies=[Depends(require_api_key), Depends(require_case_access)],
 )
 def delete_case_fact(
     case_id: str,
     fact_name: str,
-    store: Annotated[SQLiteCaseStateStore, Depends(get_case_store)],
+    store: Annotated[AlmacenGemelo, Depends(get_case_store)],
     notifications: Annotated[NotificationStore, Depends(get_notification_store)],
-) -> CaseState:
-    """Remove one fact from a case. Obligations are re-evaluated without it.
-
-    The value also leaves the case's audit trail (every structured place it was written to: edits, the
-    facts a recommendation rested on, the advisor's tool calls) and the year-end plan built from it is
-    dropped (the next run rebuilds it from what is left). The removal itself is recorded, without the value.
-    """
-    case = store.get_case(case_id)
+) -> GemeloDigital:
+    """Remove one fact from a digital twin and redact it from the audit trail."""
+    case = store.obtener(case_id)
     if case is None:
         raise HTTPException(status_code=404, detail="case not found")
     remaining = [fact for fact in case.facts if fact.name != fact_name]
@@ -1144,7 +1118,7 @@ def delete_case_fact(
     updated = _save_case_after_user_edit(
         case, remaining, store, {"event_type": "fact_removed_by_user", "fact_name": fact_name}
     )
-    anonimizados = store.redact_fact_in_audit(case_id, fact_name)
+    anonimizados = store.redactar_hecho_auditoria(case_id, fact_name)
     planes = notifications.remove_superseded(case_id, key_prefix="fin_de_ejercicio:", keep_key="")
     erased: dict[str, object] = {
         "event_type": "fact_value_erased",
@@ -1154,41 +1128,36 @@ def delete_case_fact(
     }
     propio = hecho_de_modulo(fact_name)
     if propio is not None:
-        # The module's notices may quote the value: they go too (the next run rebuilds them from what is left).
         erased["module_notices_removed"] = notifications.remove_kind(case_id, kind_de(propio[0].clave))
-    store.append_audit_event(case_id, erased)
+    store.registrar_auditoria(case_id, erased)
     return updated
 
 
 class SimulateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    # With a case, its facts are the base; `datos` adds or overrides figures.
     case_id: str | None = None
     ejercicio: int | None = None
     datos: dict = Field(default_factory=dict)
     escenarios: list[dict] | None = None
-    # Evaluate the benefit catalogue on the last scenario instead of the base
-    # one (what an interactive simulator shows while the user edits figures).
     beneficios_sobre_ultimo: bool = False
 
 
 @app.post("/simulate", response_model=Simulacion, dependencies=[Depends(require_api_key)])
 def post_simulate(
     payload: SimulateRequest,
-    store: Annotated[SQLiteCaseStateStore, Depends(get_case_store)],
+    store: Annotated[AlmacenGemelo, Depends(get_case_store)],
     access: Annotated[CaseAccess, Depends(get_case_access)],
 ) -> Simulacion:
-    """Deterministic IRPF simulation — no LLM involved, so it is instant and free.
-
-    Returns the base scenario, each alternative with its saving versus the
-    base, and the tax-benefit catalogue checked against the profile.
-    """
+    """Deterministic IRPF simulation — no LLM involved, so it is instant and free."""
     case = _load_agent_case(payload.case_id, store, access)
     facts = {fact.name: fact.value for fact in case.facts} if case is not None else {}
     year = payload.ejercicio
     if year is None:
-        year = (parse_fiscal_year(case.tax_period) if case is not None else None) or max(ejercicios_disponibles())
+        raw_period = facts.get("periodo_fiscal") or (
+            case.obtener_metadato_dominio("fiscal", "ejercicio") if case is not None else None
+        )
+        year = parse_fiscal_year(str(raw_period or "")) or max(ejercicios_disponibles())
     try:
         return simular(
             ejercicio=year,
@@ -1226,25 +1195,23 @@ _optimizador = APIRouter(route_class=autonomos_router._RutaConErroresEnEspanol)
 @_optimizador.post("/optimize", response_model=PlanOptimo, dependencies=[Depends(require_api_key)])
 def post_optimize(
     payload: OptimizeRequest,
-    store: Annotated[SQLiteCaseStateStore, Depends(get_case_store)],
+    store: Annotated[AlmacenGemelo, Depends(get_case_store)],
     access: Annotated[CaseAccess, Depends(get_case_access)],
 ) -> PlanOptimo:
-    """Deterministic tax optimiser — no LLM: the best combination of the household's levers.
-
-    Returns the current and optimal results with their traces, every lever of the plan with its
-    marginal and standalone saving, what could not be used and why, citations and a Spanish
-    explanation. Same ownership rules as /simulate; 422 with a readable message on bad data.
-    """
+    """Deterministic tax optimiser — no LLM: the best combination of the household's levers."""
     case = _load_agent_case(payload.case_id, store, access)
     facts = {fact.name: fact.value for fact in case.facts} if case is not None else {}
     year = payload.ejercicio
     if year is None:
-        year = (parse_fiscal_year(case.tax_period) if case is not None else None) or max(ejercicios_disponibles())
+        raw_period = facts.get("periodo_fiscal") or (
+            case.obtener_metadato_dominio("fiscal", "ejercicio") if case is not None else None
+        )
+        year = parse_fiscal_year(str(raw_period or "")) or max(ejercicios_disponibles())
     try:
         from asistente.ambitos.fiscal.memoria_optimizador import optimizar_con_memoria
 
         return optimizar_con_memoria(
-            case_id=case.case_id if case is not None else None,
+            case_id=case.gemelo_id if case is not None else None,
             db_path=store.db_path,
             ejercicio=year,
             fecha=payload.fecha or hoy_en_espana(),
@@ -1277,11 +1244,11 @@ class CalendarResponse(BaseModel):
 )
 def get_case_calendar(
     case_id: str,
-    store: Annotated[SQLiteCaseStateStore, Depends(get_case_store)],
+    store: Annotated[AlmacenGemelo, Depends(get_case_store)],
     dias: int = 365,
 ) -> CalendarResponse:
     """Upcoming filing deadlines that apply to this case's profile."""
-    case = store.get_case(case_id)
+    case = store.obtener(case_id)
     if case is None:
         raise HTTPException(status_code=404, detail="case not found")
     today = datetime.now(UTC).date()
@@ -1298,7 +1265,6 @@ class DocumentRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     filename: str = Field(min_length=1, max_length=200)
-    # Base64 of the file. JSON instead of multipart keeps the API dependency-free.
     content_base64: str = Field(min_length=1)
 
 
@@ -1306,7 +1272,6 @@ class DocumentRequest(BaseModel):
 def _build_document_provider() -> LLMProvider:
     from asistente.nucleo.agent.providers import create_provider
 
-    # Locating labelled figures in a document is a constrained task: low effort.
     return medir(create_provider(effort=settings.DECISION_EXTRACTOR_EFFORT), "documentos")
 
 
@@ -1326,25 +1291,16 @@ def get_document_provider() -> LLMProvider:
 def post_case_document(
     case_id: str,
     payload: DocumentRequest,
-    store: Annotated[SQLiteCaseStateStore, Depends(get_case_store)],
+    store: Annotated[AlmacenGemelo, Depends(get_case_store)],
     provider: Annotated[LLMProvider, Depends(get_document_provider)],
     access: Annotated[CaseAccess, Depends(get_case_access)],
 ) -> AnalisisDocumento:
-    """Read one of the user's tax documents and PROPOSE profile facts from it.
-
-    Nothing is written to the case: the client shows the proposals and applies
-    the ones the user accepts through ``PUT /cases/{id}/facts/{name}``. The
-    document is processed in memory and not stored; its text is sent to the
-    configured LLM provider (the file itself when it is a scan or a photo,
-    which is then read twice). Only the file name and the proposed fact names are
-    audited.
-    """
-    case = store.get_case(case_id)
+    """Read one of the user's tax documents in memory via single-pass layout-aware parsing and propose profile facts."""
+    case = store.obtener(case_id)
     if case is None:
         raise HTTPException(status_code=404, detail="case not found")
     try:
         data = decode_upload(payload.content_base64)
-        # Attributed to the user: without it the per-user daily budget never applied to documents.
         with contexto_consumo(user_id=_consumidor(access, case), case_id=case_id):
             analysis = analizar_documento(provider, filename=payload.filename, data=data)
     except DocumentoNoLegibleError as exc:
@@ -1353,7 +1309,7 @@ def post_case_document(
         raise HTTPException(status_code=429, detail=str(exc)) from exc
     except ProviderError as exc:
         raise _no_disponible("No se pudo analizar el documento. Inténtalo de nuevo en unos minutos.", exc) from exc
-    store.append_audit_event(
+    store.registrar_auditoria(
         case_id,
         {
             "event_type": "document_analyzed",
@@ -1374,7 +1330,6 @@ class NotificationsResponse(BaseModel):
 
 
 class ProactiveRunResponse(NotificationsResponse):
-    # Notifications created by this run, per kind.
     created: dict[str, int]
 
 
@@ -1385,12 +1340,12 @@ class ProactiveRunResponse(NotificationsResponse):
 )
 def get_case_notifications(
     case_id: str,
-    store: Annotated[SQLiteCaseStateStore, Depends(get_case_store)],
+    store: Annotated[AlmacenGemelo, Depends(get_case_store)],
     notifications: Annotated[NotificationStore, Depends(get_notification_store)],
     unread_only: bool = False,
 ) -> NotificationsResponse:
     """Notifications the proactive jobs wrote for this case, newest first."""
-    if store.get_case(case_id) is None:
+    if store.obtener(case_id) is None:
         raise HTTPException(status_code=404, detail="case not found")
     return NotificationsResponse(
         case_id=case_id,
@@ -1407,10 +1362,10 @@ def get_case_notifications(
 def post_notification_read(
     case_id: str,
     notification_id: str,
-    store: Annotated[SQLiteCaseStateStore, Depends(get_case_store)],
+    store: Annotated[AlmacenGemelo, Depends(get_case_store)],
     notifications: Annotated[NotificationStore, Depends(get_notification_store)],
 ) -> NotificationsResponse:
-    if store.get_case(case_id) is None:
+    if store.obtener(case_id) is None:
         raise HTTPException(status_code=404, detail="case not found")
     if not notifications.mark_read(case_id, notification_id):
         raise HTTPException(status_code=404, detail="notification not found")
@@ -1426,22 +1381,20 @@ def post_notification_read(
 )
 def post_case_proactive_run(
     case_id: str,
-    store: Annotated[SQLiteCaseStateStore, Depends(get_case_store)],
+    store: Annotated[AlmacenGemelo, Depends(get_case_store)],
     notifications: Annotated[NotificationStore, Depends(get_notification_store)],
     access: Annotated[CaseAccess, Depends(get_case_access)],
 ) -> ProactiveRunResponse:
-    """Run the deterministic proactive jobs (deadlines + year-end plan) for this case now. No LLM."""
-    case = store.get_case(case_id)
+    """Run the deterministic proactive jobs for this case now. No LLM."""
+    case = store.obtener(case_id)
     if case is None:
         raise HTTPException(status_code=404, detail="case not found")
     hoy = hoy_en_espana()
-    # The modules that write their own notifications (the tax jobs), through the module contract.
     created = ejecutar_bandejas_propias(case, hoy=hoy, store=notifications)
     from asistente.nucleo.modulos.ganchos import escribe_su_bandeja
 
     otros = [m for m in modulos_activos_para_caso(case_id, access.store) if not escribe_su_bandeja(m)]
     if otros:
-        # The household modules the owner switched on: their notices land in the same inbox.
         por_modulo, _fallidos = avisos_de_modulos(case, hoy=hoy, store=notifications, modulos=otros)
         created.update({kind_de(clave): n for clave, n in por_modulo.items()})
     return ProactiveRunResponse(
@@ -1455,12 +1408,12 @@ def post_case_proactive_run(
 @app.get("/cases/{case_id}/audit/export", dependencies=[Depends(require_api_key), Depends(require_case_access)])
 def export_case_audit(
     case_id: str,
-    store: Annotated[SQLiteCaseStateStore, Depends(get_case_store)],
+    store: Annotated[AlmacenGemelo, Depends(get_case_store)],
 ) -> dict:
-    case = store.get_case(case_id)
+    case = store.obtener(case_id)
     if case is None:
         raise HTTPException(status_code=404, detail="case not found")
-    events = store.list_audit_events(case_id)
+    events = store.listar_auditoria(case_id)
     return {"case_id": case_id, "exported_at": datetime.now(UTC).isoformat(), "events": events}
 
 

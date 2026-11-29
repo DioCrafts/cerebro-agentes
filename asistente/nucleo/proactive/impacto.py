@@ -27,8 +27,8 @@ from asistente.conocimiento import formatos
 from asistente.conocimiento.formatos_boe import ReglasConsolidado
 from asistente.conocimiento.fuentes import comunidad_de, norma_de_parametros
 from asistente.nucleo.agent.providers.base import ProviderError
-from asistente.nucleo.decision.schemas import CaseState
 from asistente.nucleo.eventos.productores import emitir_cambio_normativo
+from asistente.nucleo.gemelo.modelo import GemeloDigital
 from asistente.nucleo.proactive.store import Notification, NotificationStore
 
 logger = logging.getLogger(__name__)
@@ -385,16 +385,15 @@ def perfil_afectado(facts: dict[str, Any], afecta_a: list[str]) -> list[str]:
     return [VOCABULARIO[tag][1] for tag in TAGS if tag in afecta_a and CRITERIOS[tag](facts)]
 
 
-def notificar_cambio(cambio: CambioNormativo, cases: Iterable[CaseState], store: NotificationStore) -> int:
-    """One ``cambio_normativo`` notification per affected case. Returns how many were created."""
+def notificar_cambio(cambio: CambioNormativo, cases: Iterable[GemeloDigital], store: NotificationStore) -> int:
+    """One ``cambio_normativo`` notification per affected twin. Returns how many were created."""
     if cambio.relevancia == "baja":
         return 0
     created = 0
     url = f"https://www.boe.es/buscar/act.php?id={cambio.boe_id}"
-    # A regional law only concerns the residents of that community.
     fuente = norma_de_parametros(cambio.boe_id)
     for case in cases:
-        facts = {fact.name: fact.value for fact in case.facts}
+        facts = case.hechos_planos()
         razones = perfil_afectado(facts, cambio.afecta_a)
         if not razones:
             continue
@@ -421,7 +420,7 @@ def notificar_cambio(cambio: CambioNormativo, cases: Iterable[CaseState], store:
         )
         created += store.add(
             Notification(
-                case_id=case.case_id,
+                case_id=case.gemelo_id,
                 kind="cambio_normativo",
                 key=f"cambio_normativo:{cambio.boe_id}:{cambio.actualizado}",
                 title=f"Cambio normativo: {_titulo_corto(cambio.titulo_norma)}",
@@ -544,7 +543,7 @@ def procesar_eventos(
     *,
     eventos: Iterable[Mapping[str, Any]],
     html_por_boe_id: HtmlSource,
-    cases: Iterable[CaseState],
+    cases: Iterable[GemeloDigital],
     store: NotificationStore,
 ) -> dict[str, Any]:
     """Analyse a batch of boe_watch change events and notify the affected cases.

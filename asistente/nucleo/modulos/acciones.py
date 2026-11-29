@@ -72,7 +72,7 @@ def completar_accion(
     case itself), and when it still fails the action ends ``fallida``. Whatever happens, the row never stays in
     ``ejecutando``.
     """
-    from asistente.nucleo.decision.state_store import CaseVersionConflictError
+    from asistente.nucleo.gemelo.almacen import ConflictoVersionGemeloError
 
     texto, es_error = MENSAJE_ERROR_INTERNO, True
     try:
@@ -86,9 +86,9 @@ def completar_accion(
                 try:
                     guardar()
                     break
-                except CaseVersionConflictError:
+                except ConflictoVersionGemeloError:
                     if intento + 1 >= max(1, intentos):
-                        logger.warning("action %s: the case kept changing; result not saved", accion_id)
+                        logger.warning("action %s: the gemelo kept changing; result not saved", accion_id)
                         texto, es_error = MENSAJE_SIN_GUARDAR, True
                 except Exception:
                     logger.exception("action %s: saving its result failed", accion_id)

@@ -758,7 +758,7 @@ def candidatos_de_senales(
                     contenido,
                     tipo=tipo,
                     origen="senal",
-                    case_id=getattr(case, "case_id", None),
+                    case_id=getattr(case, "gemelo_id", None),
                     user_id=user_id,
                     referencia_turno=str(turno.get("event_time") or indice),
                     config=config,
@@ -775,21 +775,21 @@ def detectar_en_caso(
     user_id: str | None = None,
     nombres_extra: Iterable[str] = (),
 ) -> list[Candidato]:
-    """Store the new weak-signal candidates of a case whose owner consented (idempotent). Never raises."""
+    """Store the new weak-signal candidates of a twin whose owner consented (idempotent). Never raises."""
     try:
-        consentimiento = store.consentimiento(case.case_id)
+        consentimiento = store.consentimiento(case.gemelo_id)
         if consentimiento is None:
             return []
         nuevos = candidatos_de_senales(
             case,
-            cases.list_audit_events(case.case_id),
+            cases.listar_auditoria(case.gemelo_id),
             desde=consentimiento.otorgado_el,
             user_id=user_id or getattr(case, "user_id", None),
             nombres_extra=nombres_extra,
         )
         return [c for c in (store.anadir(n) for n in nuevos) if c is not None]
-    except Exception:  # a detection failure never breaks the queue (or the feedback that triggered it)
-        logger.exception("Could not detect the weak signals of a case")
+    except Exception:
+        logger.exception("Could not detect the weak signals of a twin")
         return []
 
 
@@ -1176,10 +1176,10 @@ def _contar_al_usuario(cases: Any, candidato: Candidato, datos: dict[str, Any]) 
     if cases is None or candidato.case_id is None:
         return
     try:
-        cases.append_audit_event(
+        cases.registrar_auditoria(
             candidato.case_id, {"event_type": "evaluacion_revision", "candidato_id": candidato.id, **datos}
         )
-    except KeyError:  # the case was erased meanwhile: nothing to tell
+    except KeyError:
         pass
 
 
@@ -1242,17 +1242,15 @@ def _ruta_de(conn: sqlite3.Connection) -> str:
 
 
 def al_guardar_caso(conn: sqlite3.Connection, case: Any) -> None:
-    """``save_case`` hook: a fact the user deleted is redacted from the candidates and the accepted cases.
-
-    Never blocks the save (a failure is logged): the next save retries the redaction.
-    """
+    """``AlmacenGemelo.AL_GUARDAR`` hook: a fact the user deleted is redacted from candidates and accepted cases."""
     try:
         actuales = {f.name for f in case.facts}
+        gemelo_id = case.gemelo_id
         if _tabla(conn, "evaluacion_candidatos"):
             from asistente.nucleo.decision.audit import redactar_hecho
 
             filas = conn.execute(
-                "SELECT id, payload_json FROM evaluacion_candidatos WHERE case_id = ?", (case.case_id,)
+                "SELECT id, payload_json FROM evaluacion_candidatos WHERE case_id = ?", (gemelo_id,)
             ).fetchall()
             for fila in filas:
                 candidato = Candidato.model_validate_json(fila[1])
@@ -1271,16 +1269,14 @@ def al_guardar_caso(conn: sqlite3.Connection, case: Any) -> None:
         from asistente.nucleo.evaluacion.privado import redactar_hechos_borrados
 
         ruta = _ruta_de(conn)
-        if ruta:  # an in-memory cases' database has no private file next to it
-            redactar_hechos_borrados(ruta, case.case_id, actuales)
+        if ruta:
+            redactar_hechos_borrados(ruta, gemelo_id, actuales)
     except Exception:
         logger.exception("Could not redact a deleted fact from the evaluation candidates")
 
 
 def al_borrar_caso(conn: sqlite3.Connection, case_id: str) -> None:
-    """``delete_case`` hook: the candidates, the consent and the accepted cases go with the case.
-
-    An error aborts the erasure (the case is still listed, the request can be retried)."""
+    """``AlmacenGemelo.AL_BORRAR`` hook: candidates, consent and accepted cases go with the twin."""
     from asistente.nucleo.evaluacion import privado
 
     if _tabla(conn, "evaluacion_candidatos"):
@@ -1291,8 +1287,8 @@ def al_borrar_caso(conn: sqlite3.Connection, case_id: str) -> None:
 
 
 def instalar() -> None:
-    """Hook the redaction and the erasure into the case store (idempotent; done when this module is imported)."""
-    from asistente.nucleo.decision import state_store_sqlite as almacen
+    """Hook redaction and erasure into ``AlmacenGemelo`` (idempotent; done when this module is imported)."""
+    from asistente.nucleo.gemelo import almacen
 
     if al_guardar_caso not in almacen.AL_GUARDAR:
         almacen.AL_GUARDAR.append(al_guardar_caso)

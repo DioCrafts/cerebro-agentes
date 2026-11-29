@@ -94,7 +94,7 @@ def borrador(args: Mapping[str, Any], ctx: ContextoPeticion) -> ResultadoCapacid
     del args  # one model today: the closed enum is checked by the input schema and the plan gate
     cups = (ctx.perfil or {}).get("luz_cups")
     texto = (
-        "BORRADOR — revísalo y envíalo tú a la comercializadora que elijas; HaciendaGPT no lo envía.\n\n"
+        "BORRADOR — revísalo y envíalo tú a la comercializadora que elijas; el asistente no lo envía.\n\n"
         "Asunto: Solicitud de contratación del suministro eléctrico\n\n"
         "Solicito contratar con ustedes el suministro eléctrico de mi vivienda con la oferta [nombre de la "
         "oferta elegida], manteniendo la potencia contratada actual.\n"

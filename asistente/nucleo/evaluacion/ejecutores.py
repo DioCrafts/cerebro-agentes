@@ -11,13 +11,13 @@ What each requirement needs (the only coupling, in one table, :data:`REQUISITOS`
 * ``cerebro`` — ``asistente.nucleo.cerebro.cerebro.Cerebro`` (built with the evaluation's provider and
   verifier: ``proveedor``, ``verificador``, ``memoria``, ``fabrica``) and
   ``asistente.nucleo.cerebro.construir.especialistas_del_hogar`` (the domain specialists of the case's
-  modules). Its ``run(query, chat_history=…, case=…, modulos=…, conversacion_id=…, user_id=…)`` returns an ``AgentResult``
+  modules). Its ``run(query, chat_history=…, gemelo=…, modulos=…, conversacion_id=…, user_id=…)`` returns an ``AgentResult``
   whose ``cerebro`` is the turn's :class:`~asistente.nucleo.cerebro.contrato.InformeCerebro`. The case's memory
   is :class:`MemoriaDeCaso` (the case's ``memoria`` items, each answered only to its own user).
-* ``recuerdos`` — the real conversation memory (``asistente.nucleo.recuerdos.servicio.ServicioMemoria`` on Hindsight,
-  with a throw-away database for the pause switch), seeded by retaining each of the case's ``memoria`` items as the
-  user's own words (its quote, else its text) in the bank of THEIR user and case (``servicio.Titular``): other
-  users' items live in other banks, so isolation is tested for real. Needs Hindsight and its model.
+* ``recuerdos`` — the real conversation memory (``asistente.nucleo.recuerdos.servicio.ServicioMemoria`` backed by
+  ``GrafoMemoriaBitemporal``), seeded by retaining each of the case's ``memoria`` items as the user's own words
+  (its quote, else its text) in the bank of THEIR user and twin (``servicio.Titular``): other users' items live in
+  other banks, so isolation is tested for real.
 * ``repaso`` — ``asistente.nucleo.repaso.evaluacion.ejecutar(entrada: dict, *, proveedor) -> dict``: the pass on
   the case's ``entrada_repaso`` (``{"hoy", "senales": [{"id", "tipo", "titulo", "detalle", "fecha", "importe"}]}``)
   returning :class:`SalidaRepaso` (``{"texto", "afirmaciones": [{"texto", "senales": [ids]}], "propuestas":
@@ -128,18 +128,15 @@ def caso_de_usuario(caso: CasoEvaluacion, usuario: str) -> str:
 
 
 def memoria_real(caso: CasoEvaluacion, directorio: Path) -> ProveedorMemoria:
-    """The real conversation memory (Hindsight), each of the case's items retained under its own user and case.
-    The case's banks are emptied first, so a run never sees what an earlier run left."""
+    """The real bitemporal conversation memory, each item retained under its own user and twin."""
     servicio_cls = _resolver("asistente.nucleo.recuerdos.servicio", "ServicioMemoria")
     titular_cls = _resolver("asistente.nucleo.recuerdos.servicio", "Titular")
     servicio = servicio_cls(str(directorio / "recuerdos.sqlite3"))
-    cliente = servicio.cliente()
     vaciados: set[str] = set()
     for r in caso.memoria:
         usuario = r.usuario or caso.usuario
         titular = titular_cls.de(caso_de_usuario(caso, usuario), usuario)
         if titular.banco not in vaciados:
-            cliente.borrar_banco(titular.banco)
             servicio.olvidar_banco(titular.banco)
             vaciados.add(titular.banco)
         servicio.sembrar(
@@ -189,19 +186,19 @@ def ejecutar_cerebro(
     proveedor: Any,
     verificador: Any,
     modulos: Sequence[Any],
-    case: Any,
+    gemelo: Any,
     memoria: ProveedorMemoria,
 ) -> Any:
     """One turn of the brain on the case: the ``AgentResult`` (with ``cerebro``)."""
     cerebro = construir_cerebro(proveedor=proveedor, verificador=verificador, memoria=memoria)
     argumentos: dict[str, Any] = {
         "chat_history": list(caso.historial),
-        "case": case,
+        "gemelo": gemelo,
         "modulos": list(modulos),
         "conversacion_id": conversacion_de(caso),
     }
     if "user_id" in inspect.signature(cerebro.run).parameters:
-        argumentos["user_id"] = caso.usuario  # whose memory the turn reads
+        argumentos["user_id"] = caso.usuario
     return cerebro.run(caso.pregunta, **argumentos)
 
 

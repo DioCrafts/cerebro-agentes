@@ -28,7 +28,7 @@ from decimal import Decimal
 from typing import Any
 
 from asistente.capacidades.correo.almacen import CampoGuardado, Elemento, OrigenPropuesta, Propuesta
-from asistente.nucleo.decision.schemas import CaseState
+from asistente.nucleo.gemelo.modelo import GemeloDigital
 from asistente.nucleo.modulos.contrato import ContextoModulo, Modulo, ResultadoHerramienta
 
 # Kinds of data the mail proposes; the destination is whichever domain declares it in ``Ganchos.entradas``.
@@ -198,15 +198,15 @@ def generar(case_id: str, elemento: Elemento) -> Propuesta | None:
 class Aplicacion:
     texto: str
     es_error: bool
-    case: CaseState | None  # the updated case when something was written
+    case: GemeloDigital | None  # the updated twin when something was written
 
 
-Registrador = Callable[[CaseState, Modulo, Mapping[str, Any]], CaseState]
+Registrador = Callable[[GemeloDigital, Modulo, Mapping[str, Any]], GemeloDigital]
 
 
 def aplicar(
     propuesta: Propuesta,
-    case: CaseState,
+    case: GemeloDigital,
     destino: Modulo | None,
     *,
     perfil: Mapping[str, Any],
@@ -238,7 +238,7 @@ def aplicar(
     try:
         resultado = herramienta.ejecutar(
             dict(propuesta.argumentos),
-            ContextoModulo(perfil=perfil, hoy=hoy, case_id=case.case_id, registrar=registrar),
+            ContextoModulo(perfil=perfil, hoy=hoy, case_id=case.gemelo_id, registrar=registrar, gemelo=escrito["case"]),
         )
     except ValueError as exc:
         return Aplicacion(f"No se pudo guardar: {exc}", True, None)

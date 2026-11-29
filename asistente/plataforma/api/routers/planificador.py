@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from asistente.ambitos.fiscal.calculo.params import EjercicioNoDisponibleError
 from asistente.ambitos.fiscal.profile import DatosInvalidosError
 from asistente.nucleo.decision.schemas import parse_fiscal_year
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo.almacen import AlmacenGemelo
 from asistente.nucleo.memoria.planificador import planificar_con_memoria
 from asistente.nucleo.modulos.preferencias import modulos_activos_para, modulos_activos_para_caso
 from asistente.nucleo.planificador.modelos import EntradaPlan, PlanHogar
@@ -35,9 +35,9 @@ class PlanificarRequest(EntradaPlan):
     case_id: str | None = None
 
 
-def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRouter:
+def build_router(*, get_case_store: Callable[[], AlmacenGemelo]) -> APIRouter:
     router = APIRouter(tags=["planificador"], route_class=_RutaConErroresEnEspanol)
-    case_store_dep = Annotated[SQLiteCaseStateStore, Depends(get_case_store)]
+    case_store_dep = Annotated[AlmacenGemelo, Depends(get_case_store)]
     access_dep = Annotated[CaseAccess, Depends(get_case_access)]
 
     @router.post("/planificar", response_model=PlanHogar, dependencies=[Depends(require_api_key)])
@@ -48,7 +48,7 @@ def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRo
         case = None
         if payload.case_id is not None:
             access.check(payload.case_id)
-            case = store.get_case(payload.case_id)
+            case = store.obtener(payload.case_id)
             if case is None:
                 raise HTTPException(status_code=404, detail="case not found")
             facts = {fact.name: fact.value for fact in case.facts}
@@ -58,7 +58,7 @@ def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRo
             activos = {m.clave for m in modulos_activos_para(user_id, access.store)}
         entrada = EntradaPlan.model_validate(payload.model_dump(exclude={"case_id"}, exclude_unset=True))
         if entrada.ejercicio is None and case is not None:
-            ano = parse_fiscal_year(case.tax_period)
+            ano = parse_fiscal_year(str(facts.get("periodo_fiscal") or ""))
             if ano is not None:
                 entrada = entrada.model_copy(update={"ejercicio": ano})
         try:

@@ -9,8 +9,8 @@ What is stored, and where (privacy by design):
   per feedback, with the version of the text they accepted). Its content — question, answer, the user's
   correction, the tool trace and a pseudonymised snapshot of only the facts the answer used — lives in
   the user's own case audit trail (``evaluacion_valoracion`` event): it is exported with ``/me/export``,
-  redacted when the user deletes one of those facts, and erased with the case or the account. The review
-  row is erased with the case by a SQLite trigger on ``case_states`` (same database file).
+  redacted when the user deletes one of those facts, and erased with the twin or the account. The review
+  row is erased with the twin by a SQLite trigger on ``gemelo_digital`` (same database file).
 * The user can withdraw a stored case at any time (``DELETE /evaluacion/feedback/{id}``): its content is
   removed from the audit trail.
 * **With the household brain**, the stored case also carries what the brain did on that turn
@@ -40,7 +40,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from asistente.nucleo.decision.schemas import CaseState
+from asistente.nucleo.gemelo.modelo import GemeloDigital
 from asistente.nucleo.evaluacion.cifras import salida_de_herramienta, valor_de_cifra
 from asistente.nucleo.evaluacion.modelos import (
     CalculoEsperado,
@@ -127,19 +127,9 @@ def _valor_legible(nombre: str, valor: Any) -> Any:
 
 
 def hechos_usados(
-    case: CaseState | None, traza: Sequence[Mapping[str, Any]], especialistas: Sequence[str] = ()
+    case: GemeloDigital | None, traza: Sequence[Mapping[str, Any]], especialistas: Sequence[str] = ()
 ) -> list[str]:
-    """Names of the case facts the answer used, judged from the tool trace (data minimisation).
-
-    * a tax tool that reads the profile (``calcular_irpf``, ``optimizar_impuestos``, the case tools…) used
-      the tax profile (every fact that is not a module's);
-    * consulting a module specialist used that module's facts and the shared ones — a call by ``especialista_<x>``
-      in the trace, or a specialist the household brain reported from (``especialistas``, its ``InformeCerebro``);
-    * a fact named as a tool argument was used.
-
-    The model also sees every fact in its context, so a fact used only in prose is not captured: the
-    operator adds it when reviewing, if it is needed to reproduce the case.
-    """
+    """Names of the twin facts the answer used, judged from the tool trace (data minimisation)."""
     if case is None:
         return []
     from asistente.nucleo.modulos.registro import hechos_compartidos, registro
@@ -180,7 +170,7 @@ def hechos_usados(
 
 
 def instantanea_de(
-    case: CaseState | None, traza: Sequence[Mapping[str, Any]], especialistas: Sequence[str] = ()
+    case: GemeloDigital | None, traza: Sequence[Mapping[str, Any]], especialistas: Sequence[str] = ()
 ) -> dict[str, Any]:
     """Pseudonymised snapshot of the facts used: ``{tax_period, jurisdiction, hechos, sensibles}``."""
     if case is None:
@@ -190,9 +180,11 @@ def instantanea_de(
     usados = set(hechos_usados(case, traza, especialistas))
     hechos = {f.name: _seudonimizar_valor(_valor_legible(f.name, f.value)) for f in case.facts if f.name in usados}
     sensibles = sorted(n for n in hechos if (propio := hecho_de_modulo(n)) is not None and propio[1].sensible)
+    ejercicio = str(case.obtener_metadato_dominio("fiscal", "ejercicio") or "2025")
+    jurisdiccion = str(case.obtener_metadato_dominio("fiscal", "jurisdiccion") or "ES")
     return {
-        "tax_period": case.tax_period,
-        "jurisdiction": case.jurisdiction,
+        "tax_period": ejercicio,
+        "jurisdiction": jurisdiccion,
         "hechos": hechos,
         "sensibles": sensibles,
     }
@@ -266,15 +258,15 @@ _TABLA = """
 """
 _TRIGGER = """
     CREATE TRIGGER IF NOT EXISTS evaluacion_feedback_borra_con_el_caso
-    AFTER DELETE ON case_states
+    AFTER DELETE ON gemelo_digital
     BEGIN
-        DELETE FROM evaluacion_feedback WHERE case_id = OLD.case_id;
+        DELETE FROM evaluacion_feedback WHERE case_id = OLD.gemelo_id;
     END
 """
 
 
 def preparar(conn: sqlite3.Connection) -> None:
-    """Every table of the evaluation in the cases' database (migrations first; the old-code path otherwise)."""
+    """Every table of the evaluation in the twin database."""
     asegurar_esquema(conn, "evaluacion")  # migrations (asistente/plataforma)
     conn.execute(_TABLA)
     conn.execute("CREATE INDEX IF NOT EXISTS idx_evaluacion_feedback_case ON evaluacion_feedback(case_id)")
@@ -285,8 +277,8 @@ def preparar(conn: sqlite3.Connection) -> None:
 
 
 def preparar_disparadores(conn: sqlite3.Connection) -> bool:
-    """The «erase with the case» triggers, once ``case_states`` exists. True when they are in place."""
-    existe = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'case_states'").fetchone()
+    """The «erase with the twin» triggers, once ``gemelo_digital`` exists. True when they are in place."""
+    existe = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'gemelo_digital'").fetchone()
     if existe is None:
         return False
     with conn:
@@ -385,7 +377,7 @@ class FeedbackStore:
         with self._lock:
             filas = (
                 self._get()
-                .execute("SELECT event_json FROM audit_events WHERE case_id = ? ORDER BY id", (registro.case_id,))
+                .execute("SELECT event_json FROM audit_events WHERE gemelo_id = ? ORDER BY id", (registro.case_id,))
                 .fetchall()
             )
         for fila in filas:
@@ -404,7 +396,7 @@ class FeedbackStore:
             conn = self._get()
             with conn:
                 filas = conn.execute(
-                    "SELECT id, event_json FROM audit_events WHERE case_id = ?", (registro.case_id,)
+                    "SELECT id, event_json FROM audit_events WHERE gemelo_id = ?", (registro.case_id,)
                 ).fetchall()
                 for fila in filas:
                     evento = json.loads(fila["event_json"])
@@ -538,29 +530,22 @@ def capturar(
     entrada: FeedbackEntrada,
     store: FeedbackStore,
     *,
-    case: CaseState | None,
+    case: GemeloDigital | None,
     cases: Any = None,
     user_id: str | None = None,
     nombres_extra: Sequence[str] = (),
 ) -> FeedbackRegistrado:
-    """Record one feedback. ``case`` (already access-checked) and ``cases`` (the case store) go together.
-
-    A 👎 becomes a candidate case of the review queue (:mod:`asistente.nucleo.evaluacion.revision`) when the user
-    ticked the box for this answer, or when automatic learning is on for the case; ``user_id`` and
-    ``nombres_extra`` (e.g. the account's e-mail) only help mask and link it.
-
-    Raises :class:`RespuestaNoEncontradaError` when the answer is not in the case's audit trail, and
-    ``ValueError`` when a case is to be stored without a case to store it in.
-    """
+    """Record one feedback. ``case`` (already access-checked) and ``cases`` (:class:`AlmacenGemelo`) go together."""
     from asistente.nucleo.evaluacion import revision
     from asistente.nucleo.evaluacion.variantes import variante_activa
 
     if entrada.guardar_para_evaluacion and (case is None or cases is None):
         raise ValueError("Para guardar el caso para evaluación hace falta un expediente.")
     ahora = datetime.now(UTC)
+    gemelo_id = case.gemelo_id if case is not None else None
     registro = FeedbackRegistrado(
         id=f"fb_{uuid4().hex}",
-        case_id=case.case_id if case is not None else None,
+        case_id=gemelo_id,
         creado_el=ahora,
         valoracion=entrada.valoracion,
         tipo=entrada.tipo,
@@ -568,13 +553,13 @@ def capturar(
         estado="pendiente" if entrada.guardar_para_evaluacion else "solo_valoracion",
         variante=variante_activa().id,
     )
-    if case is None or cases is None:
+    if case is None or cases is None or gemelo_id is None:
         return store.add(registro)
 
-    eventos = cases.list_audit_events(case.case_id)
+    eventos = cases.listar_auditoria(gemelo_id)
     indice, turno = _turno(eventos, entrada.pregunta)
     if isinstance(turno.get("variante"), str):
-        registro.variante = turno["variante"]  # the variant that really answered, when the turn recorded it
+        registro.variante = turno["variante"]
     senales = senales_para(eventos, indice)
     registro.etiquetas = sorted({s.tipo for s in senales} | ({entrada.tipo} if entrada.tipo else set()))
     evento: dict[str, Any] = {
@@ -615,12 +600,11 @@ def capturar(
             ),
         }
     store.add(registro)
-    cases.append_audit_event(case.case_id, evento)
+    cases.registrar_auditoria(gemelo_id, evento)
 
-    # The review queue: with the box ticked, or with automatic learning on for this case.
     if entrada.valoracion == "negativa":
         candidatos = revision.candidatos_para(store.db_path)
-        consentido = candidatos.consentimiento(case.case_id) is not None
+        consentido = candidatos.consentimiento(gemelo_id) is not None
         if entrada.guardar_para_evaluacion or consentido:
             try:
                 contenido = revision.construir_contenido(
@@ -638,13 +622,13 @@ def capturar(
                         contenido,
                         tipo=revision.tipo_de_correccion(entrada.tipo),
                         origen="valoracion" if entrada.guardar_para_evaluacion else "voto",
-                        case_id=case.case_id,
+                        case_id=gemelo_id,
                         user_id=user_id or case.user_id,
                         referencia_turno=str(turno.get("event_time") or indice),
                         feedback_id=registro.id,
                     )
                 )
-            except Exception:  # the vote is recorded whatever happens to its candidate
+            except Exception:
                 logger.exception("Could not turn a feedback into a candidate case")
         if consentido:
             revision.detectar_en_caso(candidatos, cases, case, user_id=user_id, nombres_extra=nombres_extra)
@@ -656,7 +640,7 @@ def registrar_revision(cases: Any, registro: FeedbackRegistrado) -> None:
     if registro.case_id is None:
         return
     try:
-        cases.append_audit_event(
+        cases.registrar_auditoria(
             registro.case_id,
             {
                 "event_type": "evaluacion_revision",
@@ -665,7 +649,7 @@ def registrar_revision(cases: Any, registro: FeedbackRegistrado) -> None:
                 "caso_suite": registro.caso_suite,
             },
         )
-    except KeyError:  # the case was erased meanwhile: nothing to tell
+    except KeyError:
         pass
 
 

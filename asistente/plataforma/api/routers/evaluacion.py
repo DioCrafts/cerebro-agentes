@@ -41,8 +41,8 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
 from asistente.nucleo.evaluacion import privado, revision
+from asistente.nucleo.gemelo.almacen import AlmacenGemelo
 from asistente.nucleo.evaluacion.captura import (
     CONSENTIMIENTO_TEXTO,
     CONSENTIMIENTO_VERSION,
@@ -271,9 +271,9 @@ def _no_encontrado() -> HTTPException:
     return HTTPException(status_code=404, detail="Caso candidato no encontrado.")
 
 
-def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRouter:
+def build_router(*, get_case_store: Callable[[], AlmacenGemelo]) -> APIRouter:
     router = APIRouter(tags=["evaluacion"])
-    case_store_dep = Annotated[SQLiteCaseStateStore, Depends(get_case_store)]
+    case_store_dep = Annotated[AlmacenGemelo, Depends(get_case_store)]
     access_dep = Annotated[CaseAccess, Depends(get_case_access)]
     quien_dep = Annotated[Quien, Depends(get_quien)]
     guarded = [Depends(require_api_key)]
@@ -287,9 +287,9 @@ def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRo
     feedback_store_dep = Annotated[FeedbackStore, Depends(_feedback_store)]
     candidato_store_dep = Annotated[CandidatoStore, Depends(_candidato_store)]
 
-    def _caso_propio(case_id: str, cases: SQLiteCaseStateStore, access: CaseAccess) -> Any:
+    def _caso_propio(case_id: str, cases: AlmacenGemelo, access: CaseAccess) -> Any:
         access.check(case_id)
-        case = cases.get_case(case_id)
+        case = cases.obtener(case_id)
         if case is None:
             raise HTTPException(status_code=404, detail="case not found")
         return case
@@ -426,7 +426,7 @@ def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRo
             borrados = 0
         else:
             borrados = candidatos.retirar_consentimiento(payload.case_id)
-        cases.append_audit_event(
+        cases.registrar_auditoria(
             payload.case_id,
             {
                 "event_type": "evaluacion_aprendizaje",
@@ -445,8 +445,8 @@ def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRo
             raise _no_encontrado()
         return candidato
 
-    def _nombres(cases: SQLiteCaseStateStore, auth: AuthStore, candidato: Candidato) -> list[str]:
-        case = cases.get_case(candidato.case_id) if candidato.case_id else None
+    def _nombres(cases: AlmacenGemelo, auth: AuthStore, candidato: Candidato) -> list[str]:
+        case = cases.obtener(candidato.case_id) if candidato.case_id else None
         hechos = [(f.name, f.value) for f in case.facts] if case is not None else []
         extra: list[str] = []
         if candidato.user_id and auth_required():
@@ -469,7 +469,7 @@ def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRo
         for consentimiento in candidatos.consentimientos(
             sorted(quien.case_ids) if quien.case_ids is not None else None
         ):
-            case = cases.get_case(consentimiento.case_id)
+            case = cases.obtener(consentimiento.case_id)
             if case is not None:
                 detectados += len(revision.detectar_en_caso(candidatos, cases, case, user_id=case.user_id))
         visibles = candidatos.todos() if quien.case_ids is None else candidatos.de_casos(sorted(quien.case_ids))

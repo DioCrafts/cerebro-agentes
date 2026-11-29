@@ -25,8 +25,9 @@ from asistente.nucleo.agent.evidence import EvidenceLedger
 from asistente.nucleo.agent.providers.base import ToolCall
 from asistente.nucleo.agent.search import SearchFilters
 from asistente.nucleo.agent.tools import Toolbox
-from asistente.nucleo.decision.schemas import CaseState, Fact, FactValueType
+from asistente.nucleo.decision.schemas import Fact, FactValueType
 from asistente.nucleo.evaluacion.modelos import CalculoEsperado, Expediente
+from asistente.nucleo.gemelo.modelo import GemeloDigital
 from asistente.nucleo.modulos.contrato import ContextoModulo, HerramientaModulo, Modulo
 from asistente.nucleo.modulos.perfil import perfil_de, tipo_esperado
 from asistente.nucleo.proactive.jobs import hoy_en_espana
@@ -63,8 +64,8 @@ def _valor_guardado(valor: Any) -> Any:
     return valor
 
 
-def caso_desde_expediente(expediente: Expediente | None, *, case_id: str = "eval") -> CaseState | None:
-    """A throw-away case holding the snapshot's facts (None without a snapshot)."""
+def caso_desde_expediente(expediente: Expediente | None, *, case_id: str = "eval") -> GemeloDigital | None:
+    """A throw-away Personal Digital Twin holding the snapshot's facts (None without a snapshot)."""
     if expediente is None:
         return None
     ahora = datetime.now(UTC)
@@ -80,18 +81,22 @@ def caso_desde_expediente(expediente: Expediente | None, *, case_id: str = "eval
         )
         for nombre, valor in expediente.hechos.items()
     ]
-    return CaseState(
-        case_id=case_id,
+    return GemeloDigital(
+        gemelo_id=case_id,
         user_id="evaluacion",
-        jurisdiction=expediente.jurisdiction,
-        tax_period=expediente.tax_period,
         facts=hechos,
+        metadatos_dominio={
+            "fiscal": {
+                "ejercicio": expediente.tax_period,
+                "jurisdiccion": expediente.jurisdiction,
+            }
+        },
     )
 
 
 def herramientas_fiscales() -> frozenset[str]:
     """Names of the central agent's own (tax) tools."""
-    caja = Toolbox(searcher=SinCorpus(), ledger=EvidenceLedger(), case=caso_desde_expediente(Expediente()))
+    caja = Toolbox(searcher=SinCorpus(), ledger=EvidenceLedger(), gemelo=caso_desde_expediente(Expediente()))
     return frozenset(spec.name for spec in caja.specs())
 
 
@@ -116,7 +121,7 @@ def salida_de_herramienta(
     """The text a tool returns on the snapshot. Raises :class:`CalculoError`."""
     caso = caso_desde_expediente(expediente)
     if nombre in herramientas_fiscales():
-        caja = Toolbox(searcher=SinCorpus(), ledger=EvidenceLedger(), case=caso)
+        caja = Toolbox(searcher=SinCorpus(), ledger=EvidenceLedger(), gemelo=caso)
         salida = caja.execute(ToolCall(id="evaluacion", name=nombre, arguments=dict(argumentos)))
         if salida.is_error:
             raise CalculoError(f"{nombre} devolvió un error: {salida.content[:300]}")
@@ -126,7 +131,7 @@ def salida_de_herramienta(
         raise CalculoError(f"Herramienta desconocida: {nombre}.")
     if herramienta.efecto == "actua":
         raise CalculoError(f"{nombre} actúa fuera de la aplicación: nunca se ejecuta para calcular una cifra.")
-    contexto = ContextoModulo(perfil=perfil_de(caso), hoy=hoy_en_espana())
+    contexto = ContextoModulo(perfil=perfil_de(caso), hoy=hoy_en_espana(), gemelo=caso)
     resultado = herramienta.ejecutar(dict(argumentos), contexto)
     if resultado.es_error:
         raise CalculoError(f"{nombre} devolvió un error: {resultado.contenido[:300]}")

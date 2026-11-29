@@ -36,7 +36,6 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 if TYPE_CHECKING:  # pragma: no cover - typing only (keeps this module free of import cycles)
     from asistente.nucleo.agent.evidence import EvidenceLedger
     from asistente.nucleo.agent.providers.base import LLMProvider
-    from asistente.nucleo.decision.schemas import CaseState
     from asistente.nucleo.gemelo.modelo import GemeloDigital
     from asistente.nucleo.modulos.acciones import AccionPendiente
 
@@ -274,18 +273,18 @@ class InformeEspecialista(_Modelo):
 
 
 # --------------------------------------------------------------------------------------------------------------
-# Conversation memory (implemented by asistente.nucleo.recuerdos, on Hindsight)
+# Conversation memory (implemented by asistente.nucleo.recuerdos, on GrafoMemoriaBitemporal)
 # --------------------------------------------------------------------------------------------------------------
 
-# Hindsight's fact types: «hecho» (what the person said about their world: «tiene la hipoteca con ING»),
-# «vivencia» (something that happened to them: «firmó la hipoteca en marzo») and «observacion» (what Hindsight
-# consolidated from several facts; written by its model, never the person's literal words).
+# Memory fact types: «hecho» (what the person said about their world: «tiene la hipoteca con ING»),
+# «vivencia» (something that happened to them: «firmó la hipoteca en marzo») and «observacion» (consolidated
+# summary synthesized from bitemporal facts; never the person's literal words).
 TipoRecuerdo = Literal["hecho", "vivencia", "observacion"]
 
 
 class OrigenRecuerdo(_Modelo):
     """Where a remembered item came from: the conversation and the date the person said it, and their own words
-    (the source chunk Hindsight extracted it from). An observation has no single source: no quote."""
+    (the source utterance it was extracted from). An observation has no single source: no quote."""
 
     conversacion_id: str | None = None
     fecha: date | None = None
@@ -393,49 +392,26 @@ class MemoriaNula:
 
 
 class ExpedienteCompartido:
-    """The user's Personal Digital Twin (``GemeloDigital``) and legacy ``CaseState`` behind a lock."""
+    """The user's Personal Digital Twin (``GemeloDigital``) behind a reentrant lock."""
 
-    def __init__(self, case: CaseState | None, *, gemelo: GemeloDigital | None = None) -> None:
+    def __init__(self, gemelo: GemeloDigital | None = None) -> None:
         self._lock = RLock()
-        self._case = case
-        if gemelo is not None:
-            self._gemelo: GemeloDigital | None = gemelo
-        elif case is not None:
-            from asistente.nucleo.gemelo.modelo import GemeloDigital as _Gemelo
-
-            self._gemelo = _Gemelo.desde_case_state(case)
-        else:
-            self._gemelo = None
+        self._gemelo: GemeloDigital | None = gemelo
         self.cambiado = False
-
-    @property
-    def case(self) -> CaseState | None:
-        with self._lock:
-            return self._case
 
     @property
     def gemelo(self) -> GemeloDigital | None:
         with self._lock:
             return self._gemelo
 
-    def actualizar(self, funcion: Callable[[CaseState], CaseState]) -> CaseState:
-        """Apply ``funcion`` to the current case atomically and sync ``gemelo`` (raises if there is no case)."""
+    def actualizar(self, funcion: Callable[[GemeloDigital], GemeloDigital]) -> GemeloDigital:
+        """Apply ``funcion`` to the active ``GemeloDigital`` atomically (raises if none exists)."""
         with self._lock:
-            if self._case is None:
-                raise ValueError("No hay expediente en esta conversación.")
-            self._case = funcion(self._case)
-            from asistente.nucleo.gemelo.modelo import GemeloDigital as _Gemelo
-
-            nuevo_gemelo = _Gemelo.desde_case_state(self._case)
-            if self._gemelo is not None:
-                nuevo_gemelo.version = self._gemelo.version
-                for k, v in self._gemelo.entidades.items():
-                    nuevo_gemelo.entidades.setdefault(k, v)
-                for s_k, s_v in self._gemelo.series.items():
-                    nuevo_gemelo.series.setdefault(s_k, s_v)
-            self._gemelo = nuevo_gemelo
+            if self._gemelo is None:
+                raise ValueError("No hay gemelo digital activo en esta conversación.")
+            self._gemelo = funcion(self._gemelo)
             self.cambiado = True
-            return self._case
+            return self._gemelo
 
     def actualizar_gemelo(self, funcion: Callable[[GemeloDigital], None]) -> GemeloDigital:
         """Mutate ``gemelo`` atomically under the shared lock."""

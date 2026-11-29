@@ -104,7 +104,7 @@ def frecuencia() -> str:
 def max_puntos() -> int:
     try:
         return int(getattr(settings, "REPASO_MAX_PUNTOS", MAX_PUNTOS_POR_DEFECTO))
-    except TypeError, ValueError:
+    except (TypeError, ValueError):
         return MAX_PUNTOS_POR_DEFECTO
 
 
@@ -123,7 +123,7 @@ def hora() -> time:
 def dia_semana() -> int:
     try:
         return max(0, min(6, int(getattr(settings, "REPASO_DIA", 0))))
-    except TypeError, ValueError:
+    except (TypeError, ValueError):
         return 0
 
 
@@ -144,6 +144,8 @@ def modelo_configurado() -> bool:
         return bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"))
     if proveedor == "openai":
         return bool(os.environ.get("OPENAI_API_KEY"))
+    if proveedor in ("gemini", "google"):
+        return bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
     return bool(getattr(settings, "LOCAL_LLM_MODEL", ""))
 
 
@@ -351,7 +353,7 @@ def _notificacion(ctx: _Contexto, prio: Priorizacion, redaccion: Redaccion) -> A
 
     vences = [p.vence for p in prio.puntos if p.vence is not None and p.vence >= ctx.hoy]
     return Notification(
-        case_id=ctx.case.case_id,
+        case_id=ctx.case.gemelo_id,
         kind=KIND_RESUMEN,
         key=ctx.periodo.key,
         title=titulo_notificacion(prio, ctx.periodo),
@@ -366,14 +368,14 @@ def _notificacion(ctx: _Contexto, prio: Priorizacion, redaccion: Redaccion) -> A
 def _escribir(ctx: _Contexto, prio: Priorizacion, redaccion: Redaccion) -> tuple[str, bool]:
     """Write the digest, replacing a digest of the same period that is not this pass's. Returns (id, replaced)."""
     notificacion = _notificacion(ctx, prio, redaccion)
-    case_id = ctx.case.case_id
+    case_id = ctx.case.gemelo_id
     sustituido = False
     if _digest_actual(ctx.store, case_id, ctx.periodo.key) is not None:
         sustituido = ctx.store.remove_superseded(case_id, key_prefix=ctx.periodo.key, keep_key="\x00") > 0
     if ctx.store.add(notificacion):
         return notificacion.id, sustituido
     actual = _digest_actual(ctx.store, case_id, ctx.periodo.key)
-    if actual is None:  # pragma: no cover - the inbox refused a digest (it never holds one back)
+    if actual is None:
         raise RuntimeError("the digest could not be written")
     return actual.id, sustituido
 
@@ -401,13 +403,13 @@ def _contexto_de(
         periodo=periodo_de(hoy, frecuencia_ or frecuencia()),
         nombres=_nombres(nombres),
         acciones=acciones,
-        modulos_activos=modulos_activos if modulos_activos is not None else _modulos_activos(case.case_id),
+        modulos_activos=modulos_activos if modulos_activos is not None else _modulos_activos(case.gemelo_id),
     )
 
 
 def _resultado(ctx: _Contexto, estado: EstadoRepaso, prio: Priorizacion | None = None, **extra: Any) -> ResultadoRepaso:
     return ResultadoRepaso(
-        case_id=ctx.case.case_id,
+        case_id=ctx.case.gemelo_id,
         periodo=ctx.periodo.clave,
         key=ctx.periodo.key,
         estado=estado,
@@ -430,7 +432,7 @@ def _aplicar(
     notification_id, sustituido = _escribir(ctx, prio, texto.redaccion)
     ctx.almacen.guardar(
         Pasada(
-            case_id=ctx.case.case_id,
+            case_id=ctx.case.gemelo_id,
             periodo=ctx.periodo.clave,
             key=ctx.periodo.key,
             frecuencia=ctx.periodo.frecuencia,
@@ -493,7 +495,7 @@ def repasar(
         modulos_activos=modulos_activos,
         frecuencia_=frecuencia_,
     )
-    case_id = case.case_id
+    case_id = case.gemelo_id
     previa = ctx.almacen.get(case_id, ctx.periodo.clave)
     actual = _digest_actual(ctx.store, case_id, ctx.periodo.key)
     if not simular and previa is not None:
@@ -506,7 +508,6 @@ def repasar(
     if not prio.hay_algo:
         return _resultado(ctx, "sin_novedades", prio, errores=recogida.errores)
     if previa is not None and previa.redaccion is not None:
-        # A rebuild (the user's decision removed the digest): the accepted texts, no new model call.
         texto = ResultadoRedaccion(adaptar(previa.redaccion, previa.prioridad, prio, ctx.periodo))
     else:
         elegido = proveedor_configurado() if proveedor is _SIN_PROVEEDOR else proveedor
@@ -541,11 +542,7 @@ def desde_bandeja(
     acciones: Any | None = None,
     nombres: Mapping[str, str] | None = None,
 ) -> int | None:
-    """``bandeja.resumen_semanal``'s brain pass: 1 written, 0 not (already, pending, nothing open), None not handled.
-
-    None — REPASO off, no model configured, or ANY error — and the inbox writes its deterministic digest exactly
-    as before. A provider error inside the pass is not an error here: the pass writes its deterministic rendering.
-    """
+    """``bandeja.resumen_semanal``'s brain pass: 1 written, 0 not (already, pending, nothing open), None not handled."""
     if not activo():
         return None
     try:
@@ -554,7 +551,7 @@ def desde_bandeja(
             return None
         resultado = repasar(case, hoy=hoy, store=store, acciones=acciones, nombres=nombres, proveedor=proveedor)
     except Exception:
-        logger.exception("The brain pass failed for case %s; the deterministic digest is used", case.case_id)
+        logger.exception("The brain pass failed for twin %s; the deterministic digest is used", case.gemelo_id)
         return None
     return 1 if resultado.estado == "escrito" else 0
 
@@ -585,7 +582,7 @@ def _registrar_uso(proveedor: Any, case_id: str, usage: Any) -> None:
 def _sincrono(
     ctx: _Contexto, prio: Priorizacion, recogida: Recogida, proveedor: Any | None, previa: Pasada | None
 ) -> ResultadoRepaso:
-    with _contexto(ctx.case.case_id):
+    with _contexto(ctx.case.gemelo_id):
         texto = redactar(proveedor, prio, periodo=ctx.periodo, hoy=ctx.hoy, nombres=ctx.nombres)
     return _aplicar(ctx, prio, recogida, texto, previa=previa)
 
@@ -659,7 +656,7 @@ def recoger_lotes(
 ) -> dict[str, int]:
     """Collect the batches in flight: apply each finished result once; fall back to the synchronous call for the
     cases whose batch failed or is still running after :data:`MAX_ESPERA_LOTE`."""
-    from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+    from asistente.nucleo.gemelo.almacen import AlmacenGemelo
     from asistente.nucleo.proactive.store import NotificationStore
 
     ahora = ahora or datetime.now(UTC)
@@ -669,7 +666,7 @@ def recoger_lotes(
     if not pendientes:
         return cuenta
     store = store or NotificationStore(db_path)
-    casos = SQLiteCaseStateStore(db_path)
+    casos = AlmacenGemelo(db_path)
     nativo = nativo_de(proveedor)
     por_lote: dict[str, list[Pasada]] = {}
     for pasada in pendientes:
@@ -677,7 +674,6 @@ def recoger_lotes(
     for lote_id, filas in por_lote.items():
         resultados: dict[str, Any] | None = None
         enviado = min((p.lote_enviado or p.actualizada) for p in filas)
-        # Without a batch-capable provider nobody can collect it: the synchronous fallback at once.
         caducado = nativo is None or ahora - enviado >= MAX_ESPERA_LOTE
         if lote_id and nativo is not None:
             try:
@@ -692,7 +688,7 @@ def recoger_lotes(
         for pasada in filas:
             resultado = (resultados or {}).get(pasada.custom_id or "")
             try:
-                case = casos.get_case(pasada.case_id)
+                case = casos.obtener(pasada.case_id)
                 if case is None:
                     almacen.borrar_caso(pasada.case_id)
                     continue
@@ -708,13 +704,13 @@ def recoger_lotes(
                 else:
                     cuenta["sincronos"] += 1
             except Exception:
-                logger.exception("Batch result of the pass failed for case %s", pasada.case_id)
+                logger.exception("Batch result of the pass failed for twin %s", pasada.case_id)
                 cuenta["errores"] += 1
     return cuenta
 
 
 def _encolar(ctx: _Contexto, nativo: Any, *, previa: Pasada | None) -> _EnCola | ResultadoRepaso:
-    marca = ctx.almacen.marca(ctx.case.case_id, antes_de=ctx.periodo.clave)
+    marca = ctx.almacen.marca(ctx.case.gemelo_id, antes_de=ctx.periodo.clave)
     prio, recogida = _preparar(ctx, marca)
     if not prio.hay_algo:
         return _resultado(ctx, "sin_novedades", prio, errores=recogida.errores)
@@ -722,7 +718,7 @@ def _encolar(ctx: _Contexto, nativo: Any, *, previa: Pasada | None) -> _EnCola |
         texto = ResultadoRedaccion(adaptar(previa.redaccion, previa.prioridad, prio, ctx.periodo))
         return _aplicar(ctx, prio, recogida, texto, previa=previa)
     params = peticion_lote(nativo, prio, periodo=ctx.periodo, hoy=ctx.hoy, nombres=ctx.nombres)
-    return _EnCola(ctx, prio, recogida, previa, params, custom_id_de(ctx.case.case_id, ctx.periodo.clave))
+    return _EnCola(ctx, prio, recogida, previa, params, custom_id_de(ctx.case.gemelo_id, ctx.periodo.clave))
 
 
 def repasar_todos(
@@ -738,10 +734,9 @@ def repasar_todos(
     modulos_activos_de: Callable[[str], Sequence[str] | None] | None = None,
     frecuencia_: str | None = None,
 ) -> dict[str, Any]:
-    """The ``repaso`` job: collect the batches in flight, then (when the period's pass is due, or ``forzar``) run
-    the pass of every open case — one batch for all of them when the provider has a batch API."""
-    from asistente.nucleo.decision.schemas import CaseStatus
-    from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+    """The ``repaso`` job: collect the batches in flight, then run the pass of every open twin."""
+    from asistente.nucleo.gemelo.almacen import AlmacenGemelo
+    from asistente.nucleo.gemelo.modelo import EstadoExpediente
     from asistente.nucleo.proactive.store import NotificationStore
 
     ahora = ahora or datetime.now(UTC)
@@ -769,9 +764,9 @@ def repasar_todos(
         return resumen
     nativo = nativo_de(elegido) if lotes else None
     cola: list[_EnCola] = []
-    casos = SQLiteCaseStateStore(db_path)
-    for case in casos.list_all_cases():
-        if case.status == CaseStatus.CLOSED or (casos_ids is not None and case.case_id not in casos_ids):
+    casos = AlmacenGemelo(db_path)
+    for case in casos.listar_todos():
+        if case.status == EstadoExpediente.CLOSED or (casos_ids is not None and case.gemelo_id not in casos_ids):
             continue
         resumen["casos"] += 1
         try:
@@ -783,7 +778,7 @@ def repasar_todos(
                     store=store,
                     acciones=acciones,
                     proveedor=elegido,
-                    modulos_activos=modulos_activos_de(case.case_id) if modulos_activos_de else None,
+                    modulos_activos=modulos_activos_de(case.gemelo_id) if modulos_activos_de else None,
                     frecuencia_=periodo.frecuencia,
                 )
             else:
@@ -794,11 +789,11 @@ def repasar_todos(
                     store=store,
                     acciones=acciones,
                     nombres=None,
-                    modulos_activos=modulos_activos_de(case.case_id) if modulos_activos_de else None,
+                    modulos_activos=modulos_activos_de(case.gemelo_id) if modulos_activos_de else None,
                     frecuencia_=periodo.frecuencia,
                 )
-                previa = almacen.get(case.case_id, ctx.periodo.clave)
-                actual = _digest_actual(store, case.case_id, ctx.periodo.key)
+                previa = almacen.get(case.gemelo_id, ctx.periodo.clave)
+                actual = _digest_actual(store, case.gemelo_id, ctx.periodo.key)
                 if previa is not None and previa.estado in ("pendiente_lote", "aplicando"):
                     resumen["en_lote"] += 1
                     continue
@@ -811,7 +806,7 @@ def repasar_todos(
                     continue
                 resultado = encolado
         except Exception:
-            logger.exception("The pass failed for case %s", case.case_id)
+            logger.exception("The pass failed for twin %s", case.gemelo_id)
             resumen["errores"] += 1
             continue
         clave = {"escrito": "escritos", "ya_hecho": "ya_hechos", "sin_novedades": "sin_novedades"}
@@ -825,7 +820,7 @@ def repasar_todos(
 
 
 def _enviar(cola: list[_EnCola], nativo: Any, proveedor: Any, *, ahora: datetime) -> dict[str, Any]:
-    """Submit the queued requests as ONE batch; on any failure, each case gets its synchronous pass now."""
+    """Submit the queued requests as ONE batch; on any failure, each twin gets its synchronous pass now."""
     cuenta: dict[str, Any] = {"en_lote": 0, "escritos": 0, "errores": 0}
     lote_id: str | None = None
     try:
@@ -834,7 +829,7 @@ def _enviar(cola: list[_EnCola], nativo: Any, proveedor: Any, *, ahora: datetime
             comprobar()
         lote_id = nativo.crear_lote([(e.custom_id, e.params) for e in cola])
         logger.info("Pass batch %s submitted: %d case(s)", lote_id, len(cola))
-    except Exception as exc:  # budget, network, API: the synchronous fallback (deterministic on a provider error)
+    except Exception as exc:
         logger.warning("The pass batch could not be submitted (%s); synchronous fallback", type(exc).__name__)
     for encolado in cola:
         ctx = encolado.ctx
@@ -845,7 +840,7 @@ def _enviar(cola: list[_EnCola], nativo: Any, proveedor: Any, *, ahora: datetime
                 continue
             ctx.almacen.guardar(
                 Pasada(
-                    case_id=ctx.case.case_id,
+                    case_id=ctx.case.gemelo_id,
                     periodo=ctx.periodo.clave,
                     key=ctx.periodo.key,
                     frecuencia=ctx.periodo.frecuencia,
@@ -861,7 +856,7 @@ def _enviar(cola: list[_EnCola], nativo: Any, proveedor: Any, *, ahora: datetime
             )
             cuenta["en_lote"] += 1
         except Exception:
-            logger.exception("The pass of case %s could not be queued", ctx.case.case_id)
+            logger.exception("The pass of twin %s could not be queued", ctx.case.gemelo_id)
             cuenta["errores"] += 1
     return {"lote": lote_id, **cuenta}
 

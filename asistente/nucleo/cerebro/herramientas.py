@@ -150,8 +150,8 @@ class CajaCerebro:
             self._herramientas.setdefault(spec.name, (spec, handler))
 
     @property
-    def case(self) -> Any:
-        return self._expediente.case
+    def gemelo(self) -> Any:
+        return self._expediente.gemelo
 
     def anadir(self, herramientas: Sequence[ExtraTool]) -> None:
         for spec, handler in herramientas:
@@ -233,7 +233,7 @@ def herramientas_del_cerebro(
     caja = CajaCerebro(expediente, [consultar] if consultar is not None else [])
     addenda: list[str] = []
     contextos: list[str] = []
-    case = expediente.case
+    gemelo = expediente.gemelo
     hogar = list(modulos or ())
 
     def intentar(nombre: str, construir: Callable[[], None]) -> None:
@@ -246,7 +246,7 @@ def herramientas_del_cerebro(
         from asistente.nucleo.memoria.agente import MemoriaAgente
         from asistente.nucleo.memoria.prompt import MEMORIA_ADDENDUM
 
-        decisiones = MemoriaAgente.para(case, query=consulta, chat_history=chat_history)
+        decisiones = MemoriaAgente.para(gemelo, query=consulta, chat_history=chat_history)
         if decisiones is None:
             return
         decisiones.vincular(caja)
@@ -259,7 +259,7 @@ def herramientas_del_cerebro(
     def tareas() -> None:
         from asistente.nucleo.tareas.herramientas import TareasAgente
 
-        agente = TareasAgente.para(case, query=consulta, chat_history=chat_history, modulos=modulos or ())
+        agente = TareasAgente.para(gemelo, query=consulta, chat_history=chat_history, modulos=modulos or ())
         if agente is None:
             return
         agente.vincular(caja)
@@ -269,20 +269,20 @@ def herramientas_del_cerebro(
     def investigacion() -> None:
         from asistente.capacidades.investigacion.herramienta import InvestigacionAgente
 
-        agente = InvestigacionAgente.para(proveedor, case, query=consulta, chat_history=chat_history)
+        agente = InvestigacionAgente.para(proveedor, gemelo, query=consulta, chat_history=chat_history)
         if agente is None:
             return
         caja.anadir(agente.herramientas())
         addenda.append(agente.addendum())
 
     def planificar() -> None:
-        if case is None or not hogar or not planificador:
+        if gemelo is None or not hogar or not planificador:
             return
         from asistente.nucleo.agent.prompts import PLANIFICADOR_ADDENDUM
         from asistente.nucleo.planificador.agente import PLANIFICAR_TOOL, planificar_para_agente
 
         def ejecutar(argumentos: dict[str, Any]) -> ToolOutcome:
-            contenido, resumen, es_error = planificar_para_agente(argumentos, case=expediente.case, ledger=ledger)
+            contenido, resumen, es_error = planificar_para_agente(argumentos, gemelo=expediente.gemelo, ledger=ledger)
             return ToolOutcome(content=contenido, summary=resumen, is_error=es_error)
 
         caja.anadir([(PLANIFICAR_TOOL, ejecutar)])
@@ -295,7 +295,7 @@ def herramientas_del_cerebro(
         from asistente.nucleo.consejo.servicio import herramienta_convocar
 
         herramienta = herramienta_convocar(
-            case=case, consulta=consulta, intencion=intencion, chat_history=chat_history, modulos=modulos
+            gemelo=gemelo, consulta=consulta, intencion=intencion, chat_history=chat_history, modulos=modulos
         )
         if herramienta is None:
             return

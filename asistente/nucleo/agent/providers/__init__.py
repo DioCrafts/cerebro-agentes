@@ -64,6 +64,14 @@ def create_provider(name: str | None = None, *, model: str | None = None, effort
             effort=effort,
             api_style=settings.OPENAI_API_STYLE or None,
         )
+    if choice in ("gemini", "google"):
+        from asistente.nucleo.agent.providers.gemini_provider import GeminiProvider
+
+        return GeminiProvider(
+            model=model or getattr(settings, "GEMINI_MODEL", "gemini-4-neon"),
+            effort=effort or getattr(settings, "GEMINI_THINKING_LEVEL", "HIGH"),
+            cache_ttl_s=int(getattr(settings, "GEMINI_CACHE_TTL_S", 3600) or 3600),
+        )
     if choice == "local":
         from asistente.nucleo.agent.providers.openai_provider import OpenAIProvider
 
@@ -78,4 +86,4 @@ def create_provider(name: str | None = None, *, model: str | None = None, effort
             timeout=settings.LOCAL_LLM_TIMEOUT,
             api_style=settings.OPENAI_API_STYLE or None,
         )
-    raise ValueError(f"LLM_PROVIDER desconocido: {choice!r} (usa anthropic, openai o local)")
+    raise ValueError(f"LLM_PROVIDER desconocido: {choice!r} (usa anthropic, openai, gemini o local)")

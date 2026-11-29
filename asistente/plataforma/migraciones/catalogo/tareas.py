@@ -1,7 +1,7 @@
 """``asistente.nucleo.tareas`` (``TareaStore``): long-running tasks, their append-only history and their signals.
 
 Baseline copied byte for byte from ``tareas/almacen.py`` (``_DDL``, ``_DISPARADOR``). The erasure trigger hangs
-on ``case_states``, so (as the store always did) version 2 waits until that table exists.
+on ``gemelo_digital``, so (as the store always did) version 2 waits until that table exists.
 """
 
 from __future__ import annotations
@@ -54,11 +54,11 @@ DDL = (
     "CREATE INDEX IF NOT EXISTS idx_tareas_senales ON tareas_senales(procesada, tarea_id)",
 )
 DISPARADOR = """
-    CREATE TRIGGER IF NOT EXISTS tareas_borrar_con_caso AFTER DELETE ON case_states
+    CREATE TRIGGER IF NOT EXISTS tareas_borrar_con_caso AFTER DELETE ON gemelo_digital
     BEGIN
-        DELETE FROM tareas WHERE case_id = OLD.case_id;
-        DELETE FROM tareas_historial WHERE case_id = OLD.case_id;
-        DELETE FROM tareas_senales WHERE case_id = OLD.case_id;
+        DELETE FROM tareas WHERE case_id = OLD.gemelo_id;
+        DELETE FROM tareas_historial WHERE case_id = OLD.gemelo_id;
+        DELETE FROM tareas_senales WHERE case_id = OLD.gemelo_id;
     END
 """
 
@@ -77,6 +77,6 @@ PROPIETARIO = Propietario(
     ),
     migraciones=(
         Migracion(1, "esquema_inicial", DDL),
-        Migracion(2, "borrar_con_el_caso", (DISPARADOR,), requiere_tablas=("case_states",)),
+        Migracion(2, "borrar_con_el_caso", (DISPARADOR,), requiere_tablas=("gemelo_digital",)),
     ),
 )

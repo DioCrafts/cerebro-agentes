@@ -14,7 +14,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends
 
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo.almacen import AlmacenGemelo
 from asistente.plataforma.api.security import require_operator
 from asistente.plataforma.migraciones import automaticas, migrar
 from asistente.plataforma.procesos import salud
@@ -22,7 +22,7 @@ from asistente.plataforma.procesos import salud
 logger = logging.getLogger(__name__)
 
 
-def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRouter:
+def build_router(*, get_case_store: Callable[[], AlmacenGemelo]) -> APIRouter:
     def _ruta(app: Any) -> str:
         # The store the app really uses (tests override the dependency with a private database).
         proveedor = getattr(app, "dependency_overrides", {}).get(get_case_store, get_case_store)
@@ -42,7 +42,7 @@ def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRo
     router = APIRouter(tags=["plataforma"], lifespan=ciclo_de_vida)
 
     @router.get("/plataforma/salud", dependencies=[Depends(require_operator)])
-    def get_salud(cases: Annotated[SQLiteCaseStateStore, Depends(get_case_store)]) -> dict[str, Any]:
+    def get_salud(cases: Annotated[AlmacenGemelo, Depends(get_case_store)]) -> dict[str, Any]:
         """Pending migrations, worker heartbeats and the last run of each scheduled job."""
         return salud(cases.db_path)
 

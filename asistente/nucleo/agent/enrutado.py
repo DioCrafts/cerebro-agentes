@@ -55,9 +55,11 @@ import json
 import logging
 import os
 import re
-from typing import Any, Literal
+from typing import Any, Generic, Literal, TypeVar
 
 from asistente.plataforma import settings
+
+T = TypeVar("T")
 
 logger = logging.getLogger(__name__)
 
@@ -152,6 +154,11 @@ PERFILES: dict[str, dict[str, dict[Nivel, tuple[str | None, str | None]]]] = {
         "anthropic": {
             "pequeno": ("claude-haiku-5-5", "low"),
             "mediano": ("claude-sonnet-5-5", None),
+            "grande": (None, None),
+        },
+        "gemini": {
+            "pequeno": (getattr(settings, "GEMINI_SMALL_MODEL", "gemini-4-hydrogen"), "low"),
+            "mediano": (getattr(settings, "GEMINI_SMALL_MODEL", "gemini-4-hydrogen"), "high"),
             "grande": (None, None),
         },
     },
@@ -338,6 +345,12 @@ AJUSTES_DIFICULTAD: dict[str, dict[str, dict[NivelDificultad, dict[Nivel, tuple[
             # Only after a rejection on "alta": the ceiling (never "max" unless measured to pay off).
             "maxima": {"pequeno": ("pequeno", "medium"), "mediano": ("grande", "xhigh"), "grande": ("grande", "xhigh")},
         },
+        "gemini": {
+            "baja": {"pequeno": ("pequeno", "low"), "mediano": ("mediano", "medium"), "grande": ("grande", "medium")},
+            "media": {"pequeno": ("pequeno", "low"), "mediano": ("mediano", "high"), "grande": ("grande", "high")},
+            "alta": {"pequeno": ("pequeno", "low"), "mediano": ("grande", "high"), "grande": ("grande", "high")},
+            "maxima": {"pequeno": ("pequeno", "medium"), "mediano": ("grande", "xhigh"), "grande": ("grande", "xhigh")},
+        },
     },
 }
 
@@ -396,7 +409,11 @@ class Ruta:
 
 def _proveedor_canonico(proveedor: str) -> str:
     nombre = proveedor.strip().lower()
-    return "anthropic" if nombre in ("anthropic", "claude") else nombre
+    if nombre in ("anthropic", "claude"):
+        return "anthropic"
+    if nombre in ("gemini", "google"):
+        return "gemini"
+    return nombre
 
 
 def nivel_de_tabla(proposito: str) -> Nivel:
@@ -459,8 +476,12 @@ def modelo_de_nivel(nivel: Nivel, *, proveedor: str) -> tuple[str | None, str | 
         del_perfil = PERFILES[perfil].get(_proveedor_canonico(proveedor), {}).get(nivel)
         if del_perfil is not None:
             modelo_perfil, effort_perfil = del_perfil
-            if modelo_perfil is None and nivel == "grande" and _proveedor_canonico(proveedor) == "anthropic":
-                modelo_perfil = settings.ANTHROPIC_MODEL
+            canon = _proveedor_canonico(proveedor)
+            if modelo_perfil is None and nivel == "grande":
+                if canon == "anthropic":
+                    modelo_perfil = settings.ANTHROPIC_MODEL
+                elif canon == "gemini":
+                    modelo_perfil = getattr(settings, "GEMINI_MODEL", "gemini-4-neon")
             if modelo is None and modelo_perfil is not None:
                 modelo, origen = modelo_perfil, f"perfil:{perfil}"
             if effort is None and effort_perfil is not None:
@@ -580,7 +601,7 @@ def escalar(
 
 
 @dataclass(frozen=True)
-class Escalado[T]:
+class Escalado(Generic[T]):
     """The outcome of :func:`con_escalado`: the last result, the level it ran at and why each retry happened."""
 
     resultado: T
@@ -590,7 +611,7 @@ class Escalado[T]:
     rechazos: tuple[str, ...] = ()
 
 
-def con_escalado[T](
+def con_escalado(
     producir: Callable[[Dificultad], T],
     juzgar: Callable[[T], str | None],
     *,

@@ -95,7 +95,7 @@ VIA_TEXTO = "texto de la norma"
 VIA_MODELO = "modelo"
 # Days a norm may stay unconsolidated before the autopilot stops waiting for it and says so.
 DIAS_ESPERA_CONSOLIDACION = 90
-ASUNTO_PARTE = "HaciendaGPT: parte del piloto de parámetros"
+ASUNTO_PARTE = "Asistente: parte del piloto de parámetros"
 _ANADE = re.compile(r"\bA[NÑ]ADE\b")
 _NUMERO_DE_LEY = re.compile(r"\b\d+/\d{4}\b")
 # "Ley 5/2026, de 31 de julio": how the BOE's notes in a consolidated text name the norm that changed a block.

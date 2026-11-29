@@ -28,7 +28,7 @@ from asistente.nucleo.agent.providers.base import ToolSpec
 if TYPE_CHECKING:
     from asistente.nucleo.agent.evidence import EvidenceLedger
     from asistente.nucleo.agent.procedencia import ProcedenciaCifras
-    from asistente.nucleo.decision.schemas import CaseState
+    from asistente.nucleo.gemelo.modelo import GemeloDigital
 
 Efecto = Literal["lectura", "prepara", "actua"]
 TipoHecho = Literal["string", "number", "boolean", "json"]
@@ -133,7 +133,7 @@ class ContextoModulo:
     case_id: str | None = None
     registrar: Callable[[Mapping[str, Any]], None] | None = None
     evidencia: EvidenceLedger | None = None
-    caso: CaseState | None = None
+    gemelo: GemeloDigital | None = None
     procedencia: ProcedenciaCifras | None = None
 
 

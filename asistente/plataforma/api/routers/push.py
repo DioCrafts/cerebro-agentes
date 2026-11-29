@@ -26,7 +26,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo.almacen import AlmacenGemelo
 from asistente.plataforma.api.security import require_api_key
 from asistente.plataforma.auth.deps import CaseAccess, get_case_access
 from asistente.plataforma.push.almacen import OPERADOR, VERSION_TEXTO_CONSENTIMIENTO, PushStore, RegistroConsentimiento
@@ -133,9 +133,9 @@ def _claves_o_503() -> ClavesVapid:
     return claves
 
 
-def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRouter:
+def build_router(*, get_case_store: Callable[[], AlmacenGemelo]) -> APIRouter:
     router = APIRouter(prefix="/push", tags=["push"], dependencies=[Depends(require_api_key)])
-    case_store_dep = Annotated[SQLiteCaseStateStore, Depends(get_case_store)]
+    case_store_dep = Annotated[AlmacenGemelo, Depends(get_case_store)]
     access_dep = Annotated[CaseAccess, Depends(get_case_access)]
 
     def _estado(store: PushStore, propietario: str) -> EstadoPush:

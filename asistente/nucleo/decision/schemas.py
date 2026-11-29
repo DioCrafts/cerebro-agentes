@@ -1,36 +1,34 @@
+"""Domain-agnostic decision, fact, obligation, and action schemas (`nucleo.decision.schemas`).
+
+Note: Global household/personal state lives exclusively in :class:`~asistente.nucleo.gemelo.GemeloDigital`
+(with zero hardcoded `tax_period` or `jurisdiction` fields).
+"""
+
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
 from enum import Enum
 import re
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SCHEMA_VERSION = "1.0.0"
+SCHEMA_VERSION = "2.0.0"
 
-# A 4-digit year that is NOT immediately followed by another digit, so a
-# malformed "99999" is rejected outright instead of being silently truncated to
-# 9999 (which would then drive rule selection and planner due-dates).
-_FISCAL_YEAR_RE = re.compile(r"\s*(\d{4})(?!\d)")
+_FOUR_DIGIT_YEAR_RE = re.compile(r"\s*(\d{4})(?!\d)")
 
 
-def parse_fiscal_year(tax_period: str) -> int | None:
-    """Extract a 4-digit fiscal year from `tax_period`.
-
-    Returns None if the value cannot be interpreted as a valid year in date()'s
-    supported range. Accepts forms like "2024", "2024-Q1", "2024/12"; rejects
-    over-long digit runs like "99999".
-    """
-    match = _FISCAL_YEAR_RE.match(tax_period)
+def parse_fiscal_year(periodo: str | int | None) -> int | None:
+    """Extract a 4-digit year from a period string or int (e.g. '2025', '2025-Q1')."""
+    if periodo is None:
+        return None
+    match = _FOUR_DIGIT_YEAR_RE.match(str(periodo))
     if not match:
         return None
     year = int(match.group(1))
-    if not 1 <= year <= 9999:
-        return None
-    return year
+    return year if 1 <= year <= 9999 else None
 
 
-class CaseStatus(str, Enum):
+class EstadoExpediente(str, Enum):
     OPEN = "open"
     IN_REVIEW = "in_review"
     CLOSED = "closed"
@@ -109,16 +107,14 @@ class ObligationCandidate(BaseModel):
     obligation_id: str = Field(min_length=1)
     title: str = Field(min_length=1)
     description: str = Field(min_length=1)
-    jurisdiction: str = Field(min_length=2)
-    tax_period: str = Field(min_length=1)
+    ambito_territorial: str = Field(default="ES", min_length=2)
+    periodo_referencia: str = Field(default_factory=lambda: str(datetime.now(UTC).year), min_length=1)
     status: ObligationStatus = ObligationStatus.CANDIDATE
     risk_level: RiskLevel
     confidence: float = Field(ge=0.0, le=1.0)
     trigger_facts: list[str] = Field(default_factory=list)
     blocking_missing_facts: list[str] = Field(default_factory=list)
     evidence_refs: list[EvidenceRef] = Field(default_factory=list)
-    # Filing deadline as declared by the rule that generated the obligation;
-    # None when the rule declares none (never a guessed date).
     due_date: date | None = None
     due_date_note: str | None = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
@@ -155,54 +151,11 @@ class ActionItem(BaseModel):
         return self
 
 
-class CaseState(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    schema_version: str = Field(default=SCHEMA_VERSION)
-    case_id: str = Field(min_length=1)
-    user_id: str = Field(min_length=1)
-    status: CaseStatus = CaseStatus.OPEN
-    # Optimistic-concurrency token. The store bumps it on every persisted
-    # update and refuses a write whose expected version no longer matches the
-    # row, so two concurrent turns on the same case can't silently clobber each
-    # other's accumulated facts. New cases start at 0.
-    version: int = Field(default=0, ge=0)
-    jurisdiction: str = Field(default="ES", min_length=2)
-    tax_period: str = Field(default_factory=lambda: str(datetime.now(UTC).year), min_length=1)
-    facts: list[Fact] = Field(default_factory=list)
-    missing_facts: list[MissingFact] = Field(default_factory=list)
-    asked_facts: list[str] = Field(default_factory=list)
-    ask_counts: dict[str, int] = Field(default_factory=dict)
-    gave_up_facts: list[str] = Field(default_factory=list)
-    obligation_candidates: list[ObligationCandidate] = Field(default_factory=list)
-    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
-    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
-
-    @field_validator("facts")
-    @classmethod
-    def validate_unique_fact_ids(cls, facts: list[Fact]) -> list[Fact]:
-        ids = [fact.fact_id for fact in facts]
-        if len(ids) != len(set(ids)):
-            raise ValueError("facts must have unique fact_id")
-        return facts
-
-    @model_validator(mode="after")
-    def validate_temporal_integrity(self) -> CaseState:
-        if self.updated_at < self.created_at:
-            raise ValueError("updated_at cannot be earlier than created_at")
-        missing_names = {missing.fact_name for missing in self.missing_facts}
-        known_facts = {fact.name for fact in self.facts}
-        overlap = missing_names.intersection(known_facts)
-        if overlap:
-            raise ValueError(f"facts and missing_facts overlap: {sorted(overlap)}")
-        return self
-
-
 class DecisionOutput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     schema_version: str = Field(default=SCHEMA_VERSION)
-    case_id: str = Field(min_length=1)
+    gemelo_id: str = Field(min_length=1)
     summary: str = Field(min_length=1)
     confidence: float = Field(ge=0.0, le=1.0)
     obligations: list[ObligationCandidate] = Field(default_factory=list)

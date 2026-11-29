@@ -1,6 +1,7 @@
-"""Domain-agnostic Personal Digital Twin (``GemeloDigital``): entity graph and personal time series.
+"""Domain-agnostic Personal Digital Twin (``GemeloDigital``): entity graph, personal time series, and facts.
 
-Replaces the tax-centric assumption that the household state is only an IRPF ``CaseState``:
+Single canonical state representation across the entire platform (zero ``tax_period`` or ``jurisdiction``
+root fields, zero legacy bridge methods):
 
 * **Entities (:class:`EntidadGemelo`)** — typed nodes representing people, energy/telecom contracts, candidate
   properties, bank accounts, uploaded documents, vehicles or personal goals;
@@ -9,17 +10,28 @@ Replaces the tax-centric assumption that the household state is only an IRPF ``C
 * **Personal Time Series (:class:`SerieTemporalGemelo` / :class:`PuntoSerieTemporal`)** — longitudinal series with
   exact ``Decimal`` values, UCUM/SI/financial units, reference ranges and provenance (e.g. LOINC biomarkers,
   monthly kWh consumption, €/m² zone evolution);
-* **Legacy Bridge (:meth:`GemeloDigital.desde_case_state`)** — lossless projection from an existing ``CaseState``
-  so all legacy modules continue working without modification while the brain reasons over the unified graph.
+* **Provenance Facts & Question Bookkeeping** — typed ``Fact``, ``MissingFact`` and ``ObligationCandidate`` lists
+  kept synchronized with ``entidades`` and ``metadatos_dominio`` without any tax-centric root fields.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
+import copy
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
+import json
 from typing import Any, Literal
+
+from asistente.nucleo.decision.schemas import (
+    SCHEMA_VERSION,
+    EstadoExpediente,
+    Fact,
+    FactValueType,
+    MissingFact,
+    ObligationCandidate,
+)
 
 TipoEntidadGemelo = Literal[
     "persona",
@@ -186,7 +198,7 @@ class SerieTemporalGemelo:
     nombre: str
     dominio: DominioGemelo
     unidad_canonica: str
-    codigo_estandar: str | None = None  # LOINC, CUPS, ISIN…
+    codigo_estandar: str | None = None
     confidencialidad: ConfidencialidadDato = "privado_hogar"
     puntos: tuple[PuntoSerieTemporal, ...] = ()
 
@@ -232,23 +244,103 @@ class SerieTemporalGemelo:
         )
 
 
+_MAPA_DOMINIO_PREFIJO: dict[str, tuple[TipoEntidadGemelo, DominioGemelo, str]] = {
+    "luz": ("suministro", "energia", "Suministro eléctrico"),
+    "energia": ("suministro", "energia", "Suministro energético"),
+    "hipoteca": ("contrato", "hipoteca", "Préstamo hipotecario"),
+    "inmobiliario": ("inmueble_candidato", "inmobiliario", "Búsqueda inmobiliaria"),
+    "suscripciones": ("contrato", "suscripciones", "Suscripciones recurrentes"),
+    "ayudas": ("objetivo", "ayudas", "Prestaciones y ayudas"),
+    "caducidades": ("documento", "caducidades", "Documentos y vencimientos"),
+}
+
+
+def _inferir_tipo_hecho(valor: Any) -> tuple[Any, FactValueType]:
+    if isinstance(valor, bool):
+        return valor, FactValueType.BOOLEAN
+    if isinstance(valor, Decimal):
+        return float(valor), FactValueType.NUMBER
+    if isinstance(valor, (int, float)):
+        return valor, FactValueType.NUMBER
+    if isinstance(valor, dict):
+        return valor, FactValueType.OBJECT
+    if isinstance(valor, list):
+        return valor, FactValueType.ARRAY
+    if isinstance(valor, date) and not isinstance(valor, datetime):
+        return valor, FactValueType.DATE
+    return str(valor), FactValueType.STRING
+
+
 @dataclass
 class GemeloDigital:
     """Domain-agnostic Personal Digital Twin of a person/household."""
 
     gemelo_id: str
     user_id: str | None = None
+    status: EstadoExpediente = EstadoExpediente.OPEN
+    schema_version: str = SCHEMA_VERSION
     entidades: dict[str, EntidadGemelo] = field(default_factory=dict)
     relaciones: list[RelacionGemelo] = field(default_factory=list)
     series: dict[str, SerieTemporalGemelo] = field(default_factory=dict)
     metadatos_dominio: dict[str, dict[str, Any]] = field(default_factory=dict)
-    version: int = 1
+    facts: list[Fact] = field(default_factory=list)
+    missing_facts: list[MissingFact] = field(default_factory=list)
+    asked_facts: list[str] = field(default_factory=list)
+    ask_counts: dict[str, int] = field(default_factory=dict)
+    gave_up_facts: list[str] = field(default_factory=list)
+    obligation_candidates: list[ObligationCandidate] = field(default_factory=list)
+    version: int = 0
+    creado_el: datetime = field(default_factory=lambda: datetime.now(UTC))
     actualizado_el: datetime = field(default_factory=lambda: datetime.now(UTC))
 
-    # ------------------------------------------------------------------ mutations
+    def __post_init__(self) -> None:
+        if isinstance(self.status, str) and not isinstance(self.status, EstadoExpediente):
+            self.status = EstadoExpediente(self.status)
+        if self.facts:
+            self._proyectar_hechos_a_grafo(self.facts)
+
+    @property
+    def id(self) -> str:
+        return self.gemelo_id
+
+    @property
+    def created_at(self) -> datetime:
+        return self.creado_el
+
+    @property
+    def updated_at(self) -> datetime:
+        return self.actualizado_el
+
+    # ------------------------------------------------------------------ domain metadata (agnostic)
+
+    def obtener_metadato_dominio(self, dominio: str, clave: str, defecto: Any = None) -> Any:
+        return (self.metadatos_dominio.get(dominio) or {}).get(clave, defecto)
+
+    def fijar_metadato_dominio(self, dominio: str, clave: str, valor: Any) -> None:
+        bloque = dict(self.metadatos_dominio.get(dominio) or {})
+        bloque[clave] = valor
+        self.metadatos_dominio[dominio] = bloque
+        self.actualizado_el = datetime.now(UTC)
+
+    # ------------------------------------------------------------------ graph mutations
 
     def registrar_entidad(self, entidad: EntidadGemelo) -> None:
         self.entidades[entidad.id] = entidad
+        if entidad.dominio != "salud" and entidad.confidencialidad not in ("sensible_salud", "secreto"):
+            por_nombre = {f.name: f for f in self.facts}
+            for k, v in entidad.atributos.items():
+                if v is None:
+                    continue
+                val_norm, vtype = _inferir_tipo_hecho(v)
+                por_nombre[str(k)] = Fact(
+                    fact_id=f"gem_{entidad.id}_{k}"[:80],
+                    name=str(k),
+                    value=val_norm,
+                    value_type=vtype,
+                    source=entidad.fuente or "gemelo_digital",
+                    confidence=1.0,
+                )
+            self.facts = list(por_nombre.values())
         self.actualizado_el = datetime.now(UTC)
 
     def vincular(self, origen_id: str, destino_id: str, tipo: str, **metadatos: Any) -> None:
@@ -282,6 +374,89 @@ class GemeloDigital:
         self.series[clave] = actualizada
         self.actualizado_el = datetime.now(UTC)
         return actualizada
+
+    def _proyectar_hechos_a_grafo(self, hechos: Sequence[Fact]) -> None:
+        atributos_persona = dict(
+            self.entidades["titular_principal"].atributos if "titular_principal" in self.entidades else {}
+        )
+        atributos_hogar = dict(
+            self.entidades["hogar_principal"].atributos if "hogar_principal" in self.entidades else {}
+        )
+        por_prefijo: dict[str, dict[str, Any]] = {}
+
+        for fact in hechos:
+            nombre = fact.name
+            valor = fact.value
+            if nombre in ("edad", "estado_civil", "situacion_familiar", "discapacidad_porcentaje", "salario_bruto_anual"):
+                atributos_persona[nombre] = valor
+            elif nombre in ("comunidad_autonoma", "municipio", "vivienda_habitual", "alquiler_mensual", "num_descendientes"):
+                atributos_hogar[nombre] = valor
+            elif "_" in nombre and nombre.split("_", 1)[0] in _MAPA_DOMINIO_PREFIJO:
+                pref = nombre.split("_", 1)[0]
+                por_prefijo.setdefault(pref, {})[nombre] = valor
+            else:
+                self.metadatos_dominio.setdefault("hechos_dominio", {})[nombre] = valor
+
+        if atributos_persona:
+            self.entidades["titular_principal"] = EntidadGemelo(
+                id="titular_principal",
+                tipo="persona",
+                etiqueta="Titular principal",
+                dominio="general",
+                atributos=atributos_persona,
+            )
+        if atributos_hogar:
+            self.entidades["hogar_principal"] = EntidadGemelo(
+                id="hogar_principal",
+                tipo="hogar",
+                etiqueta="Hogar principal",
+                dominio="general",
+                atributos=atributos_hogar,
+            )
+            if "titular_principal" in self.entidades:
+                self.vincular("titular_principal", "hogar_principal", "reside_en")
+
+        for pref, datos_pref in por_prefijo.items():
+            tipo_ent, dom, etiq = _MAPA_DOMINIO_PREFIJO[pref]
+            ent_id = f"ambito_{pref}"
+            prev_atrib = dict(self.entidades[ent_id].atributos) if ent_id in self.entidades else {}
+            prev_atrib.update(datos_pref)
+            self.entidades[ent_id] = EntidadGemelo(
+                id=ent_id,
+                tipo=tipo_ent,
+                etiqueta=etiq,
+                dominio=dom,
+                atributos=prev_atrib,
+            )
+
+    def hechos_planos(self) -> dict[str, Any]:
+        """Non-clinical attributes merged from ``entidades`` and ``facts``."""
+        salida: dict[str, Any] = {}
+        for ent in self.entidades.values():
+            if ent.dominio == "salud" or ent.confidencialidad in ("sensible_salud", "secreto"):
+                continue
+            for k, v in ent.atributos.items():
+                if v is not None:
+                    salida[str(k)] = v
+        for fact in self.facts:
+            salida[fact.name] = fact.value
+        return salida
+
+    def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> GemeloDigital:
+        """Return an updated copy (compatible with immutable turn pipelines)."""
+        base = self.a_dict()
+        copia = GemeloDigital.desde_dict(copy.deepcopy(base) if deep else base)
+        if update:
+            for k, v in update.items():
+                if k == "updated_at":
+                    copia.actualizado_el = v
+                elif k == "created_at":
+                    copia.creado_el = v
+                elif hasattr(copia, k):
+                    setattr(copia, k, v)
+            if "facts" in update:
+                copia._proyectar_hechos_a_grafo(copia.facts)
+        return copia
 
     # ------------------------------------------------------------------ ACL-aware views
 
@@ -327,163 +502,41 @@ class GemeloDigital:
         if conteo_por_tipo:
             partes = [f"{tipo}={n}" for tipo, n in sorted(conteo_por_tipo.items())]
             lineas.append("Entidades registradas en el gemelo digital: " + ", ".join(partes))
-        if "fiscal" in activos:
-            meta_fiscal = self.metadatos_dominio.get("fiscal") or {}
-            if meta_fiscal.get("ejercicio"):
-                lineas.append(f"Ejercicio fiscal activo: {meta_fiscal['ejercicio']}")
+        for dom in sorted(activos):
+            meta_dom = self.metadatos_dominio.get(dom) or {}
+            if dom == "fiscal" and meta_dom.get("ejercicio"):
+                lineas.append(f"Ejercicio fiscal activo: {meta_dom['ejercicio']}")
         return lineas
-
-    # ------------------------------------------------------------------ legacy CaseState bridge
-
-    @classmethod
-    def desde_case_state(cls, case: Any) -> GemeloDigital:
-        """Project a legacy ``CaseState`` into a ``GemeloDigital`` without losing any domain facts."""
-        gemelo_id = str(getattr(case, "case_id", "") or "gemelo_anonimo")
-        user_id = getattr(case, "user_id", None)
-        gemelo = cls(gemelo_id=gemelo_id, user_id=user_id)
-
-        tax_period = getattr(case, "tax_period", None)
-        jurisdiction = getattr(case, "jurisdiction", None)
-        if tax_period is not None or jurisdiction is not None:
-            gemelo.metadatos_dominio["fiscal"] = {
-                "ejercicio": tax_period,
-                "jurisdiccion": jurisdiction,
-            }
-
-        atributos_persona: dict[str, Any] = {}
-        atributos_hogar: dict[str, Any] = {}
-        por_modulo: dict[str, dict[str, Any]] = {}
-
-        for fact in getattr(case, "facts", ()) or ():
-            nombre = str(getattr(fact, "name", "") or "")
-            valor = getattr(fact, "value", None)
-            if not nombre or valor is None:
-                continue
-            if nombre in ("edad", "situacion_familiar", "discapacidad_porcentaje", "salario_bruto_anual"):
-                atributos_persona[nombre] = valor
-            elif nombre in ("comunidad_autonoma", "municipio", "vivienda_habitual", "alquiler_mensual"):
-                atributos_hogar[nombre] = valor
-            elif "_" in nombre:
-                prefijo = nombre.split("_", 1)[0]
-                por_modulo.setdefault(prefijo, {})[nombre] = valor
-            else:
-                gemelo.metadatos_dominio.setdefault("fiscal", {})[nombre] = valor
-
-        if jurisdiction and "comunidad_autonoma" not in atributos_hogar:
-            atributos_hogar["jurisdiccion"] = jurisdiction
-
-        gemelo.registrar_entidad(
-            EntidadGemelo(
-                id="titular_principal",
-                tipo="persona",
-                etiqueta="Titular principal",
-                dominio="general",
-                atributos=atributos_persona,
-            )
-        )
-        if atributos_hogar:
-            gemelo.registrar_entidad(
-                EntidadGemelo(
-                    id="hogar_principal",
-                    tipo="hogar",
-                    etiqueta="Hogar principal",
-                    dominio="general",
-                    atributos=atributos_hogar,
-                )
-            )
-            gemelo.vincular("titular_principal", "hogar_principal", "reside_en")
-
-        mapa_dominio_tipo: dict[str, tuple[TipoEntidadGemelo, DominioGemelo, str]] = {
-            "luz": ("suministro", "energia", "Suministro eléctrico"),
-            "energia": ("suministro", "energia", "Suministro energético"),
-            "hipoteca": ("contrato", "hipoteca", "Préstamo hipotecario"),
-            "inmobiliario": ("inmueble_candidato", "inmobiliario", "Búsqueda inmobiliaria"),
-            "suscripciones": ("contrato", "suscripciones", "Suscripciones recurrentes"),
-            "ayudas": ("objetivo", "ayudas", "Prestaciones y ayudas"),
-            "caducidades": ("documento", "caducidades", "Documentos y vencimientos"),
-        }
-        for prefijo, hechos_mod in por_modulo.items():
-            if prefijo == "salud":
-                # Health facts are stored only in BovedaSalud or under explicit health consent.
-                continue
-            tipo_ent, dom, etiqueta = mapa_dominio_tipo.get(prefijo, ("contrato", "general", f"Ámbito {prefijo}"))
-            ent_id = f"ambito_{prefijo}"
-            gemelo.registrar_entidad(
-                EntidadGemelo(
-                    id=ent_id,
-                    tipo=tipo_ent,
-                    etiqueta=etiqueta,
-                    dominio=dom,
-                    atributos=hechos_mod,
-                )
-            )
-            gemelo.vincular("titular_principal", ent_id, "titular_de")
-        return gemelo
-
-    def a_case_state(self) -> Any:
-        """Project non-clinical entity attributes onto a minimal ``CaseState`` so peer modules read ``perfil_de``."""
-        from asistente.nucleo.decision.schemas import CaseState, Fact, FactValueType
-
-        hechos: list[Fact] = []
-        vistos: set[str] = set()
-        for entidad in self.entidades.values():
-            if entidad.dominio == "salud" or entidad.confidencialidad in ("sensible_salud", "secreto"):
-                continue
-            for k, v in entidad.atributos.items():
-                if v is None or k in vistos:
-                    continue
-                vistos.add(k)
-                if isinstance(v, bool):
-                    vtype = FactValueType.BOOLEAN
-                elif isinstance(v, (int, float)):
-                    vtype = FactValueType.NUMBER
-                elif isinstance(v, Decimal):
-                    v = float(v)
-                    vtype = FactValueType.NUMBER
-                elif isinstance(v, dict):
-                    vtype = FactValueType.OBJECT
-                elif isinstance(v, list):
-                    vtype = FactValueType.ARRAY
-                elif isinstance(v, date):
-                    vtype = FactValueType.DATE
-                else:
-                    v = str(v)
-                    vtype = FactValueType.STRING
-                hechos.append(
-                    Fact(
-                        fact_id=f"gem_{entidad.id}_{k}"[:80],
-                        name=str(k),
-                        value=v,
-                        value_type=vtype,
-                        source=entidad.fuente or "gemelo_digital",
-                        confidence=1.0,
-                    )
-                )
-        meta_fiscal = self.metadatos_dominio.get("fiscal") or {}
-        jurisdiccion = str(meta_fiscal.get("jurisdiction") or "ES")
-        periodo = str(meta_fiscal.get("tax_period") or str(datetime.now(UTC).year))
-        return CaseState(
-            case_id=self.gemelo_id,
-            user_id=self.user_id or "titular",
-            jurisdiction=jurisdiccion,
-            tax_period=periodo,
-            facts=hechos,
-            version=self.version,
-        )
 
     # ------------------------------------------------------------------ serialization
 
     def a_dict(self) -> dict[str, Any]:
+        estado_val = self.status.value if isinstance(self.status, EstadoExpediente) else str(self.status)
         return {
             "gemelo_id": self.gemelo_id,
             "user_id": self.user_id,
+            "status": estado_val,
+            "schema_version": self.schema_version,
             "entidades": {k: v.a_dict() for k, v in self.entidades.items()},
             "relaciones": [r.a_dict() for r in self.relaciones],
             "series": {k: s.a_dict() for k, s in self.series.items()},
-            "metadatos_dominio": dict(self.metadatos_dominio),
+            "metadatos_dominio": {k: dict(v) for k, v in self.metadatos_dominio.items()},
+            "facts": [f.model_dump(mode="json") for f in self.facts],
+            "missing_facts": [m.model_dump(mode="json") for m in self.missing_facts],
+            "asked_facts": list(self.asked_facts),
+            "ask_counts": dict(self.ask_counts),
+            "gave_up_facts": list(self.gave_up_facts),
+            "obligation_candidates": [o.model_dump(mode="json") for o in self.obligation_candidates],
             "version": self.version,
+            "creado_el": self.creado_el.isoformat(),
             "actualizado_el": self.actualizado_el.isoformat(),
         }
+
+    def model_dump(self, *, mode: str = "python") -> dict[str, Any]:
+        return self.a_dict()
+
+    def model_dump_json(self) -> str:
+        return json.dumps(self.a_dict(), ensure_ascii=False, sort_keys=True, default=str)
 
     @classmethod
     def desde_dict(cls, datos: Mapping[str, Any]) -> GemeloDigital:
@@ -494,22 +547,57 @@ class GemeloDigital:
         series = {
             str(k): SerieTemporalGemelo.desde_dict(s) for k, s in (datos.get("series") or {}).items()
         }
-        actualizado_raw = datos.get("actualizado_el")
-        actualizado = (
-            datetime.fromisoformat(str(actualizado_raw))
-            if actualizado_raw
-            else datetime.now(UTC)
-        )
+        facts = [
+            f if isinstance(f, Fact) else Fact.model_validate(f)
+            for f in (datos.get("facts") or ())
+        ]
+        missing = [
+            m if isinstance(m, MissingFact) else MissingFact.model_validate(m)
+            for m in (datos.get("missing_facts") or ())
+        ]
+        obligations = [
+            o if isinstance(o, ObligationCandidate) else ObligationCandidate.model_validate(o)
+            for o in (datos.get("obligation_candidates") or ())
+        ]
+        creado_raw = datos.get("creado_el") or datos.get("created_at")
+        actualizado_raw = datos.get("actualizado_el") or datos.get("updated_at")
+        ahora = datetime.now(UTC)
+        creado = datetime.fromisoformat(str(creado_raw)) if creado_raw else ahora
+        actualizado = datetime.fromisoformat(str(actualizado_raw)) if actualizado_raw else ahora
+        estado_raw = datos.get("status", EstadoExpediente.OPEN)
+        estado = estado_raw if isinstance(estado_raw, EstadoExpediente) else EstadoExpediente(str(estado_raw))
         return cls(
             gemelo_id=str(datos["gemelo_id"]),
             user_id=str(datos["user_id"]) if datos.get("user_id") else None,
+            status=estado,
+            schema_version=str(datos.get("schema_version") or SCHEMA_VERSION),
             entidades=entidades,
             relaciones=relaciones,
             series=series,
             metadatos_dominio={str(k): dict(v) for k, v in (datos.get("metadatos_dominio") or {}).items()},
-            version=int(datos.get("version") or 1),
+            facts=facts,
+            missing_facts=missing,
+            asked_facts=[str(x) for x in (datos.get("asked_facts") or ())],
+            ask_counts={str(k): int(v) for k, v in (datos.get("ask_counts") or {}).items()},
+            gave_up_facts=[str(x) for x in (datos.get("gave_up_facts") or ())],
+            obligation_candidates=obligations,
+            version=int(datos.get("version") or 0),
+            creado_el=creado,
             actualizado_el=actualizado,
         )
+
+    @classmethod
+    def model_validate(cls, datos: Any) -> GemeloDigital:
+        if isinstance(datos, cls):
+            return datos
+        if isinstance(datos, Mapping):
+            return cls.desde_dict(datos)
+        raise TypeError(f"No se puede validar GemeloDigital desde {type(datos).__name__}")
+
+    @classmethod
+    def model_validate_json(cls, raw: str | bytes) -> GemeloDigital:
+        texto = raw.decode("utf-8") if isinstance(raw, bytes) else raw
+        return cls.desde_dict(json.loads(texto))
 
 
 __all__ = [

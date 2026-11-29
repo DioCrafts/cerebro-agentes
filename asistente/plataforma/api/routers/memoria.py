@@ -25,7 +25,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo.almacen import AlmacenGemelo
 from asistente.nucleo.memoria import reloj
 from asistente.nucleo.memoria.almacen import tabla_existe
 from asistente.nucleo.memoria.ambitos import CATALOGO, ambito_de_palanca
@@ -114,12 +114,12 @@ _RAZON_BOTON = {"no_me_interesa": "No me interesa", "ya_lo_hice": "Ya lo hice"}
 
 def build_router(
     *,
-    get_case_store: Callable[[], SQLiteCaseStateStore],
+    get_case_store: Callable[[], AlmacenGemelo],
     get_notification_store: Callable[[], NotificationStore],
     get_accion_store: Callable[..., Any] | None = None,
 ) -> APIRouter:
     router = APIRouter()
-    case_store_dep = Annotated[SQLiteCaseStateStore, Depends(get_case_store)]
+    case_store_dep = Annotated[AlmacenGemelo, Depends(get_case_store)]
     notification_store_dep = Annotated[NotificationStore, Depends(get_notification_store)]
     access_dep = Annotated[CaseAccess, Depends(get_case_access)]
     guarded = [Depends(require_api_key), Depends(require_case_access)]
@@ -129,8 +129,8 @@ def build_router(
 
     accion_store_dep = Annotated[Any, Depends(get_accion_store or _sin_acciones)]
 
-    def _caso(case_id: str, cases: SQLiteCaseStateStore) -> Any:
-        case = cases.get_case(case_id)
+    def _caso(case_id: str, cases: AlmacenGemelo) -> Any:
+        case = cases.obtener(case_id)
         if case is None:
             raise HTTPException(status_code=404, detail="case not found")
         return case
@@ -139,7 +139,7 @@ def build_router(
         return access.user.id if access.user is not None else None
 
     def _rehacer(
-        resultado: Resultado, case: Any, cases: SQLiteCaseStateStore, notifications: NotificationStore, acciones: Any
+        resultado: Resultado, case: Any, cases: AlmacenGemelo, notifications: NotificationStore, acciones: Any
     ) -> DecisionResponse:
         """Rebuild what the decision removed: the year-end plan (now with it) and this week's digest."""
         plan = resumen = False
@@ -151,14 +151,14 @@ def build_router(
                 plan_fin_de_ejercicio(case, hoy=hoy, store=notifications)
                 plan = True
             except Exception:
-                logger.exception("Could not rebuild the year-end plan of case %s", case.case_id)
+                logger.exception("Could not rebuild the year-end plan of case %s", case.gemelo_id)
         if resultado.resumen_retirado:
             try:
                 from asistente.nucleo.proactive.bandeja import resumen_semanal
 
                 resumen = bool(resumen_semanal(case, hoy=hoy, store=notifications, acciones=acciones))
             except Exception:
-                logger.exception("Could not rebuild the weekly digest of case %s", case.case_id)
+                logger.exception("Could not rebuild the weekly digest of case %s", case.gemelo_id)
         hechos = {f.name: f.value for f in case.facts}
         decision = resultado.decision
         return DecisionResponse(

@@ -38,8 +38,8 @@ import socket
 import sqlite3
 from typing import TYPE_CHECKING, Any
 
-from asistente.nucleo.decision.schemas import CaseState
 from asistente.nucleo.eventos.tipos import CORREO_CLASIFICADO, FECHA_UMBRAL, Evento
+from asistente.nucleo.gemelo.modelo import GemeloDigital
 from asistente.nucleo.modulos.contrato import ContextoModulo, Modulo, ResultadoHerramienta
 from asistente.nucleo.tareas.almacen import ConflictoDeVersionError, TareaStore, crear_tablas
 from asistente.nucleo.tareas.capacidades import Capacidad, ContextoCapacidad, capacidades_por_defecto
@@ -67,8 +67,8 @@ MODULO_TEMPORIZADOR = "tareas"
 KIND_AVISO = "modulo:tareas"
 PREFIJO_AVISO = "modulo:tareas:"
 
-# A specialist's consultation: (module, question, case) -> (report, evidence references). Raises on failure.
-Consultor = Callable[[Modulo, str, CaseState], tuple[str, tuple[str, ...]]]
+# A specialist's consultation: (module, question, twin) -> (report, evidence references). Raises on failure.
+Consultor = Callable[[Modulo, str, GemeloDigital], tuple[str, tuple[str, ...]]]
 Replanificador = Callable[[Tarea, Paso, str], Sequence[Any] | None]
 Evento_ = tuple[str, str | None, dict[str, Any]]
 
@@ -82,10 +82,10 @@ def _numero(nombre: str, defecto: float) -> float:
 
 @dataclass
 class _Caja:
-    """The case a task's specialist reads and writes (what :class:`Toolbox` holds in a chat turn)."""
+    """The twin a task's specialist reads and writes (what :class:`Toolbox` holds in a chat turn)."""
 
-    case: CaseState | None
-    case_changed: bool = False
+    gemelo: GemeloDigital | None
+    gemelo_changed: bool = False
 
 
 @dataclass(frozen=True)
@@ -188,7 +188,7 @@ class ConsumidorTareas:
 # --------------------------------------------------------------------------- #
 
 
-def consultor_por_defecto(modulo: Modulo, pregunta: str, case: CaseState) -> tuple[str, tuple[str, ...]]:
+def consultor_por_defecto(modulo: Modulo, pregunta: str, case: GemeloDigital) -> tuple[str, tuple[str, ...]]:
     """Ask the module's specialist (the same bounded sub-agent as in the chat). Read-only: what it would write
     or act is dropped (a task acts only through its own ``accion`` steps)."""
     from asistente.nucleo.agent.especialistas import Coordinador
@@ -197,13 +197,13 @@ def consultor_por_defecto(modulo: Modulo, pregunta: str, case: CaseState) -> tup
     from asistente.plataforma.ops.consumo import contexto_consumo, medir
 
     ledger = EvidenceLedger()
-    # Metered and capped against the case's owner, like a chat question (a task runs with nobody watching).
+    # Metered and capped against the twin's owner, like a chat question (a task runs with nobody watching).
     proveedor = medir(create_provider(), "tareas:consulta")
     coordinador = Coordinador.para(proveedor, ledger, [modulo], lambda *_a, **_k: None)
     if coordinador is None:
         raise RuntimeError(f"el módulo {modulo.clave} no tiene especialista")
     coordinador.vincular(_Caja(case))
-    with contexto_consumo(user_id=case.user_id, case_id=case.case_id):
+    with contexto_consumo(user_id=case.user_id, case_id=case.gemelo_id):
         salida = coordinador.consultar(modulo, pregunta)
     if salida.is_error:
         raise RuntimeError(salida.content[:300])
@@ -321,9 +321,9 @@ class Motor:
 
     def casos(self) -> Any:
         if self._casos is None:
-            from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+            from asistente.nucleo.gemelo.almacen import AlmacenGemelo
 
-            self._casos = SQLiteCaseStateStore(self.db_path)
+            self._casos = AlmacenGemelo(self.db_path)
         return self._casos
 
     def avisos(self) -> Any:
@@ -361,22 +361,15 @@ class Motor:
         return self._vigias
 
     def _observar_vigia_por_defecto(self, vigia: Any) -> Any:
-        try:
-            from asistente.nucleo.gemelo.almacen import AlmacenGemelo
-
-            gemelo = AlmacenGemelo(self.db_path).obtener(vigia.case_id)
-            if gemelo is not None:
-                serie = gemelo.series.get(vigia.metrica)
-                if serie is not None and serie.puntos:
-                    return serie.puntos[-1].valor
-                for entidad in gemelo.entidades.values():
-                    if vigia.metrica in entidad.atributos:
-                        return entidad.atributos[vigia.metrica]
-        except Exception:
-            logger.debug("could not inspect GemeloDigital for watch %s", getattr(vigia, "id", ""))
-        case = self.casos().get_case(vigia.case_id)
+        case = self.casos().obtener(vigia.case_id)
         if case is None:
             return None
+        serie = case.series.get(vigia.metrica)
+        if serie is not None and serie.puntos:
+            return serie.puntos[-1].valor
+        for entidad in case.entidades.values():
+            if vigia.metrica in entidad.atributos:
+                return entidad.atributos[vigia.metrica]
         for fact in reversed(case.facts):
             if fact.name == vigia.metrica:
                 return fact.value
@@ -461,8 +454,8 @@ class Motor:
         senales = self.store.senales(original.id)
         if original.estado not in EN_MARCHA:
             return original
-        case = self.casos().get_case(original.case_id)
-        if case is None:  # the case is gone (its trigger erases the task too)
+        case = self.casos().obtener(original.case_id)
+        if case is None:  # the twin is gone (its trigger erases the task too)
             return original
         tarea = original.model_copy(deep=True)
         pasada = _Pasada()
@@ -510,7 +503,7 @@ class Motor:
     def _listo(self, tarea: Tarea, paso: Paso) -> bool:
         return all((dep := tarea.paso(d)) is not None and dep.estado in PASO_CERRADO for d in paso.depende_de)
 
-    def _vuelta(self, tarea: Tarea, case: CaseState, modulos: dict[str, Modulo], pasada: _Pasada) -> bool:
+    def _vuelta(self, tarea: Tarea, case: GemeloDigital, modulos: dict[str, Modulo], pasada: _Pasada) -> bool:
         movido = False
         for paso in tarea.pasos:
             if paso.estado == "esperando":
@@ -521,7 +514,7 @@ class Motor:
                 movido |= self._ejecutar(tarea, paso, case, modulos, pasada)
         return movido
 
-    def _ejecutar(self, tarea: Tarea, paso: Paso, case: CaseState, modulos: dict[str, Modulo], pasada: _Pasada) -> bool:
+    def _ejecutar(self, tarea: Tarea, paso: Paso, case: GemeloDigital, modulos: dict[str, Modulo], pasada: _Pasada) -> bool:
         if paso.iniciado is None:
             paso.iniciado = self.ahora()
             pasada.anotar("paso_iniciado", paso, tipo=paso.tipo)
@@ -571,7 +564,7 @@ class Motor:
     # ------------------------------------------------------------------ step kinds
 
     def _herramienta(
-        self, tarea: Tarea, paso: Paso, case: CaseState, modulos: dict[str, Modulo], pasada: _Pasada
+        self, tarea: Tarea, paso: Paso, case: GemeloDigital, modulos: dict[str, Modulo], pasada: _Pasada
     ) -> bool:
         encontrada = self.registro().herramienta(paso.herramienta or "")
         if encontrada is None:
@@ -591,7 +584,7 @@ class Motor:
             return True
         from asistente.nucleo.modulos.perfil import perfil_de
 
-        contexto = ContextoModulo(perfil=perfil_de(case), hoy=self.hoy(), case_id=case.case_id, registrar=None)
+        contexto = ContextoModulo(perfil=perfil_de(case), hoy=self.hoy(), case_id=case.gemelo_id, registrar=None, gemelo=case)
         resultado = herramienta.ejecutar(dict(paso.argumentos), contexto)
         if not isinstance(resultado, ResultadoHerramienta):
             raise TypeError("la herramienta no devolvió un ResultadoHerramienta")
@@ -642,7 +635,7 @@ class Motor:
         return True
 
     def _capacidad(
-        self, tarea: Tarea, paso: Paso, case: CaseState, modulos: dict[str, Modulo], pasada: _Pasada
+        self, tarea: Tarea, paso: Paso, case: GemeloDigital, modulos: dict[str, Modulo], pasada: _Pasada
     ) -> bool:
         from asistente.nucleo.modulos.perfil import perfil_de
 
@@ -673,7 +666,7 @@ class Motor:
             self._cerrar(tarea, paso, pasada, hecho)
         return True
 
-    def _empezar_espera(self, tarea: Tarea, paso: Paso, case: CaseState, pasada: _Pasada) -> bool:
+    def _empezar_espera(self, tarea: Tarea, paso: Paso, case: GemeloDigital, pasada: _Pasada) -> bool:
         espera = paso.espera
         assert espera is not None
         hoy = self.hoy()
@@ -707,12 +700,12 @@ class Motor:
         )
         return True
 
-    def _fecha_de_calendario(self, espera: Espera, case: CaseState, hoy: date) -> tuple[date | None, str]:
+    def _fecha_de_calendario(self, espera: Espera, case: GemeloDigital, hoy: date) -> tuple[date | None, str]:
         from asistente.nucleo.modulos.ganchos import ganchos_de
 
         hechos = {f.name: f.value for f in case.facts}
         identificador = espera.calendario or ""
-        for modulo in self.modulos_de(case.case_id):
+        for modulo in self.modulos_de(case.gemelo_id):
             resolver = ganchos_de(modulo).eventos.resolver_calendario
             if callable(resolver):
                 fecha_resuelta, nota = resolver(identificador, hechos, hoy)

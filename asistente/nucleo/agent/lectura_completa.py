@@ -116,7 +116,7 @@ def tope_configurado() -> int:
     valor = getattr(settings, "LECTURA_COMPLETA_MAX_TOKENS", TOPE_POR_DEFECTO)
     try:
         return max(TOPE_MINIMO, int(valor))
-    except TypeError, ValueError:
+    except (TypeError, ValueError):
         return TOPE_POR_DEFECTO
 
 
@@ -243,7 +243,7 @@ def leer_norma(
     hoy: date | None = None,
     tope: int | None = None,
 ) -> Lectura:
-    """Ejecuta ``leer_norma`` contra un buscador que lee por artículos (``SqliteCorpusSearcher``)."""
+    """Ejecuta ``leer_norma`` contra un buscador que lee por artículos (``LanceCorpusSearcher``)."""
     from asistente.nucleo.agent.tools import fecha_de_vigencia
 
     norma = _texto(arguments, "norma")

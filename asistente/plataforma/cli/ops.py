@@ -44,7 +44,7 @@ from asistente.plataforma.ops.vigia import EstadoIlegibleError, informar, leer_e
 
 logger = logging.getLogger(__name__)
 
-ASUNTO_DOCTOR = "HaciendaGPT: tarea programada con problemas"
+ASUNTO_DOCTOR = "Asistente: tarea programada con problemas"
 
 # Daily jobs: 36 h tolerates a late or slow run without missing a skipped day.
 MAX_HORAS_POR_DEFECTO: dict[str, float] = {

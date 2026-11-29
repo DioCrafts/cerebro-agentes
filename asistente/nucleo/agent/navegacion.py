@@ -13,7 +13,7 @@ move along the law the way a tax adviser does, exactly and without a model:
 All four take ``vigente_en``: the article's wording on that date and the references of that wording. The usage
 guidance lives in each tool's description, where the model reads it when it decides.
 
-The tools are offered when the searcher has a norm graph (``SqliteCorpusSearcher.navegador``); ``tools.Toolbox``
+The tools are offered when the searcher has a norm graph (``LanceCorpusSearcher.navegador``); ``tools.Toolbox``
 registers them with :func:`especificaciones_navegacion` and :func:`manejadores_navegacion`.
 """
 

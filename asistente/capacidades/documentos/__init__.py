@@ -28,11 +28,16 @@ from asistente.conocimiento.arbol_documental import ArbolDocumental
 from asistente.capacidades.documentos import lectura, tramites
 from asistente.capacidades.documentos.lectura import (
     MAX_SCAN_PAGES,
+    CeldaLayout,
     DocumentoEscaneadoError,
+    DocumentoEstructurado,
     DocumentoNoLegibleError,
+    TablaReconstruida,
     decode_upload,
     extract_text,
+    extraer_documento_estructurado,
     normalizar_pasaje,
+    reconstruir_layout_geometrico,
     tipo_de_imagen,
 )
 
@@ -57,6 +62,8 @@ SALIDA_EXTRAER: dict[str, Any] = {
         "texto": {"type": "string"},
         "paginas": {"type": "integer", "minimum": 0},
         "tipo_medio": {"type": ["string", "null"]},
+        "motor_layout": {"type": ["string", "null"]},
+        "tablas": {"type": "array", "items": {"type": "object"}},
     },
     "required": ["lectura", "texto", "paginas"],
 }
@@ -96,7 +103,10 @@ SALIDA_LEER: dict[str, Any] = {
         "lectura": {"type": "string", "enum": ["texto", "imagen"]},
         "paginas": {"type": "integer", "minimum": 0},
         "texto": {"type": "string"},
-        "lecturas": {"type": "array", "items": {"type": "object"}, "maxItems": 2},
+        "motor_layout": {"type": "string"},
+        "tablas": {"type": "array", "items": {"type": "object"}},
+        "bloques_bbox": {"type": "array", "items": {"type": "object"}},
+        "lecturas": {"type": "array", "items": {"type": "object"}, "maxItems": 1},
     },
     "required": ["lectura", "paginas", "texto", "lecturas"],
 }
@@ -113,18 +123,40 @@ def _extraer_texto(args: Mapping[str, Any], ctx: ContextoPeticion) -> ResultadoC
     imagen = tipo_de_imagen(data)
     if imagen is not None:
         return ResultadoCapacidad(
-            datos={"lectura": "imagen", "texto": "", "paginas": 1, "tipo_medio": imagen}, resumen="imagen"
+            datos={
+                "lectura": "imagen",
+                "texto": "",
+                "paginas": 1,
+                "tipo_medio": imagen,
+                "motor_layout": None,
+                "tablas": [],
+            },
+            resumen="imagen",
         )
     try:
-        texto, paginas = extract_text(data, nombre)
+        doc = extraer_documento_estructurado(data, nombre)
     except DocumentoEscaneadoError as exc:
         return ResultadoCapacidad(
-            datos={"lectura": "imagen", "texto": "", "paginas": exc.paginas, "tipo_medio": "application/pdf"},
+            datos={
+                "lectura": "imagen",
+                "texto": "",
+                "paginas": exc.paginas,
+                "tipo_medio": "application/pdf",
+                "motor_layout": None,
+                "tablas": [],
+            },
             resumen="pdf escaneado",
         )
     return ResultadoCapacidad(
-        datos={"lectura": "texto", "texto": texto, "paginas": paginas, "tipo_medio": None},
-        resumen=f"{paginas} páginas de texto",
+        datos={
+            "lectura": "texto",
+            "texto": doc.markdown,
+            "paginas": doc.paginas,
+            "tipo_medio": None,
+            "motor_layout": doc.motor,
+            "tablas": [t.a_dict() for t in doc.tablas],
+        },
+        resumen=f"{doc.paginas} páginas layout ({doc.motor}, {len(doc.tablas)} tablas)",
     )
 
 
@@ -147,7 +179,6 @@ def _leer_campos(args: Mapping[str, Any], ctx: ContextoPeticion) -> ResultadoCap
         max_paginas_escaneo=int(args.get("max_paginas_escaneo", MAX_SCAN_PAGES)),
         aviso_escaneo_largo=str(args["aviso_escaneo_largo"]) if "aviso_escaneo_largo" in args else None,
     )
-    # A reading that is not an object reads as an empty one (the domain finds nothing in it).
     leido["lecturas"] = [raw if isinstance(raw, dict) else {} for raw in leido["lecturas"]]
     return ResultadoCapacidad(datos=leido, resumen=f"{len(leido['lecturas'])} lectura(s) de {leido['lectura']}")
 

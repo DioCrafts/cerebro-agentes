@@ -50,7 +50,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from asistente.nucleo.modulos.contrato import AvisoModulo, ContextoModulo
 
 if TYPE_CHECKING:
-    from asistente.nucleo.decision.schemas import CaseState
+    from asistente.nucleo.gemelo.modelo import GemeloDigital
     from asistente.nucleo.modulos.puentes import PropuestaHecho
     from asistente.nucleo.proactive.store import NotificationStore
 
@@ -97,7 +97,7 @@ class GanchosAgente:
     hechos_estructurados: Mapping[str, Callable[[Any], str]] = field(default_factory=dict)
 
 
-Puente = Callable[["CaseState", dict[str, Any], date], "PropuestaHecho | None"]
+Puente = Callable[["GemeloDigital", dict[str, Any], date], "PropuestaHecho | None"]
 
 
 @dataclass(frozen=True)
@@ -205,21 +205,21 @@ def directas_de(modulo: Any) -> tuple[str, ...]:
     return ganchos_de(modulo).agente.directas
 
 
-def proxima_revision_de_caso(modulo: Any, case: CaseState, *, hoy: date) -> date | None:
-    """The next wake-up of a domain for a case, without producing or storing any notice (cheap)."""
+def proxima_revision_de_caso(modulo: Any, gemelo: GemeloDigital, *, hoy: date) -> date | None:
+    """The next wake-up of a domain for a digital twin, without producing or storing any notice (cheap)."""
     ganchos = ganchos_de(modulo)
     if ganchos.bandeja is not None:
         propia_caso = ganchos.bandeja.proxima_revision
         if propia_caso is None:
             return None
-        valor = propia_caso(case, hoy=hoy)
+        valor = propia_caso(gemelo, hoy=hoy)
         return valor if isinstance(valor, date) and valor > hoy else None
     propia = ganchos.eventos.proxima_revision
     if propia is None:
         return None
     from asistente.nucleo.modulos.perfil import perfil_de
 
-    valor = propia(ContextoModulo(perfil=perfil_de(case), hoy=hoy, case_id=case.case_id))
+    valor = propia(ContextoModulo(perfil=perfil_de(gemelo), hoy=hoy, case_id=gemelo.gemelo_id))
     return valor if isinstance(valor, date) and valor > hoy else None
 
 

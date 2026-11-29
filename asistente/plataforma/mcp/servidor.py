@@ -80,7 +80,7 @@ class ContextoServidor:
     """What one served case needs: its stores, and the day (injectable for tests)."""
 
     case_id: str
-    cases: Any  # SQLiteCaseStateStore
+    cases: Any  # AlmacenGemelo
     acciones: AccionStore
     auth: Any | None = None
     hoy: Callable[[], date] = field(default=date.today)
@@ -88,7 +88,7 @@ class ContextoServidor:
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
     def caso(self) -> Any:
-        case = self.cases.get_case(self.case_id)
+        case = self.cases.obtener(self.case_id)
         if case is None:
             raise LookupError(self.case_id)
         return case
@@ -135,10 +135,12 @@ def _de_modulo(ctx: ContextoServidor, modulo: Modulo, herramienta: HerramientaMo
         if herramienta.efecto == "actua":
             return _pendiente(ctx, modulo, herramienta, args)
         retenidos: list[Any] = []
+        caso = ctx.caso()
         contexto = ContextoModulo(
-            perfil=perfil_de(ctx.caso()),
+            perfil=perfil_de(caso),
             hoy=ctx.hoy(),
             case_id=ctx.case_id,
+            gemelo=caso,
             # A draft may be computed; its writes are only captured (see the module docstring).
             registrar=retenidos.append if herramienta.efecto == "prepara" else None,
         )
@@ -234,7 +236,7 @@ def llamar(ctx: ContextoServidor, nombre: str, argumentos: Mapping[str, Any] | N
         return Respuesta(f"Herramienta no disponible: {nombre}.", es_error=True)
     try:
         tamano = len(json.dumps(args, ensure_ascii=False, default=str).encode("utf-8"))
-    except TypeError, ValueError:
+    except (TypeError, ValueError):
         return Respuesta("Los argumentos no son JSON válido.", es_error=True)
     if tamano > MAX_ARGUMENTOS_BYTES:
         return Respuesta("Los argumentos son demasiado grandes.", es_error=True)
@@ -249,7 +251,7 @@ def llamar(ctx: ContextoServidor, nombre: str, argumentos: Mapping[str, Any] | N
         logger.exception("MCP server: tool %s failed", nombre)
         respuesta = Respuesta(f"La herramienta falló: {type(exc).__name__}.", es_error=True)
     try:
-        ctx.cases.append_audit_event(
+        ctx.cases.registrar_auditoria(
             ctx.case_id,
             {
                 "event_type": "mcp_herramienta",

@@ -27,7 +27,7 @@ from asistente.plataforma.ops.vigia import vigilado
 logger = logging.getLogger(__name__)
 
 BOE = "https://www.boe.es"
-ASUNTO_FORMATOS = "HaciendaGPT: un formato externo ha dejado de entenderse"
+ASUNTO_FORMATOS = "Asistente: un formato externo ha dejado de entenderse"
 PRECIOS_MAX_DIAS = 120
 
 

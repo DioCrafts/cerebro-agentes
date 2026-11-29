@@ -3,8 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from asistente.nucleo.decision.interpreter import QuestionPrompt
-from asistente.nucleo.decision.schemas import CaseState
 from asistente.nucleo.decision.taxonomy import SupportedIntent, blocking_facts_for_intent
+from asistente.nucleo.gemelo.modelo import GemeloDigital
 
 
 @dataclass(frozen=True)
@@ -49,15 +49,15 @@ class QuestionPolicy:
 
     def select_next_questions(
         self,
-        case_state: CaseState,
+        gemelo: GemeloDigital,
         intent: SupportedIntent,
         candidate_questions: list[QuestionPrompt],
         max_questions: int = 1,
     ) -> QuestionPolicyResult:
         critical = set(blocking_facts_for_intent(intent))
-        known_facts = {fact.name for fact in case_state.facts}
-        gave_up = set(case_state.gave_up_facts)
-        ask_counts = dict(case_state.ask_counts)
+        known_facts = {fact.name for fact in gemelo.facts}
+        gave_up = set(gemelo.gave_up_facts)
+        ask_counts = dict(gemelo.ask_counts)
 
         newly_gave_up: list[str] = []
 

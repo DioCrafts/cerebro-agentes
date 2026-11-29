@@ -6,7 +6,7 @@ Uso::
     python -m asistente.plataforma.cli.benchmark_recuperacion_fiscal --real --indice data/indice --variantes denso,rrf
     # Compara modelos de embeddings sobre los mismos fragmentos (recalcula los vectores con cada uno):
     python -m asistente.plataforma.cli.benchmark_recuperacion_fiscal --real --indice data/indice --variantes denso,rrf \
-        --modelo-embeddings data/models/qwen3-emb-mlx-bf16 --modelo-embeddings data/models/f2llm-v2-0.6b-mlx-bf16
+        --modelo-embeddings BAAI/bge-m3 --modelo-embeddings intfloat/multilingual-e5-large
 
 Datos (versionados en ``eval_data/recuperacion/``):
 
@@ -25,9 +25,9 @@ Datos (versionados en ``eval_data/recuperacion/``):
   no recuperación, así que aquí se convierten en preguntas de normativa.
 
 Variantes: ``denso`` y ``rrf`` son lo que recupera la herramienta ``buscar_fuentes`` del
-agente (:class:`~asistente.conocimiento.indice.buscador.SqliteCorpusSearcher` sobre un
-``IndiceHibrido`` en memoria: búsqueda densa o fusión RRF de ``sqlite-vec`` y FTS5, y
-saneado), con ``BM25_ENABLED`` apagado y encendido.
+agente (:class:`~asistente.conocimiento.indice.buscador.LanceCorpusSearcher` sobre un
+``IndiceLance``: búsqueda densa prefiltrada o fusión RRF columnar + BM25 y reranking de
+2.ª etapa), con ``BM25_ENABLED`` apagado y encendido.
 ``pageindex`` navega el árbol de headings con un LLM. El buscador del agente no se
 abstiene por sí solo (eso lo decide la puerta de grounding sobre lo que cita el
 modelo), así que sus abstenciones salen a 0 %.
@@ -78,8 +78,8 @@ from asistente.conocimiento.llm.arbol import (
 )
 
 if TYPE_CHECKING:
-    from asistente.conocimiento.indice.almacen import IndiceHibrido
-    from asistente.conocimiento.indice.buscador import SqliteCorpusSearcher
+    from asistente.conocimiento.indice.almacen import IndiceLance
+    from asistente.conocimiento.indice.buscador import LanceCorpusSearcher
     from asistente.conocimiento.llm.embeddings import Embedder
 
 RAIZ = Path(__file__).resolve().parents[3]
@@ -161,10 +161,10 @@ def leer_corpus_de_indice(ruta: Path, *, aeat: bool = True) -> list[tuple[Fragme
     AEAT pages compete too, as they do in production (``norma="AEAT"``; the page is scored by its hash). The
     stored vectors are kept, so the benchmark ranks with exactly what production ranks with.
     """
-    from asistente.conocimiento.indice.almacen import IndiceHibrido
+    from asistente.conocimiento.indice.almacen import IndiceLance
 
     pares = []
-    with IndiceHibrido(_ruta_sqlite(ruta), solo_lectura=True) as indice:
+    with IndiceLance(_ruta_sqlite(ruta), solo_lectura=True) as indice:
         for f, vector in indice.recorrer(con_vectores=True):
             fuente = str(f.fuente or f.metadatos.get("source_file") or f.metadatos.get("source") or "")
             doc = FragmentoRecuperado(texto=f.texto, metadatos={**f.metadatos, "source_file": fuente}, id=f.chunk_id)
@@ -248,7 +248,7 @@ def es_cita_correcta(doc: FragmentoRecuperado, espera: dict) -> bool:
 
 
 # --------------------------------------------------------------------------
-# Los buscadores: el del agente (SqliteCorpusSearcher), denso o híbrido
+# Los buscadores: el del agente (LanceCorpusSearcher), denso o híbrido
 # --------------------------------------------------------------------------
 
 #: ``denso`` and ``rrf`` are the agent's searcher with ``BM25_ENABLED`` off and on; ``pageindex`` is the tree.
@@ -296,10 +296,9 @@ def construir_indice(
     corpus: Sequence[FragmentoRecuperado],
     embeddings: Embedder,
     vectores: Sequence[list[float] | None] | None = None,
-) -> IndiceHibrido:
-    """The corpus in an in-memory :class:`IndiceHibrido`: the stored vectors of the real index or, without them,
-    the embedder's. Dense search (``sqlite-vec``) and FTS5 are the production code."""
-    from asistente.conocimiento.indice.almacen import Fragmento, IndiceHibrido
+) -> IndiceLance:
+    """Build in-memory `IndiceLance` with stored or freshly computed vectors."""
+    from asistente.conocimiento.indice.almacen import Fragmento, IndiceLance
 
     if vectores is None or any(v is None for v in vectores):
         vectores = embeddings.embed_documents([d.texto for d in corpus])
@@ -309,19 +308,15 @@ def construir_indice(
         )
         for i, d in enumerate(corpus)
     ]
-    indice = IndiceHibrido(":memory:")
+    indice = IndiceLance(":memory:")
     indice.anadir(fragmentos, [list(v) for v in vectores if v is not None])
     return indice
 
 
 class RecuperadorAgente:
-    """A ``denso`` / ``rrf`` variant: exactly what the agent's ``buscar_fuentes`` tool retrieves.
+    """`LanceCorpusSearcher` wrapper for retrieval benchmarking."""
 
-    :class:`SqliteCorpusSearcher` with no filters: the first ``k`` of the ranking (dense, or the RRF of dense and
-    FTS5), sanitized. It never abstains on its own: in the agent, abstaining is the grounding gate's call.
-    """
-
-    def __init__(self, buscador: SqliteCorpusSearcher, k: int = 3) -> None:
+    def __init__(self, buscador: LanceCorpusSearcher, k: int = 3) -> None:
         self.buscador = buscador
         self.k = k
 
@@ -331,22 +326,21 @@ class RecuperadorAgente:
         return list(self.buscador.search(consulta, k=self.k, filters=SearchFilters()))
 
     def ranking(self, consulta: str, profundidad: int) -> list[FragmentoRecuperado]:
-        """The first ``profundidad`` of the same ranking, unfiltered and unsanitized (diagnosis)."""
         return self.buscador.primera_etapa(consulta, profundidad)
 
 
 def construir_buscador(
-    indice: IndiceHibrido,
+    indice: IndiceLance,
     embeddings: Embedder,
     *,
     k: int,
     hibrido: bool = False,
-    peso_denso: float = 0.9,
-    peso_lexico: float = 0.1,
+    peso_denso: float = 0.85,
+    peso_lexico: float = 0.15,
 ) -> RecuperadorAgente:
-    from asistente.conocimiento.indice.buscador import SqliteCorpusSearcher
+    from asistente.conocimiento.indice.buscador import LanceCorpusSearcher
 
-    buscador = SqliteCorpusSearcher(
+    buscador = LanceCorpusSearcher(
         indice,
         embeddings,
         hibrido=hibrido,
@@ -356,35 +350,22 @@ def construir_buscador(
     return RecuperadorAgente(buscador=buscador, k=k)
 
 
-# --------------------------------------------------------------------------
-# Ranking: en qué puesto queda la cita correcta
-# --------------------------------------------------------------------------
-
-#: Profundidades a las que se mide el recall del ranking. 3 y 6 rondan las k del agente; 30 y 50 dicen si una cita
-#: que no entra está cerca o no aparece.
 PROFUNDIDADES = (1, 3, 10, 30, 50)
 
 
 def rango_en_ranking(recuperador: RecuperadorAgente, consulta: str, espera: dict, profundidad: int = 50) -> int | None:
-    """Posición (desde 1) del primer fragmento correcto en el ranking, o ``None`` si queda más abajo."""
     for posicion, doc in enumerate(recuperador.ranking(consulta, profundidad), start=1):
         if es_cita_correcta(doc, espera):
             return posicion
     return None
 
 
-def similitud_maxima(indice: IndiceHibrido, embeddings: Embedder, consulta: str) -> float:
-    """Coseno del vecino denso más cercano (``sqlite-vec`` da la distancia coseno, 1 - coseno)."""
+def similitud_maxima(indice: IndiceLance, embeddings: Embedder, consulta: str) -> float:
     aciertos = indice.buscar_denso(embeddings.embed_query(consulta), k=1)
     return round(1.0 - aciertos[0].puntuacion, 4) if aciertos else 0.0
 
 
 def auroc(positivos: Sequence[float], negativos: Sequence[float]) -> float | None:
-    """Probabilidad de que un positivo puntúe más que un negativo (empates cuentan medio); ``None`` sin datos.
-
-    Aquí los positivos son las consultas con respuesta en el corpus y los negativos las que no la tienen:
-    1,0 quiere decir que un umbral sobre la puntuación las separa del todo; 0,5, que no las distingue.
-    """
     if not positivos or not negativos:
         return None
     ganados = sum((p > n) + 0.5 * (p == n) for p in positivos for n in negativos)
@@ -393,7 +374,7 @@ def auroc(positivos: Sequence[float], negativos: Sequence[float]) -> float | Non
 
 def diagnosticar_ranking(
     recuperador: RecuperadorAgente,
-    indice: IndiceHibrido,
+    indice: IndiceLance,
     embeddings: Embedder,
     consultas: Sequence[dict],
     *,
@@ -817,9 +798,8 @@ class _OpenAITexto:
     type=click.Path(path_type=Path, exists=True, file_okay=False),
     multiple=True,
     help=(
-        "Con --real: directorio de un modelo MLX de embeddings con el que recalcular los vectores del corpus. "
-        "Repetible: mide cada modelo sobre los mismos fragmentos y termina con una tabla "
-        "comparativa."
+        "Con --real: ruta o identificador de un modelo ONNX/FastEmbed de embeddings con el que recalcular los vectores "
+        "del corpus. Repetible: mide cada modelo sobre los mismos fragmentos y termina con una tabla comparativa."
     ),
 )
 @click.option("--salida", type=click.Path(path_type=Path), default=None, help="Guarda el JSON completo.")

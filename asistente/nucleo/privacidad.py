@@ -1,8 +1,8 @@
 """Deterministic privacy gates for the user's words (no model involved).
 
 Two users: the conversation memory (:mod:`asistente.nucleo.recuerdos`) runs every user message through here before
-it is handed to Hindsight, and the household council (:mod:`asistente.nucleo.consejo`) masks what it shows its
-members. The rules:
+it is stored in ``GrafoMemoriaBitemporal``, and the household council (:mod:`asistente.nucleo.consejo`) masks what it
+shows its members. The rules:
 
 * **Credentials are never stored.** Passwords, PINs, CVVs, one-time codes, tokens, API keys and private keys
   are replaced by :data:`SECRETO`; a message that still carries one is not remembered.

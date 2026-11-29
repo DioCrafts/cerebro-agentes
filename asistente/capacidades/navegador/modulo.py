@@ -83,7 +83,7 @@ def descargar_consumo_datadis(args: Mapping[str, Any], ctx: ContextoModulo) -> R
         f"He preparado la descarga de tu consumo horario de Datadis para {suministro}, del {desde:%d-%m-%Y} "
         f"al {hasta:%d-%m-%Y} (tarea {tarea.id}).\n"
         "Para empezar, abre «Navegador» y pulsa «Empezar»: se abrirá Datadis y tendrás que iniciar sesión tú. "
-        "HaciendaGPT no ve, no guarda y no envía a ningún modelo tu contraseña. Después descargaré el CSV y lo "
+        "El asistente no ve, no guarda y no envía a ningún modelo tu contraseña. Después descargaré el CSV y lo "
         "importaré en el módulo de luz. En Datadis no se cambia nada."
     )
     return ResultadoHerramienta(contenido=contenido, resumen=f"Descarga de Datadis preparada ({tarea.id})")
@@ -122,7 +122,7 @@ def encargar_mision(args: Mapping[str, Any], ctx: ContextoModulo) -> ResultadoHe
 def presentar_tramite(args: Mapping[str, Any], ctx: ContextoModulo) -> ResultadoHerramienta:
     """Never submits: in this version submitting, signing and paying are not implemented at all."""
     return _error(
-        "No implementado: HaciendaGPT no firma, no presenta y no paga trámites. El formulario quedó preparado y "
+        "No implementado: el asistente no firma, no presenta y no paga trámites. El formulario quedó preparado y "
         "revisado; preséntalo tú en la sede (en la ventana del navegador o entrando de nuevo)."
     )
 
@@ -181,7 +181,7 @@ def herramientas() -> list[HerramientaModulo]:
                 name=HERRAMIENTA_PRESENTAR,
                 description=(
                     "Presentar un trámite que el agente con navegador dejó preparado. No implementado: "
-                    "HaciendaGPT nunca firma, presenta ni paga; el usuario lo presenta él mismo."
+                    "el asistente nunca firma, presenta ni paga; el usuario lo presenta él mismo."
                 ),
                 input_schema={"type": "object", "properties": {"tarea_id": {"type": "string"}}},
             ),

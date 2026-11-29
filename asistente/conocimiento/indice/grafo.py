@@ -36,7 +36,7 @@ from asistente.conocimiento.boe.referencias import (
     referencias_doctrina,
     titulo_canonico,
 )
-from asistente.conocimiento.indice.almacen import AristaNorma, FilaReferencia, IndiceHibrido, Precepto
+from asistente.conocimiento.indice.almacen import AristaNorma, FilaReferencia, IndiceLance, Precepto
 
 logger = logging.getLogger(__name__)
 
@@ -191,7 +191,7 @@ def referencias_de_doctrina(fragmentos: Iterable[Any]) -> tuple[list[FilaReferen
     return filas, ids
 
 
-def referencias_guardadas(indice: IndiceHibrido) -> list[FilaReferencia]:
+def referencias_guardadas(indice: IndiceLance) -> list[FilaReferencia]:
     """Las referencias de todo lo que el índice ya guarda: las versiones de los artículos y los fragmentos de
     doctrina. Para migrar un índice del esquema 2 sin releer el corpus."""
     filas: list[FilaReferencia] = []
@@ -227,7 +227,7 @@ class InformeGrafo:
     desarrollos: list[tuple[str, str]] = field(default_factory=list)
 
 
-def catalogo_de(indice: IndiceHibrido) -> Catalogo:
+def catalogo_de(indice: IndiceLance) -> Catalogo:
     return Catalogo.de(FichaNorma.desde_titulo(boe, titulo, sigla) for boe, sigla, titulo in indice.fichas_de_normas())
 
 
@@ -299,7 +299,7 @@ def resolver_aristas(catalogo: Catalogo, filas: Iterable[FilaReferencia]) -> lis
     ]
 
 
-def construir_grafo(indice: IndiceHibrido) -> InformeGrafo:
+def construir_grafo(indice: IndiceLance) -> InformeGrafo:
     """Rehace el grafo entero a partir de las referencias guardadas y los títulos de las normas del índice."""
     catalogo = catalogo_de(indice)
     filas = indice.referencias()
@@ -353,7 +353,7 @@ class Coincidencia:
 class NavegadorNorma:
     """Las consultas del grafo de la norma sobre un índice. Rehace el grafo si la ingesta lo dejó pendiente."""
 
-    def __init__(self, indice: IndiceHibrido) -> None:
+    def __init__(self, indice: IndiceLance) -> None:
         self._indice = indice
         self._catalogo: Catalogo | None = None
         # The agent, the researcher's threads and the council share one searcher: one rebuild at a time.
@@ -540,7 +540,7 @@ class NavegadorNorma:
         aguja = " ".join(texto.split()) if exacto else plano(texto)
         coincidencias: list[Coincidencia] = []
         for fila in filas:
-            precepto = IndiceHibrido.precepto_de_fila(fila)
+            precepto = IndiceLance.precepto_de_fila(fila)
             parrafos = tuple(
                 p for p in precepto.texto.split("\n") if aguja in (" ".join(p.split()) if exacto else plano(p))
             )

@@ -43,7 +43,7 @@ from asistente.nucleo.consejo.contrato import (
     Ranking,
 )
 from asistente.nucleo.consejo.deteccion import Deteccion
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo.almacen import AlmacenGemelo
 from asistente.plataforma.api import sse
 from asistente.plataforma.api.security import require_api_key
 from asistente.plataforma.auth.deps import CaseAccess, get_case_access, require_case_access
@@ -194,20 +194,20 @@ def vista(registro: Registro, *, confirmada_ahora: bool | None = None) -> Sesion
     )
 
 
-def build_router(*, get_case_store: Callable[[], SQLiteCaseStateStore]) -> APIRouter:
+def build_router(*, get_case_store: Callable[[], AlmacenGemelo]) -> APIRouter:
     router = APIRouter(tags=["consejo"])
-    case_store_dep = Annotated[SQLiteCaseStateStore, Depends(get_case_store)]
+    case_store_dep = Annotated[AlmacenGemelo, Depends(get_case_store)]
     access_dep = Annotated[CaseAccess, Depends(get_case_access)]
     guarded = [Depends(require_api_key), Depends(require_case_access)]
 
-    def _servicio(cases: SQLiteCaseStateStore) -> Any:
+    def _servicio(cases: AlmacenGemelo) -> Any:
         from asistente.nucleo.consejo.servicio import servicio_para
 
         return servicio_para(cases.db_path)
 
-    def _caso(case_id: str, cases: SQLiteCaseStateStore, access: CaseAccess) -> Any:
+    def _caso(case_id: str, cases: AlmacenGemelo, access: CaseAccess) -> Any:
         access.check(case_id)
-        case = cases.get_case(case_id)
+        case = cases.obtener(case_id)
         if case is None:
             raise HTTPException(status_code=404, detail="case not found")
         return case

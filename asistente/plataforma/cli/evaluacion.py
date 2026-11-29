@@ -598,13 +598,13 @@ def importar_dgt_cmd(dataset: Path, destino: Path, sobrescribir: bool) -> None:
 @_DB
 def senales(db_path: str) -> None:
     """Señales automáticas de todos los expedientes (solo recuentos, sin contenido)."""
-    from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
     from asistente.nucleo.evaluacion.senales import agregar, senales_de_auditoria
+    from asistente.nucleo.gemelo.almacen import AlmacenGemelo
 
-    cases = SQLiteCaseStateStore(db_path)
+    cases = AlmacenGemelo(db_path)
     todas = []
-    for case in cases.list_all_cases():
-        todas.extend(senales_de_auditoria(cases.list_audit_events(case.case_id)))
+    for case in cases.listar_todos():
+        todas.extend(senales_de_auditoria(cases.listar_auditoria(case.gemelo_id)))
     click.echo(json.dumps(agregar(todas), ensure_ascii=False, indent=2))
 
 
@@ -614,10 +614,10 @@ def casos() -> None:
 
 
 def _stores(db_path: str):
-    from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
     from asistente.nucleo.evaluacion.captura import FeedbackStore
+    from asistente.nucleo.gemelo.almacen import AlmacenGemelo
 
-    cases = SQLiteCaseStateStore(db_path)
+    cases = AlmacenGemelo(db_path)
     return cases, FeedbackStore(db_path)
 
 
@@ -744,7 +744,7 @@ def promover(
     reales = privado.store_de(db_path)
     if reales.get(caso.id) is not None:
         raise click.ClickException(f"Ya hay un caso real aceptado con id «{caso.id}».")
-    case = cases.get_case(registro.case_id) if registro.case_id else None
+    case = cases.obtener(registro.case_id) if registro.case_id else None
     candidatos = revision.candidatos_para(db_path)
     de_feedback = candidatos.de_feedback(registro.id)
     reales.guardar(
@@ -795,10 +795,10 @@ def descartar(db_path: str, feedback_id: str) -> None:
 
 
 def _candidatos(db_path: str):
-    from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
     from asistente.nucleo.evaluacion.revision import CandidatoStore
+    from asistente.nucleo.gemelo.almacen import AlmacenGemelo
 
-    return SQLiteCaseStateStore(db_path), CandidatoStore(db_path)
+    return AlmacenGemelo(db_path), CandidatoStore(db_path)
 
 
 @casos.command()
@@ -810,7 +810,7 @@ def detectar(db_path: str) -> None:
     cases, store = _candidatos(db_path)
     nuevos = 0
     for consentimiento in store.consentimientos():
-        case = cases.get_case(consentimiento.case_id)
+        case = cases.obtener(consentimiento.case_id)
         if case is not None:
             nuevos += len(detectar_en_caso(store, cases, case, user_id=case.user_id))
     click.echo(f"{nuevos} candidatos nuevos de {len(store.consentimientos())} expedientes con aprendizaje activado.")
@@ -879,7 +879,7 @@ def aceptar(db_path: str, candidato_id: str, desde: Path, aunque_no_reproduzca: 
         raise click.ClickException(f"La edición no es válida: {exc}") from exc
     if aunque_no_reproduzca:
         edicion = edicion.model_copy(update={"aunque_no_reproduzca": True})
-    case = cases.get_case(elegido.case_id) if elegido.case_id else None
+    case = cases.obtener(elegido.case_id) if elegido.case_id else None
     nombres = nombres_de_perfil([(f.name, f.value) for f in case.facts] if case is not None else [])
     try:
         real = aceptar_candidato(store, elegido, edicion, revisor="operador", cases=cases, nombres=nombres)

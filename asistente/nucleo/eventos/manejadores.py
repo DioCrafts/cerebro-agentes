@@ -24,8 +24,8 @@ from datetime import date
 import logging
 from typing import Any
 
-from asistente.nucleo.decision.schemas import CaseState
 from asistente.nucleo.eventos.tipos import INDICE_PUBLICADO, Evento
+from asistente.nucleo.gemelo.modelo import GemeloDigital
 from asistente.nucleo.modulos.contrato import AvisoModulo, ContextoModulo
 from asistente.nucleo.modulos.ganchos import Ganchos, ganchos_de, proxima_revision_de_caso
 from asistente.nucleo.proactive.store import NotificationStore
@@ -108,8 +108,10 @@ def _proxima(avisos: Sequence[Any], ganchos: Ganchos, contexto: ContextoModulo) 
     return min(futuras, default=None)
 
 
-def despertar_modulo(modulo: Any, evento: Evento, case: CaseState, *, hoy: date, store: NotificationStore) -> Resultado:
-    """Run ``modulo`` for ``case`` because of ``evento``. Exceptions propagate (the bus retries)."""
+def despertar_modulo(
+    modulo: Any, evento: Evento, gemelo: GemeloDigital, *, hoy: date, store: NotificationStore
+) -> Resultado:
+    """Run ``modulo`` for ``gemelo`` because of ``evento``. Exceptions propagate (the bus retries)."""
     refresco = REFRESCOS.get(evento.tipo)
     if refresco is not None:
         refresco()
@@ -117,25 +119,25 @@ def despertar_modulo(modulo: Any, evento: Evento, case: CaseState, *, hoy: date,
     if ganchos.bandeja is not None:
         bandeja = ganchos.bandeja
         if bandeja.al_evento is not None:
-            propios = bandeja.al_evento(evento, case, hoy=hoy, store=store)
+            propios = bandeja.al_evento(evento, gemelo, hoy=hoy, store=store)
             if propios is not None:
                 return Resultado(avisos=int(propios))
-        por_tipo = bandeja.ejecutar(case, hoy=hoy, store=store)
-        proxima = bandeja.proxima_revision(case, hoy=hoy) if bandeja.proxima_revision is not None else None
+        por_tipo = bandeja.ejecutar(gemelo, hoy=hoy, store=store)
+        proxima = bandeja.proxima_revision(gemelo, hoy=hoy) if bandeja.proxima_revision is not None else None
         return Resultado(avisos=sum(int(n) for n in dict(por_tipo).values()), proxima_revision=proxima)
 
     from asistente.nucleo.modulos.perfil import perfil_de
 
-    contexto = ContextoModulo(perfil=perfil_de(case), hoy=hoy, case_id=case.case_id)
+    contexto = ContextoModulo(perfil=perfil_de(gemelo), hoy=hoy, case_id=gemelo.gemelo_id, gemelo=gemelo)
     al_evento = ganchos.eventos.al_evento
     avisos = list(al_evento(evento, contexto) if al_evento is not None else modulo.avisos(contexto))
-    creados = guardar_avisos(case.case_id, modulo, avisos, store)
+    creados = guardar_avisos(gemelo.gemelo_id, modulo, avisos, store)
     return Resultado(avisos=creados, proxima_revision=_proxima(avisos, ganchos, contexto))
 
 
-def proxima_revision_de(modulo: Any, case: CaseState, *, hoy: date) -> date | None:
+def proxima_revision_de(modulo: Any, gemelo: GemeloDigital, *, hoy: date) -> date | None:
     """Cheap recomputation for the daily reconciliation: no notices are produced or stored."""
-    return proxima_revision_de_caso(modulo, case, hoy=hoy)
+    return proxima_revision_de_caso(modulo, gemelo, hoy=hoy)
 
 
 __all__ = [

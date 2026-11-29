@@ -45,8 +45,8 @@ from asistente.nucleo.agent.verifier import (
     retirar_afirmaciones,
 )
 from asistente.nucleo.cerebro.contrato import InformeCerebro
-from asistente.nucleo.decision.schemas import CaseState
 from asistente.nucleo.evaluacion.variantes import prompt_activo
+from asistente.nucleo.gemelo.modelo import GemeloDigital
 from asistente.nucleo.memoria.agente import MemoriaAgente
 from asistente.nucleo.modulos.acciones import AccionPendiente
 from asistente.nucleo.modulos.contrato import Modulo
@@ -127,9 +127,7 @@ class AgentResult(BaseModel):
     provider: str
     model: str
     usage: dict[str, int] = Field(default_factory=dict)
-    # Present only when a case was attached AND a tool changed it; the caller persists it.
-    updated_case: CaseState | None = Field(default=None, exclude=True)
-    # Present when the Personal Digital Twin (GemeloDigital) was attached or updated during the turn.
+    # Present when the Personal Digital Twin (GemeloDigital) was attached and updated during the turn.
     updated_gemelo: Any | None = Field(default=None, exclude=True)
     # Calls to module tools that act outside the app: never executed, the caller stores them as pending.
     acciones_propuestas: list[AccionPendiente] = Field(default_factory=list, exclude=True)
@@ -137,12 +135,15 @@ class AgentResult(BaseModel):
     cerebro: InformeCerebro | None = None
 
 
-def _context_block(case: CaseState | None) -> str:
+def _context_block(gemelo: GemeloDigital | None) -> str:
     lines = [f"Fecha de hoy: {datetime.now(UTC).date().isoformat()}"]
-    if case is not None:
-        lines.append(f"Ejercicio del expediente: {case.tax_period} (jurisdicción {case.jurisdiction})")
-        if case.facts:
-            lines.append("Hechos conocidos: " + "; ".join(f"{fact.name}={fact.value}" for fact in case.facts))
+    if gemelo is not None:
+        ejercicio = str(gemelo.obtener_metadato_dominio("fiscal", "ejercicio") or "")
+        ambito = str(gemelo.obtener_metadato_dominio("fiscal", "ambito_territorial") or "ES")
+        if ejercicio:
+            lines.append(f"Ejercicio del expediente: {ejercicio} (ámbito {ambito})")
+        if gemelo.facts:
+            lines.append("Hechos conocidos: " + "; ".join(f"{fact.name}={fact.value}" for fact in gemelo.facts))
     return "<contexto>\n" + "\n".join(lines) + "\n</contexto>"
 
 
@@ -240,30 +241,14 @@ class TaxAgent:
         query: str,
         *,
         chat_history: list[dict[str, Any]] | None = None,
-        case: CaseState | None = None,
+        gemelo: GemeloDigital | None = None,
         on_event: Callable[[dict[str, Any]], None] | None = None,
         ledger: EvidenceLedger | None = None,
         briefing: str | None = None,
         critic: Callable[[str, list[Fragment], Toolbox], str | None] | None = None,
         modulos: Sequence[Modulo] | None = None,
     ) -> AgentResult:
-        """Answer ``query``. Raises :class:`ProviderError` if the agent model fails.
-
-        ``modulos`` are the household modules switched on for this user: they may propose values for tax facts
-        (``aceptar_propuesta``, :mod:`asistente.nucleo.modulos.propuestas_chat`). The tools of the modules flagged
-        ``herramientas_directas`` (the tax module) are the toolbox's own, offered right after the corpus search
-        (see :class:`~asistente.nucleo.agent.tools.Toolbox`). The other household modules are the brain's business.
-
-        Team mode passes three extras: a ``ledger`` already holding the
-        researchers' fragments, a ``briefing`` with their memos, and a
-        ``critic`` called once on the first draft — its objections, if any,
-        go back to the model before the answer is verified.
-
-        ``on_event`` receives progress events while the run is in flight
-        (``thinking`` / ``text_delta`` / ``tool_call`` / ``tool_result`` /
-        ``verifying`` / ``revising``), so a UI can show what the agent is doing instead of a
-        silent multi-minute wait. A failing callback never breaks the run.
-        """
+        """Answer ``query``. Raises :class:`ProviderError` if the agent model fails."""
 
         def emit(event_type: str, **data: Any) -> None:
             if on_event is None:
@@ -274,17 +259,14 @@ class TaxAgent:
                 logger.exception("agent progress callback failed")
 
         ledger = ledger if ledger is not None else self._nuevo_ledger()
-        # The user's remembered decisions (asistente/nucleo/memoria): two tools and a context block, only with a case.
-        memoria = MemoriaAgente.para(case, query=query, chat_history=chat_history)
-        # Tax facts the household modules propose (modulos/puentes.py): a context block and `aceptar_propuesta`.
-        propuestas = PropuestasChat.para(case, modulos, query=query, chat_history=chat_history)
+        memoria = MemoriaAgente.para(gemelo, query=query, chat_history=chat_history)
+        propuestas = PropuestasChat.para(gemelo, modulos, query=query, chat_history=chat_history)
         toolbox = Toolbox(
             searcher=self._searcher,
             ledger=ledger,
-            case=case,
+            gemelo=gemelo,
             default_k=self._default_k,
             graph=self._graph,
-            # What registrar_hechos may record: the user's own words, never a tool's or a document's.
             mensajes_usuario=mensajes_del_usuario(query, chat_history),
             extra=[
                 *(memoria.herramientas() if memoria is not None else ()),
@@ -296,19 +278,18 @@ class TaxAgent:
             memoria.vincular(toolbox)
         if propuestas is not None:
             propuestas.vincular(toolbox)
-        # The active prompt variant (asistente/nucleo/evaluacion/variantes.py); by default prompts.AGENT_SYSTEM_PROMPT.
-        system = prompt_activo("agente") + (CASE_TOOLS_ADDENDUM if case is not None else "")
+        system = prompt_activo("agente") + (CASE_TOOLS_ADDENDUM if gemelo is not None else "")
         bloque_propuestas = propuestas.contexto() if propuestas is not None else ""
         if bloque_propuestas and propuestas is not None:
             system += propuestas.addendum()
         conversation = self._provider.start(
             system=system,
             tools=toolbox.specs(),
-            history=chat_history or [],  # normalized by the provider
+            history=chat_history or [],
             user_message="\n\n".join(
                 part
                 for part in (
-                    _context_block(case),
+                    _context_block(gemelo),
                     memoria.contexto() if memoria is not None else "",
                     bloque_propuestas,
                     briefing,
@@ -329,7 +310,6 @@ class TaxAgent:
 
         def finish(**fields: Any) -> AgentResult:
             if truncated and fields.get("mode") is AgentMode.VERIFIED:
-                # A draft cut by max_tokens may have lost a caveat or a claim at its end: never fully verified.
                 fields["mode"] = AgentMode.PARTIALLY_VERIFIED
             if truncated and fields.get("mode") is not AgentMode.ABSTAINED:
                 fields["warnings"] = [*fields.get("warnings", []), TRUNCATED_WARNING]
@@ -340,7 +320,7 @@ class TaxAgent:
                 provider=self._provider.name,
                 model=self._provider.model,
                 usage=dict(usage),
-                updated_case=toolbox.case if toolbox.case_changed else None,
+                updated_gemelo=toolbox.gemelo if toolbox.gemelo_changed else None,
                 **fields,
             )
 
@@ -427,11 +407,16 @@ class TaxAgent:
                     continue
 
             emit("verifying", citations=len(fragments))
+            periodo_fiscal = (
+                str(gemelo.obtener_metadato_dominio("fiscal", "ejercicio") or "")
+                if gemelo is not None
+                else ""
+            )
             report = self._verifier.verify(
                 question=query,
                 answer=answer,
                 fragments=fragments,
-                fecha_caso=case.tax_period if case is not None else None,
+                fecha_caso=periodo_fiscal or None,
             )
 
             doctrine_conflicts, doctrine_warnings = _doctrine_issues(fragments, report)
@@ -551,14 +536,14 @@ class TeamAgent(TaxAgent):
         query: str,
         *,
         chat_history: list[dict[str, Any]] | None = None,
-        case: CaseState | None = None,
+        gemelo: GemeloDigital | None = None,
         on_event: Callable[[dict[str, Any]], None] | None = None,
         modulos: Sequence[Modulo] | None = None,
         **kwargs: Any,
     ) -> AgentResult:
         if self._mode == "never" or kwargs:
             return super().run(
-                query, chat_history=chat_history, case=case, on_event=on_event, modulos=modulos, **kwargs
+                query, chat_history=chat_history, gemelo=gemelo, on_event=on_event, modulos=modulos, **kwargs
             )
 
         def emit(event_type: str, **data: Any) -> None:
@@ -573,7 +558,7 @@ class TeamAgent(TaxAgent):
         plan: Plan | None = None
         if self._mode == "always" or len(tributos) >= 2:
             emit("team", stage="planning", agent="planificador", status="start")
-            plan = planificar(enrutado.para(self._provider, "equipo:planificador"), query, case)
+            plan = planificar(enrutado.para(self._provider, "equipo:planificador"), query, gemelo)
             emit("team", stage="planning", agent="planificador", status="done", complex=bool(plan and plan.compleja))
 
         if self._mode == "always" or (plan is not None and plan.compleja):
@@ -584,13 +569,13 @@ class TeamAgent(TaxAgent):
                 plan,
                 trigger,
                 chat_history=chat_history,
-                case=case,
+                gemelo=gemelo,
                 on_event=on_event,
                 emit=emit,
                 modulos=modulos,
             )
 
-        result = super().run(query, chat_history=chat_history, case=case, on_event=on_event, modulos=modulos)
+        result = super().run(query, chat_history=chat_history, gemelo=gemelo, on_event=on_event, modulos=modulos)
         # Escalate when the single agent ran into doctrine it could not settle.
         if result.conflicts and result.mode is not AgentMode.VERIFIED:
             emit("team", stage="escalation", agent="planificador", status="start")
@@ -611,14 +596,12 @@ class TeamAgent(TaxAgent):
                     plan,
                     "conflicto",
                     chat_history=chat_history,
-                    # Facts the first pass recorded must not be lost.
-                    case=result.updated_case or case,
+                    gemelo=result.updated_gemelo or gemelo,
                     on_event=on_event,
                     emit=emit,
                     modulos=modulos,
                 )
             except ProviderError as exc:
-                # The escalation failed: the first answer (already paid for) is still worth giving, with a warning.
                 logger.warning("team escalation failed: %s", exc)
                 emit("team", stage="escalation", agent="planificador", status="error")
                 result.warnings = [
@@ -629,8 +612,8 @@ class TeamAgent(TaxAgent):
                 return result
             for key, value in result.usage.items():
                 team_result.usage[key] = team_result.usage.get(key, 0) + value
-            if team_result.updated_case is None:
-                team_result.updated_case = result.updated_case
+            if team_result.updated_gemelo is None:
+                team_result.updated_gemelo = result.updated_gemelo
             return team_result
         return result
 
@@ -641,17 +624,17 @@ class TeamAgent(TaxAgent):
         trigger: str,
         *,
         chat_history: list[dict[str, Any]] | None,
-        case: CaseState | None,
+        gemelo: GemeloDigital | None,
         on_event: Callable[[dict[str, Any]], None] | None,
         emit: Callable[..., None],
         modulos: Sequence[Modulo] | None = None,
     ) -> AgentResult:
         ledger = self._nuevo_ledger()
         make_toolbox = new_toolbox_factory(
-            # The corpus searcher serialises itself (one lock per process, see SqliteCorpusSearcher): no per-run lock.
+            # Lock-free LanceCorpusSearcher runs parallel subagents without global serialization.
             searcher=self._searcher,
             ledger=ledger,
-            case=case,
+            gemelo=gemelo,
             default_k=self._default_k,
             graph=self._graph,
         )
@@ -659,7 +642,7 @@ class TeamAgent(TaxAgent):
             enrutado.para(self._provider, "equipo:investigador"),
             plan=plan,
             query=query,
-            case=case,
+            gemelo=gemelo,
             make_toolbox=make_toolbox,
             emit=emit,
             max_steps=self._subagent_max_steps,
@@ -671,7 +654,7 @@ class TeamAgent(TaxAgent):
             run = criticar(
                 enrutado.para(self._provider, "equipo:critico"),
                 query=query,
-                case=case,
+                gemelo=gemelo,
                 draft=draft,
                 fragments=fragments,
                 toolbox=make_toolbox(RESEARCH_TOOLS),
@@ -684,7 +667,7 @@ class TeamAgent(TaxAgent):
         result = super().run(
             query,
             chat_history=chat_history,
-            case=case,
+            gemelo=gemelo,
             on_event=on_event,
             ledger=ledger,
             briefing=render_briefing(runs),

@@ -45,7 +45,7 @@ logger = logging.getLogger(__name__)
 
 PREFIJO_MIEMBRO = "consejo:miembro:"
 PROPOSITO_PRESIDENTE = "consejo:presidente"
-FAMILIAS_CONOCIDAS = ("anthropic", "openai", "local")
+FAMILIAS_CONOCIDAS = ("anthropic", "openai", "gemini", "local")
 # The deeper reasoning effort alternated with the configured one when a single family serves the whole council.
 ESFUERZO_PROFUNDO = "xhigh"
 
@@ -145,7 +145,11 @@ def roles_configurados(texto: str | None = None) -> tuple[Rol, ...]:
 
 def familia_canonica(nombre: str) -> str:
     valor = nombre.strip().lower()
-    return "anthropic" if valor in ("anthropic", "claude") else valor
+    if valor in ("anthropic", "claude"):
+        return "anthropic"
+    if valor in ("gemini", "google"):
+        return "gemini"
+    return valor
 
 
 def familia_principal() -> str:
@@ -161,6 +165,8 @@ def familia_disponible(familia: str) -> bool:
         return bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"))
     if nombre == "openai":
         return bool(os.environ.get("OPENAI_API_KEY"))
+    if nombre == "gemini":
+        return bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
     if nombre == "local":
         return bool(str(getattr(settings, "LOCAL_LLM_MODEL", "") or "").strip())
     return False
@@ -225,9 +231,16 @@ def asignar_asientos(
             familia = familias[turno % len(familias)]
             turno += 1
         esfuerzo: str | None = None
-        if len(familias) == 1 and familia == "anthropic" and indice % 2 == 1:
-            base = (esfuerzo_base or str(getattr(settings, "ANTHROPIC_EFFORT", "high") or "high")).lower()
-            if base == "max":
+        if len(familias) == 1 and familia in ("anthropic", "gemini") and indice % 2 == 1:
+            por_defecto = (
+                getattr(settings, "GEMINI_THINKING_LEVEL", "high")
+                if familia == "gemini"
+                else getattr(settings, "ANTHROPIC_EFFORT", "high")
+            )
+            base = (esfuerzo_base or str(por_defecto or "high")).lower()
+            if familia == "gemini":
+                esfuerzo = None if base in ("xhigh", "max") else ESFUERZO_PROFUNDO
+            elif base == "max":
                 esfuerzo = None  # already the deepest: nothing deeper to alternate with
             elif base == ESFUERZO_PROFUNDO:
                 esfuerzo = "max"

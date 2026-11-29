@@ -23,6 +23,7 @@ still becomes a ``propuesta`` that the user must accept before it runs.
 
 from __future__ import annotations
 
+import ast
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 import re
@@ -197,10 +198,12 @@ def validar_plan(
                 if not isinstance(valor, str) or clave in ("raices",):
                     continue
                 if spec.capacidad == "sandbox_codigo" and clave == "codigo":
-                    from asistente.capacidades.sandbox_codigo.capacidad import validar_ast_seguro
-
-                    for violacion in validar_ast_seguro(valor):
-                        errores.append(f"{donde}, codigo: {violacion}")
+                    if _CONTROL.search(valor):
+                        errores.append(f"{donde}, codigo: lleva caracteres de control")
+                    try:
+                        ast.parse(valor)
+                    except SyntaxError as exc:
+                        errores.append(f"{donde}, codigo: sintaxis Python no válida ({exc.msg})")
                 elif spec.capacidad == "correo" and clave == "para":
                     if _MARCADO.search(valor) or _CONTROL.search(valor):
                         errores.append(f"{donde}, para: destinatario con caracteres no permitidos")

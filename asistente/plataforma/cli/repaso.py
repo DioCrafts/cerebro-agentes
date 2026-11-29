@@ -130,15 +130,14 @@ def ahora(
     frecuencia: str | None,
 ) -> None:
     """Hace la pasada ya (sin esperar a REPASO_DIA / REPASO_HORA), para uno o varios casos o para todos."""
-    from asistente.nucleo.decision.schemas import CaseStatus
-    from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+    from asistente.nucleo.gemelo.almacen import AlmacenGemelo
     from asistente.nucleo.repaso import servicio
 
     if not case_ids and not todos:
         raise click.UsageError("Indica --case <id> (repetible) o --todos.")
     ruta = db_path or str(settings.DECISION_STATE_DB_PATH)
     dia = hoy or datetime.now(UTC).astimezone(ZoneInfo("Europe/Madrid")).date()
-    casos = SQLiteCaseStateStore(ruta)
+    casos = AlmacenGemelo(ruta)
     if lotes and not simular:
         resumen = servicio.repasar_todos(
             ruta,
@@ -151,11 +150,11 @@ def ahora(
         _imprimir(resumen)
         return
     elegidos = (
-        [c for c in casos.list_all_cases() if c.status != CaseStatus.CLOSED]
+        [c for c in casos.listar_todos() if c.estado != "cerrado"]
         if todos
-        else [c for c in (casos.get_case(i) for i in case_ids) if c is not None]
+        else [c for c in (casos.obtener(i) for i in case_ids) if c is not None]
     )
-    faltan = [] if todos else [i for i in case_ids if casos.get_case(i) is None]
+    faltan = [] if todos else [i for i in case_ids if casos.obtener(i) is None]
     proveedor: Any = None
     if not simular or con_modelo:
         proveedor = servicio.proveedor_configurado()
@@ -167,8 +166,8 @@ def ahora(
                 case, hoy=dia, db_path=ruta, proveedor=proveedor, simular=simular, frecuencia_=frecuencia
             )
         except Exception as exc:
-            logging.getLogger(__name__).exception("The pass failed for case %s", case.case_id)
-            salida.append({"case_id": case.case_id, "estado": "error", "error": type(exc).__name__})
+            logging.getLogger(__name__).exception("The pass failed for case %s", case.gemelo_id)
+            salida.append({"case_id": case.gemelo_id, "estado": "error", "error": type(exc).__name__})
             errores += 1
             continue
         if simular:

@@ -37,7 +37,7 @@ from typing import Any, Protocol
 from asistente.capacidades.contrato import ContextoPeticion, PeticionDenegada, pedir
 from asistente.capacidades.contrato import ResultadoCapacidad as ResultadoComun
 from asistente.capacidades.documentos import tramites
-from asistente.nucleo.decision.schemas import CaseState
+from asistente.nucleo.gemelo.modelo import GemeloDigital
 from asistente.nucleo.modulos.contrato import Modulo
 
 logger = logging.getLogger(__name__)
@@ -54,7 +54,7 @@ class Operacion:
 
 @dataclass(frozen=True)
 class ContextoCapacidad:
-    case: CaseState
+    case: GemeloDigital
     hoy: date
     modulos_activos: Sequence[Modulo]
     # Stable per (task, step): what an operation creates elsewhere must use it, so a retry repeats nothing.
@@ -127,7 +127,7 @@ class CapacidadPorPedir:
         contexto = ContextoPeticion(
             ambito="nucleo",
             hoy=ctx.hoy,
-            case_id=ctx.case.case_id,
+            case_id=ctx.case.gemelo_id,
             perfil=dict(ctx.perfil),
             activos=frozenset(m.clave for m in ctx.modulos_activos),
             clave_idempotencia=ctx.clave,

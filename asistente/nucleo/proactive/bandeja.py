@@ -27,8 +27,8 @@ import unicodedata
 
 from pydantic import ValidationError
 
-from asistente.nucleo.decision.schemas import CaseState, CaseStatus
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo.almacen import AlmacenGemelo
+from asistente.nucleo.gemelo.modelo import EstadoExpediente, GemeloDigital
 from asistente.nucleo.modulos.contrato import AvisoModulo, ContextoModulo, Modulo
 from asistente.nucleo.proactive.store import KIND_RESUMEN, PREFIJO_MODULO, Notification, NotificationStore, modulo_de
 
@@ -67,12 +67,9 @@ def _notificacion(case_id: str, modulo: Modulo, aviso: AvisoModulo) -> Notificat
 
 
 def avisos_de_modulos(
-    case: CaseState, *, hoy: date, store: NotificationStore, modulos: Sequence[Modulo]
+    case: GemeloDigital, *, hoy: date, store: NotificationStore, modulos: Sequence[Modulo]
 ) -> tuple[dict[str, int], list[str]]:
-    """Run every module's ``avisos`` for one case. Returns (notices created per module, modules that failed).
-
-    Modules with their own runner (``Ganchos.bandeja``: the tax module) are skipped here.
-    """
+    """Run every module's ``avisos`` for one twin. Returns (notices created per module, modules that failed)."""
     from asistente.nucleo.modulos.ganchos import escribe_su_bandeja
     from asistente.nucleo.modulos.perfil import perfil_de
 
@@ -83,9 +80,11 @@ def avisos_de_modulos(
         if escribe_su_bandeja(modulo):
             continue
         try:
-            avisos = list(modulo.avisos(ContextoModulo(perfil=perfil, hoy=hoy, case_id=case.case_id)))
+            avisos = list(
+                modulo.avisos(ContextoModulo(perfil=perfil, hoy=hoy, case_id=case.gemelo_id, gemelo=case))
+            )
         except Exception:
-            logger.exception("Notices of module %s failed for case %s", modulo.clave, case.case_id)
+            logger.exception("Notices of module %s failed for twin %s", modulo.clave, case.gemelo_id)
             fallidos.append(modulo.clave)
             continue
         if len(avisos) > MAX_AVISOS_POR_MODULO:
@@ -100,16 +99,16 @@ def avisos_de_modulos(
         roto = False
         for aviso in avisos:
             try:
-                notification = _notificacion(case.case_id, modulo, aviso)
+                notification = _notificacion(case.gemelo_id, modulo, aviso)
             except (ValidationError, TypeError, ValueError, ArithmeticError) as exc:
-                logger.error("Module %s returned an invalid notice for case %s: %s", modulo.clave, case.case_id, exc)
+                logger.error("Module %s returned an invalid notice for twin %s: %s", modulo.clave, case.gemelo_id, exc)
                 roto = True
                 continue
             if store.add(notification):
                 nuevos += 1
                 if aviso.sustituye_prefijo:
                     store.remove_superseded(
-                        case.case_id,
+                        case.gemelo_id,
                         key_prefix=clave_de(modulo.clave, aviso.sustituye_prefijo),
                         keep_key=notification.key,
                     )
@@ -146,30 +145,26 @@ def preparar_modulos(modulos: Sequence[Modulo], *, hoy: date) -> dict[str, Any]:
 
 
 def avisos_de_modulos_para_todos(
-    case_store: SQLiteCaseStateStore,
+    case_store: AlmacenGemelo,
     store: NotificationStore,
     *,
     hoy: date,
-    modulos_de: Callable[[CaseState], Sequence[Modulo]],
+    modulos_de: Callable[[GemeloDigital], Sequence[Modulo]],
     preparar: bool = False,
 ) -> dict[str, Any]:
-    """The module notices over every open case: ``{"modulos": {clave: creados}, "errores_modulos": n}``.
-
-    With ``preparar`` (the daily runner), the daily task of every module that is on for at least one case
-    runs once first (via ``Ganchos.tarea_diaria``); its outcome is under ``tareas_modulos``.
-    """
+    """The module notices over every open twin: ``{"modulos": {clave: creados}, "errores_modulos": n}``."""
     from asistente.nucleo.modulos.ganchos import escribe_su_bandeja
 
     por_modulo: dict[str, int] = {}
     errores = 0
-    por_caso: list[tuple[CaseState, list[Modulo]]] = []
-    for case in case_store.list_all_cases():
-        if case.status == CaseStatus.CLOSED:
+    por_caso: list[tuple[GemeloDigital, list[Modulo]]] = []
+    for case in case_store.listar_todos():
+        if case.status == EstadoExpediente.CLOSED:
             continue
         try:
             modulos = [m for m in modulos_de(case) if not escribe_su_bandeja(m)]
         except Exception:
-            logger.exception("Could not tell which modules are on for case %s", case.case_id)
+            logger.exception("Could not tell which modules are on for twin %s", case.gemelo_id)
             errores += 1
             continue
         if modulos:
@@ -330,39 +325,37 @@ def agrupar(notificaciones: Sequence[Notification]) -> list[list[Notification]]:
 
 
 def _repaso_del_cerebro(
-    case: CaseState, *, hoy: date, store: NotificationStore, acciones: Any | None, nombres: Mapping[str, str] | None
+    case: GemeloDigital, *, hoy: date, store: NotificationStore, acciones: Any | None, nombres: Mapping[str, str] | None
 ) -> int | None:
-    """The household brain's pass (``asistente.nucleo.repaso``), when ``REPASO_ACTIVO`` and a model is configured:
-    it writes this period's digest itself (prioritised, explained, behind its gate). None — off, no model, or any
-    error — and the deterministic digest below is written exactly as before."""
+    """The household brain's pass (``asistente.nucleo.repaso``), when ``REPASO_ACTIVO`` and a model is configured."""
     try:
         from asistente.nucleo.repaso.servicio import desde_bandeja
 
         return desde_bandeja(case, hoy=hoy, store=store, acciones=acciones, nombres=nombres)
-    except Exception:  # the brain never takes the digest down with it
-        logger.exception("The brain pass failed for case %s; deterministic digest", case.case_id)
+    except Exception:
+        logger.exception("The brain pass failed for twin %s; deterministic digest", case.gemelo_id)
         return None
 
 
 def resumen_semanal(
-    case: CaseState,
+    case: GemeloDigital,
     *,
     hoy: date,
     store: NotificationStore,
     acciones: Any | None = None,
     nombres: Mapping[str, str] | None = None,
 ) -> int:
-    """Write this week's digest for one case (0 or 1). Nothing is written when nothing is open."""
+    """Write this week's digest for one twin (0 or 1). Nothing is written when nothing is open."""
     cerebro = _repaso_del_cerebro(case, hoy=hoy, store=store, acciones=acciones, nombres=nombres)
     if cerebro is not None:
         return cerebro
     key = clave_semana(hoy)
-    actuales = store.list(case.case_id)
+    actuales = store.list(case.gemelo_id)
     if any(n.key == key for n in actuales):
         return 0
     nombres = {**_nombres_de_ambitos(), **(nombres or {})}
     abiertos = sorted(abiertas(actuales, hoy=hoy), key=_orden)
-    pendientes = acciones.list(case.case_id, estado="pendiente") if acciones is not None else []
+    pendientes = acciones.list(case.gemelo_id, estado="pendiente") if acciones is not None else []
     if not abiertos and not pendientes:
         return 0
 
@@ -409,7 +402,7 @@ def resumen_semanal(
     return int(
         store.add(
             Notification(
-                case_id=case.case_id,
+                case_id=case.gemelo_id,
                 kind=KIND_RESUMEN,
                 key=key,
                 title=titulo,
@@ -424,18 +417,18 @@ def resumen_semanal(
 
 
 def resumen_semanal_para_todos(
-    case_store: SQLiteCaseStateStore,
+    case_store: AlmacenGemelo,
     store: NotificationStore,
     *,
     hoy: date,
     acciones: Any | None = None,
     nombres: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
-    """The weekly digest over every open case. One failing case never stops the batch."""
+    """The weekly digest over every open twin. One failing twin never stops the batch."""
     summary: dict[str, Any] = {"hoy": hoy.isoformat(), "semana": clave_semana(hoy), "cases": 0, "resumen_semanal": 0}
     summary["errors"] = 0
-    for case in case_store.list_all_cases():
-        if case.status == CaseStatus.CLOSED:
+    for case in case_store.listar_todos():
+        if case.status == EstadoExpediente.CLOSED:
             continue
         summary["cases"] += 1
         try:
@@ -443,7 +436,7 @@ def resumen_semanal_para_todos(
                 case, hoy=hoy, store=store, acciones=acciones, nombres=nombres
             )
         except Exception:
-            logger.exception("Weekly digest failed for case %s", case.case_id)
+            logger.exception("Weekly digest failed for twin %s", case.gemelo_id)
             summary["errors"] += 1
     return summary
 

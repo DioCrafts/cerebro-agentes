@@ -9,8 +9,9 @@ from asistente.nucleo.decision.fact_extractor import (
     FactExtractor,
     RegexFactExtractor,
 )
-from asistente.nucleo.decision.schemas import CaseState, Fact, MissingFact, RiskLevel
+from asistente.nucleo.decision.schemas import Fact, MissingFact, RiskLevel
 from asistente.nucleo.decision.taxonomy import SupportedIntent, blocking_facts_for_intent, required_facts_for_intent
+from asistente.nucleo.gemelo.modelo import GemeloDigital
 
 
 class Intent(str, Enum):
@@ -80,8 +81,8 @@ _QUESTION_TEMPLATES: dict[str, tuple[str, str]] = {
 }
 
 
-def _merge_facts(new_facts: list[Fact], current: CaseState | None) -> list[Fact]:
-    """Merge facts coming from this turn with those already on the case."""
+def _merge_facts(new_facts: list[Fact], current: GemeloDigital | None) -> list[Fact]:
+    """Merge facts coming from this turn with those already on the digital twin."""
     merged: dict[str, Fact] = {}
     if current is not None:
         for fact in current.facts:
@@ -136,12 +137,12 @@ def _build_missing_and_questions(
 def interpret_turn(
     user_input: str,
     chat_history: list[dict[str, str]] | list[str],
-    current_case_state: CaseState | None,
+    current_gemelo: GemeloDigital | None,
     extractor: FactExtractor | None = None,
 ) -> InterpretationResult:
     """Interpret user turn into domain-agnostic structured intent, shared facts, and questions."""
     active_extractor = extractor or RegexFactExtractor()
-    payload = active_extractor.extract(user_input, chat_history, current_case_state)
+    payload = active_extractor.extract(user_input, chat_history, current_gemelo)
 
     try:
         intent = Intent(payload.intent)
@@ -149,11 +150,11 @@ def interpret_turn(
         intent = Intent.UNKNOWN
 
     turn_facts = payload.extracted_facts
-    all_facts = _merge_facts(turn_facts, current_case_state)
+    all_facts = _merge_facts(turn_facts, current_gemelo)
     fact_names = {fact.name for fact in all_facts}
 
     missing_facts, next_questions = _build_missing_and_questions(intent, fact_names)
-    gave_up = set(getattr(current_case_state, "gave_up_facts", []) or [])
+    gave_up = set(getattr(current_gemelo, "gave_up_facts", []) or [])
     if gave_up:
         missing_facts = [m for m in missing_facts if m.fact_name not in gave_up]
         next_questions = [q for q in next_questions if q.target_fact not in gave_up]

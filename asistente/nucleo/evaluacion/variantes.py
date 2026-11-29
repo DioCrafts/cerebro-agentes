@@ -54,7 +54,12 @@ from pathlib import Path
 import re
 import string
 import threading
-from typing import Any, Literal, TypeIs, get_args
+from typing import Any, Literal, get_args
+
+try:
+    from typing import TypeIs
+except ImportError:  # Python < 3.13
+    from typing import TypeGuard as TypeIs
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -87,9 +92,6 @@ def es_rol(valor: object) -> TypeIs[Rol]:
 PAQUETE = Path(__file__).resolve().parent
 PROMPTS_DIR = PAQUETE / "prompts"
 ACTIVA_POR_DEFECTO = PAQUETE / "variante_activa.json"
-# Where ``promote`` wrote it before the package moved (``hacienda_gpt/evaluacion``): an installation that promoted a
-# variant keeps it after updating (the file is not in the repository, so the move did not take it along).
-ACTIVA_HISTORICA = PAQUETE.parents[2] / "hacienda_gpt" / "evaluacion" / "variante_activa.json"
 _VERSION_RE = re.compile(r"^(" + "|".join(ROLES) + r")@[A-Za-z0-9_.-]{1,64}$")
 # The version id that always stands for the text in the code (used for roles not registered yet).
 SIN_REGISTRAR = "integrado"
@@ -367,7 +369,7 @@ def _campos_integrados(rol: Rol) -> set[str] | None:
     integrated text is not a valid format template: then nothing is checked)."""
     try:
         return _campos(texto_integrado(rol))
-    except RolNoDisponibleError, ValueError:
+    except (RolNoDisponibleError, ValueError):
         return None
 
 
@@ -498,8 +500,6 @@ def ruta_activa() -> Path:
     configurada = str(getattr(settings, "EVALUACION_VARIANTE_ACTIVA_PATH", "") or "").strip()
     if configurada:
         return Path(configurada)
-    if not ACTIVA_POR_DEFECTO.exists() and ACTIVA_HISTORICA.exists():
-        return ACTIVA_HISTORICA
     return ACTIVA_POR_DEFECTO
 
 
