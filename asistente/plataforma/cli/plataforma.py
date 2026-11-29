@@ -5,6 +5,7 @@
     uv run python -m asistente.plataforma.cli.plataforma procesos
     uv run python -m asistente.plataforma.cli.plataforma salud [--exigir-worker]
     uv run python -m asistente.plataforma.cli.plataforma copia --destino /var/backups/hacienda
+    uv run python -m asistente.plataforma.cli.plataforma cuentas [--dry-run] [--destino DIR]
 
 See docs/despliegue.md.
 """
@@ -96,6 +97,37 @@ def migrar_cmd(
                 click.echo(f"      -- y la función {paso.funcion}")
     for paso in informe.aplazadas:
         click.echo(f"  (aplazada) {paso.propietario} v{paso.version} {paso.nombre}: espera {paso.espera_tablas}")
+
+
+@cli.command("cuentas")
+@_DB
+@click.option("--dry-run", is_flag=True, help="Mostrar qué casos se fusionarían, sin copia ni cambios.")
+@click.option("--destino", default=None, type=click.Path(file_okay=False), help="Directorio de la copia previa.")
+@click.option("--json", "como_json", is_flag=True, help="Salida en JSON.")
+def cuentas_cmd(db_path: str | None, dry_run: bool, destino: str | None, como_json: bool) -> None:
+    """Fusiona los casos de cada persona en el expediente de su cuenta (copia antes; docs/adr/0010)."""
+    from asistente.plataforma.cuenta.fusion import fusionar
+    from asistente.plataforma.operaciones import CopiaError
+
+    ruta = _ruta(BASE_CASOS, db_path)
+    try:
+        informe = fusionar(
+            ruta, directorio_copia=destino, clave_copia=os.environ.get(VARIABLE_CLAVE_COPIAS) or None, dry_run=dry_run
+        )
+    except CopiaError as exc:
+        raise click.ClickException(f"No se ha tocado nada: {exc}") from exc
+    if como_json:
+        _echo(informe.model_dump(mode="json"))
+        return
+    if not informe.cuentas:
+        click.echo(f"Nada que fusionar en {ruta}.")
+        return
+    verbo = "Se fusionarían" if dry_run else "Fusionados"
+    click.echo(f"{verbo} {informe.casos_fusionados} caso(s) de {len(informe.cuentas)} cuenta(s) en {ruta}.")
+    if informe.copia:
+        click.echo(f"Copia previa: {informe.copia}")
+    for cuenta in informe.cuentas:
+        click.echo(f"  {cuenta.owner_id}: {cuenta.case_id_cuenta} <- {', '.join(cuenta.fusionados) or '(ninguno)'}")
 
 
 @cli.command("worker")

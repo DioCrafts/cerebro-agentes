@@ -605,20 +605,20 @@ class Motor:
         return True
 
     def _accion(self, tarea: Tarea, paso: Paso, modulo: Modulo, herramienta: Any, pasada: _Pasada) -> bool:
-        from asistente.nucleo.modulos.acciones import AccionPendiente, describir
+        from asistente.nucleo.modulos.acciones import preparar
 
         acciones = self.acciones()
         accion_id = id_accion(tarea, paso)
         accion = acciones.get(accion_id)
         if accion is None:
             accion = acciones.add(
-                AccionPendiente(
-                    id=accion_id,
+                preparar(
+                    accion_id=accion_id,
                     case_id=tarea.case_id,
-                    modulo=modulo.clave,
-                    herramienta=herramienta.spec.name,
-                    argumentos=dict(paso.argumentos),
-                    resumen=describir(modulo.nombre, herramienta.spec.description, paso.argumentos),
+                    modulo=modulo,
+                    herramienta=herramienta,
+                    argumentos=paso.argumentos,
+                    origen="tarea",
                 )
             )
         if accion.id not in tarea.vinculos.acciones:

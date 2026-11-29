@@ -37,7 +37,7 @@ from asistente.capacidades.conectores.modulo import CLAVE as MODULO_CONECTORES
 from asistente.capacidades.contrato import ContextoPeticion, Efecto, PeticionDenegada, pedir
 from asistente.capacidades.peticion import fallos_de_esquema
 from asistente.capacidades.registro import registro as registro_capacidades
-from asistente.nucleo.modulos.acciones import AccionPendiente, AccionStore, describir
+from asistente.nucleo.modulos.acciones import AccionStore, preparar
 from asistente.nucleo.modulos.contrato import ContextoModulo, HerramientaModulo, Modulo, ResultadoHerramienta
 from asistente.nucleo.modulos.perfil import HechoInvalidoError, perfil_de
 from asistente.nucleo.modulos.preferencias import modulos_activos_para_caso
@@ -115,13 +115,7 @@ def _pendiente(
             )
         ctx.acciones_creadas += 1
     accion = ctx.acciones.add(
-        AccionPendiente(
-            case_id=ctx.case_id,
-            modulo=modulo.clave,
-            herramienta=nombre,
-            argumentos=args,
-            resumen=describir(modulo.nombre, herramienta.spec.description, args),
-        )
+        preparar(case_id=ctx.case_id, modulo=modulo, herramienta=herramienta, argumentos=args, origen="cliente_mcp")
     )
     return Respuesta(
         "ACCIÓN PENDIENTE DE CONFIRMACIÓN — NO se ha ejecutado. Queda en «Acciones pendientes» de la aplicación, "

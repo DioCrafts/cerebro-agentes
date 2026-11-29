@@ -6,9 +6,9 @@ from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime
 import json
 import logging
+import os
 import threading
 from typing import Annotated, Any, TypeVar
-from uuid import uuid4
 
 from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -123,7 +123,6 @@ from asistente.nucleo.decision.planner import Planner
 from asistente.nucleo.decision.rules_engine import evaluate_rules
 from asistente.nucleo.decision.schemas import (
     Fact,
-    FactValueType,
     MissingFact,
     ObligationCandidate,
     parse_fiscal_year,
@@ -147,6 +146,7 @@ from asistente.plataforma.api.routers import capacidades as capacidades_router
 from asistente.plataforma.api.routers import consejo as consejo_router
 from asistente.plataforma.api.routers import consumo as consumo_router
 from asistente.plataforma.api.routers import correo as correo_router
+from asistente.plataforma.api.routers import cuenta as cuenta_router
 from asistente.plataforma.api.routers import evaluacion as evaluacion_router
 from asistente.plataforma.api.routers import eventos as eventos_router
 from asistente.plataforma.api.routers import gemelo as gemelo_router
@@ -181,6 +181,10 @@ from asistente.plataforma.auth.deps import (
     require_case_access,
     require_document_consent,
 )
+from asistente.plataforma.cuenta.alias import AliasDeCasos
+from asistente.plataforma.cuenta.expediente import expediente_de_cuenta, olvidar_hecho_del_historial
+from asistente.plataforma.cuenta.expediente import instalar as instalar_sello_de_ejercicio
+from asistente.plataforma.cuenta.reglas import instalar as instalar_reglas
 from asistente.plataforma.ops.consumo import PresupuestoAgotadoError, TurnoCanceladoError, contexto_consumo, medir
 from asistente.plataforma.settings import (
     AGENT_MAX_TURNOS_SIMULTANEOS,
@@ -198,10 +202,27 @@ async def _arranque(_app: FastAPI) -> AsyncGenerator[None]:
     """Refuses to serve with no authentication at all (see ``comprobar_arranque``), and warms up the in-process
     bitemporal conversation memory in the background so the first question does not find it cold."""
     comprobar_arranque()
+    _migrar_cuentas()
     from asistente.nucleo.recuerdos.servicio import calentar_memoria
 
     calentar_memoria()
     yield
+
+
+def _migrar_cuentas() -> None:
+    """Merge the old per-conversation cases into one expediente per account, backup first (docs/adr/0010). A
+    failure is logged and the API still starts: until the merge runs, each owner uses their newest case."""
+    from asistente.plataforma import settings
+    from asistente.plataforma.cuenta.fusion import fusionar, pendientes
+
+    if os.environ.get("MIGRACION_CUENTAS_AUTOMATICA", "true").strip().lower() in ("0", "false", "no"):
+        return
+    ruta = str(settings.DECISION_STATE_DB_PATH)
+    try:
+        if ruta != ":memory:" and pendientes(ruta):
+            fusionar(ruta, clave_copia=os.environ.get("PLATAFORMA_CLAVE_COPIAS") or None)
+    except Exception:
+        _logger.exception("the merge of the cases into accounts failed; nothing was changed")
 
 
 app = FastAPI(
@@ -267,6 +288,18 @@ app.add_middleware(
     expose_headers=["WWW-Authenticate"],
     allow_credentials=False,
 )
+
+
+def _ruta_de_casos() -> str:
+    # The case store in use (tests override it), so the aliases are read where the cases are.
+    return app.dependency_overrides.get(get_case_store, get_case_store)().db_path
+
+
+# Old per-conversation case ids are rewritten to the account's expediente before any handler (docs/adr/0010).
+app.add_middleware(AliasDeCasos, db_path=lambda: _ruta_de_casos())
+# Every save stamps the tax year on new fiscal facts; the «no volver a preguntar» rules run what they cover.
+instalar_sello_de_ejercicio()
+instalar_reglas(modulos_router.ejecutar_por_regla)
 
 # Observability + rate limiting. Registration order matters: Starlette runs the
 # LAST-registered middleware OUTERMOST, so register the limiter first and the
@@ -395,32 +428,21 @@ def create_case(
     store: Annotated[AlmacenGemelo, Depends(get_case_store)],
     access: Annotated[CaseAccess, Depends(get_case_access)],
 ) -> GemeloDigital:
-    now = datetime.now(UTC)
-    facts: list[Fact] = []
-    meta_dominio: dict[str, dict[str, Any]] = {}
-    if payload.periodo_fiscal:
-        facts.append(
-            Fact(
-                fact_id="fact_periodo_fiscal",
-                name="periodo_fiscal",
-                value=payload.periodo_fiscal,
-                value_type=FactValueType.STRING,
-                source="case_created",
-                confidence=1.0,
-            )
-        )
-        meta_dominio["fiscal"] = {"ejercicio": payload.periodo_fiscal}
-    case = GemeloDigital(
-        gemelo_id=f"case_{uuid4().hex}",
-        user_id=access.owner_id(payload.user_id),
-        facts=facts,
-        metadatos_dominio=meta_dominio,
-        created_at=now,
-        updated_at=now,
+    """The account's expediente, created the first time (docs/adr/0010-lo-personal-es-de-la-cuenta.md).
+
+    Idempotent per owner: every conversation gets the same case, so a new chat keeps the data, the notices, the
+    pending actions and the mail of the account. ``periodo_fiscal`` is only the provisional year of a NEW
+    expediente; an existing one keeps its own (``PUT /cases/{id}/facts/periodo_fiscal`` changes it).
+    """
+
+    def al_crear(caso: GemeloDigital) -> None:
+        access.claim(caso.gemelo_id)
+        store.registrar_auditoria(caso.gemelo_id, {"event_type": "case_created", "cuenta": True})
+
+    case, _creado = expediente_de_cuenta(
+        store, access.owner_id(payload.user_id), periodo_fiscal=payload.periodo_fiscal, al_crear=al_crear
     )
-    store.guardar(case)
-    access.claim(case.gemelo_id)
-    store.registrar_auditoria(case.gemelo_id, {"event_type": "case_created"})
+    access.check(case.gemelo_id)
     return case
 
 
@@ -677,8 +699,11 @@ def _variante_en_uso() -> str | None:
         return None
 
 
-def _guardar_acciones(result: AgentResult, acciones: AccionStore) -> list[AccionPendiente]:
-    """Store the actions the specialists proposed (once each: a repeated identical call is one action)."""
+def _guardar_acciones(
+    result: AgentResult, acciones: AccionStore, conversacion_id: str | None = None
+) -> list[AccionPendiente]:
+    """Store the actions the specialists proposed (once each: a repeated identical call is one action), tagged
+    with the conversation they came from."""
     vistas: set[str] = set()
     guardadas: list[AccionPendiente] = []
     for accion in result.acciones_propuestas:
@@ -686,6 +711,8 @@ def _guardar_acciones(result: AgentResult, acciones: AccionStore) -> list[Accion
         if firma in vistas:
             continue
         vistas.add(firma)
+        if conversacion_id and accion.conversacion_id is None:
+            accion = accion.model_copy(update={"conversacion_id": conversacion_id})
         guardadas.append(acciones.add(accion))
     return guardadas
 
@@ -712,7 +739,7 @@ def _finish_agent_turn(
                 ) from exc
             case_updated = True
         if result.acciones_propuestas and acciones is not None:
-            pendientes = _guardar_acciones(result, acciones)
+            pendientes = _guardar_acciones(result, acciones, payload.conversacion_id)
         event: dict[str, Any] = {
             "event_type": "agent_answer",
             "input": payload.query,
@@ -1118,6 +1145,8 @@ def delete_case_fact(
         case, remaining, store, {"event_type": "fact_removed_by_user", "fact_name": fact_name}
     )
     anonimizados = store.redactar_hecho_auditoria(case_id, fact_name)
+    # The values the merge of the old cases set aside for this fact go too (plataforma/cuenta).
+    anonimizados += olvidar_hecho_del_historial(store.db_path, case_id, fact_name)
     planes = notifications.remove_superseded(case_id, key_prefix="fin_de_ejercicio:", keep_key="")
     erased: dict[str, object] = {
         "event_type": "fact_value_erased",
@@ -1434,6 +1463,13 @@ app.include_router(
         get_notification_store=get_notification_store,
         get_accion_store=get_accion_store,
         get_document_provider=get_document_provider,
+    )
+)
+app.include_router(
+    cuenta_router.build_router(
+        get_case_store=get_case_store,
+        get_notification_store=get_notification_store,
+        get_accion_store=get_accion_store,
     )
 )
 app.include_router(autonomos_router.router)

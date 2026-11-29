@@ -166,6 +166,13 @@ class HerramientaModulo:
     # read would carry it out. So for these the dispatchers turn a tainted ``lectura`` into a pending action:
     # the owner sees what would be sent and to whom. Reads that never leave the machine are unaffected.
     sale_del_equipo: bool = False
+    # An acting tool whose effect the user can undo afterwards (cancel a reminder, delete a draft…). Only these
+    # may be covered by a «no volver a preguntar» rule (asistente/plataforma/cuenta/reglas.py). False by default:
+    # sending, paying, signing or filing cannot be taken back.
+    reversible: bool = False
+    # The argument that names who receives the action (an address, a counterpart), for the rules and the inbox.
+    # None: the usual names (``destinatario``, ``para``…) are looked for (asistente/nucleo/modulos/acciones.py).
+    argumento_destinatario: str | None = None
 
 
 @dataclass(frozen=True)

@@ -32,7 +32,7 @@ from asistente.nucleo.agent.team import SubagentRun, run_subagent
 from asistente.nucleo.agent.tools import ToolOutcome
 from asistente.nucleo.evaluacion.variantes import prompt_activo
 from asistente.nucleo.gemelo.modelo import GemeloDigital
-from asistente.nucleo.modulos.acciones import AccionPendiente, describir
+from asistente.nucleo.modulos.acciones import AccionPendiente, preparar
 from asistente.nucleo.modulos.contrato import ContextoModulo, HerramientaModulo, Modulo, ResultadoHerramienta
 from asistente.nucleo.modulos.perfil import (
     HechoInvalidoError,
@@ -238,12 +238,8 @@ class Coordinador:
                 "Esta herramienta actúa fuera de la aplicación y solo puede quedar pendiente de confirmación en un "
                 "expediente; esta conversación no tiene expediente. No se ha hecho nada."
             )
-        accion = AccionPendiente(
-            case_id=gemelo.gemelo_id,
-            modulo=modulo.clave,
-            herramienta=herramienta.spec.name,
-            argumentos=dict(argumentos),
-            resumen=describir(modulo.nombre, herramienta.spec.description, argumentos),
+        accion = preparar(
+            case_id=gemelo.gemelo_id, modulo=modulo, herramienta=herramienta, argumentos=argumentos, origen="especialista"
         )
         self.acciones.append(accion)
         return ToolOutcome(
