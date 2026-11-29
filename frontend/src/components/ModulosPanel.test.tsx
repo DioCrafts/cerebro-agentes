@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CaseState, Fact } from "../api";
 import * as apiCaso from "../api";
-import type { AccionPendiente, ModuloInfo, PropuestaHecho } from "../apiModulos";
+import type { AccionPendiente, ModuloInfo } from "../apiModulos";
 
 vi.mock("../apiModulos", async (original) => ({
   ...(await original<typeof import("../apiModulos")>()),
@@ -193,7 +193,7 @@ describe("ModulosPanel", () => {
 
     it("«Usar esta cifra» saves it at once, and «Deshacer» erases a figure that was not there before", async () => {
       const user = userEvent.setup();
-      const propuesta = { nombre: "gasto_luz", modulo: "luz", titulo: "Gasto en luz del año", explicacion: "Suma de tus facturas.", desglose: {}, valor: 812.4 } as unknown as PropuestaHecho;
+      const propuesta = { nombre: "gasto_luz", modulo: "luz", titulo: "Gasto en luz del año", explicacion: "Suma de tus facturas.", desglose: {}, valor: 812.4 };
       vi.mocked(api.getPropuestas).mockResolvedValue([propuesta]);
       const guardar = vi.spyOn(apiCaso, "updateCaseFact").mockResolvedValue(caso);
       const borrar = vi.spyOn(apiCaso, "deleteCaseFact").mockResolvedValue(caso);

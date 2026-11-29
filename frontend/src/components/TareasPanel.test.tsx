@@ -168,9 +168,13 @@ describe("TareasPanel", () => {
       await user.click(await screen.findByRole("button", { name: "Renovar el pasaporte" }));
       const fila = within(await screen.findByRole("region", { name: "Pasos" })).getByRole("listitem", { name: "Ir a la comisaría" });
       await user.click(within(fila).getByRole("button", { name: "Saltar" }));
-      act(() => vi.advanceTimersByTime(9_000));
+      act(() => {
+        vi.advanceTimersByTime(9_000);
+      });
       expect(omitir).not.toHaveBeenCalled();
-      act(() => vi.advanceTimersByTime(1_000));
+      act(() => {
+        vi.advanceTimersByTime(1_000);
+      });
       await waitFor(() => expect(omitir).toHaveBeenCalledWith("t1", "p2"));
     } finally {
       vi.useRealTimers();

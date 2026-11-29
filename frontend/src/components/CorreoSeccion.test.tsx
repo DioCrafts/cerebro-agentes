@@ -114,7 +114,7 @@ describe("CorreoSeccion", () => {
     beforeEach(() => {
       vi.mocked(api.getEstadoCorreo).mockResolvedValue(estado({ conectado: true, elementos: 3 }));
       vi.mocked(api.getPropuestasCorreo).mockResolvedValue([propuesta]);
-      vi.mocked(api.decidirPropuesta).mockResolvedValue({ ...propuesta, estado: "rechazada" } as PropuestaCorreo);
+      vi.mocked(api.decidirPropuesta).mockResolvedValue({ ...propuesta, estado: "rechazada" });
     });
 
     it("shows the amount with the thousands point and the date as «20 nov 2026»", async () => {

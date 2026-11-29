@@ -19,7 +19,6 @@
 .markdown-body ul,
 .markdown-body ol,
 .markdown-body blockquote,
-.markdown-body table,
 .markdown-body pre {
   margin-top: 0;
   margin-bottom: var(--base-size-16);
@@ -142,4 +141,47 @@
   color: var(--fgColor-danger);
   background: var(--bgColor-danger-muted);
   text-decoration: line-through;
+}
+
+/* Tables: a wide one scrolls sideways inside the answer instead of widening the page. The scroll is on a
+   wrapper, so the table keeps its table semantics (display: block on <table> loses them in Safari). */
+.markdown-body .markdown-tabla {
+  max-width: 100%;
+  margin-bottom: var(--base-size-16);
+  overflow-x: auto;
+}
+.markdown-body table {
+  border-spacing: 0;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.markdown-body th,
+.markdown-body td {
+  padding: var(--base-size-6) var(--base-size-12);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+}
+.markdown-body th {
+  font-weight: var(--base-text-weight-semibold);
+  background-color: var(--bgColor-muted);
+}
+.markdown-body tr:nth-child(2n) td {
+  background-color: var(--bgColor-muted);
+}
+
+/* A fenced code block. */
+.markdown-body pre {
+  padding: var(--base-size-16);
+  overflow: auto;
+  font-family: var(--fontStack-monospace);
+  font-size: 85%;
+  line-height: 1.45;
+  background-color: var(--bgColor-muted);
+  border-radius: var(--borderRadius-medium);
+}
+.markdown-body pre code {
+  padding: 0;
+  font-size: 100%;
+  white-space: pre;
+  background: transparent;
+  border-radius: 0;
 }
