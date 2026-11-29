@@ -76,7 +76,7 @@ def test_a_model_run_is_metered_and_reported(casos: list[CasoEvaluacion], tmp_pa
     entorno = _entorno(tmp_path, {})
     _run(casos[:1], VARIANTE_BASE, entorno)
     propositos = {a.clave for a in entorno.consumo.resumen(desde=hoy_madrid(), hasta=hoy_madrid()).por_proposito}
-    assert {"agente", "verificador"} <= propositos
+    assert {"agente", "verificador:juez"} <= propositos
     texto = formatear(informe)
     assert "caducidades-dni" in texto and "Coste:" in texto and "(crítica)" in texto
 

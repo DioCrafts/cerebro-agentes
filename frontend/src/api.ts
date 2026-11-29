@@ -19,6 +19,7 @@ export type RiskLevel = Esquemas["RiskLevel"];
 export type Citation = Esquemas["AgentCitation"];
 export type ClaimCheck = Esquemas["ClaimCheck"];
 export type ClaimVerdict = ClaimCheck["verdict"];
+export type SourceCheck = Esquemas["SourceCheck"];
 export type ToolTraceEntry = Esquemas["ToolTraceEntry"];
 export type AgentResponse = Respuesta<"/agent", "post">;
 

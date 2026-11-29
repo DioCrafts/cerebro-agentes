@@ -140,13 +140,15 @@ def _agent(provider: ScriptedProvider, docs: list[FragmentoRecuperado], graph: D
 
 def test_answer_resting_on_superseded_doctrine_is_sent_back_then_downgraded(graph: DoctrineGraph) -> None:
     stale = "No procede la exención con financiación ajena [F1]."
-    supported = verdict("respuesta", ("No procede la exención", ["F1"], "respaldada"))
-    provider = ScriptedProvider([tool_turn(SEARCH), text_turn(stale), text_turn(stale)], [supported, supported])
+    provider = ScriptedProvider([tool_turn(SEARCH), text_turn(stale), text_turn(stale)], [])
 
     result = _agent(provider, [OLD, RULING], graph).run("¿Hay exención si reinvierto con hipoteca?")
 
-    # Every claim matched its source, yet the source is overruled: not "verified".
-    assert result.mode is AgentMode.PARTIALLY_VERIFIED and result.revisions == 1
+    # The claim matches its source, but the source is overruled and nothing current is cited: the claim is not in
+    # force (decided by code, no judge call), it goes back once, and an answer with nothing left standing abstains.
+    assert provider.json_requests == []
+    assert result.mode is AgentMode.ABSTAINED and result.revisions == 1 and result.raw_answer == stale
+    assert [c.verdict.value for c in result.claims] == ["no_vigente"]
     assert "Superada por STS rec. 1234/2019" in provider.user_messages[0]
     assert any("doctrina que consta como superada (F1)" in w for w in result.warnings)
     assert result.conflicts == ["[F1] Consulta V1234-19: Superada por STS rec. 1234/2019 (03/06/2020)."]

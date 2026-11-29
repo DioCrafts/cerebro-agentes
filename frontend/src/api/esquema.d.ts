@@ -2809,6 +2809,11 @@ export interface components {
             descripcion: string;
         };
         /**
+         * CheckMethod
+         * @enum {string}
+         */
+        CheckMethod: "reglas" | "literal" | "juez";
+        /**
          * Cifra
          * @description One figure a specialist produced, tied to where it came from.
          */
@@ -2846,14 +2851,22 @@ export interface components {
         ClaimCheck: {
             /** Fragment Ids */
             fragment_ids: string[];
+            method: components["schemas"]["CheckMethod"] | null;
             /**
              * Reason
              * @default
              */
             reason: string;
+            /** Sources */
+            sources: components["schemas"]["SourceCheck"][];
             /** Text */
             text: string;
             verdict: components["schemas"]["Verdict"];
+            /**
+             * Withdrawn
+             * @default false
+             */
+            withdrawn: boolean;
         };
         /** ClavesSuscripcion */
         ClavesSuscripcion: {
@@ -6216,6 +6229,25 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * SourceCheck
+         * @description One citation of a claim: does it exist, and did it apply on the case date.
+         */
+        SourceCheck: {
+            /** Exists */
+            exists: boolean;
+            /** Fragment Id */
+            fragment_id: string;
+            /** In Force */
+            in_force: boolean | null;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** Rige */
+            rige: string | null;
+        };
         /** SubagentSummary */
         SubagentSummary: {
             /** Agent */
@@ -6599,9 +6631,10 @@ export interface components {
         };
         /**
          * Verdict
+         * @description The state of one claim after its check.
          * @enum {string}
          */
-        Verdict: "respaldada" | "parcial" | "no_respaldada";
+        Verdict: "respaldada" | "parcial" | "no_respaldada" | "cita_inexistente" | "no_vigente" | "sin_cita" | "sin_comprobar";
         /**
          * Vinculos
          * @description What the task created elsewhere: notices (their keys), pending actions, decisions.

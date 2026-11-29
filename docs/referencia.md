@@ -898,11 +898,39 @@ curl -X POST http://127.0.0.1:8000/agent \
    - Con `case_id`: `consultar_expediente`, `registrar_hechos` y
      `evaluar_obligaciones` (motor de reglas determinista).
 2. Redacta la respuesta citando `[F#]` en cada afirmación normativa.
-3. El verificador (`asistente/nucleo/agent/verifier.py`) recibe solo la pregunta,
-   la respuesta y los fragmentos citados, y dictamina cada afirmación:
-   `respaldada` / `parcial` / `no_respaldada`.
-4. Si hay afirmaciones sin respaldo, el agente recibe el dictamen y reescribe
-   (hasta `AGENT_MAX_REVISIONS` veces).
+3. El verificador (`asistente/nucleo/agent/verifier.py`) parte la respuesta en
+   afirmaciones (una por frase, o una por grupo de citas si la frase cita varias
+   fuentes) y comprueba cada una por escalones. Primero, en código: que el `[F#]`
+   exista en el registro de evidencias, que el texto citado estuviera en vigor en
+   la fecha del caso (el ejercicio del expediente; sin expediente, cualquier año
+   que nombre la pregunta o la fecha de hoy) y que la afirmación repita el texto
+   citado casi palabra por palabra, con las mismas cifras y negaciones. Lo que el
+   código no resuelve va a un juez de modelo pequeño (propósito
+   `verificador:juez`), que ve cada afirmación solo junto a los fragmentos que
+   cita.
+4. Si alguna afirmación no pasa, el agente recibe la lista con el motivo de cada
+   una y reescribe (hasta `AGENT_MAX_REVISIONS` veces). En el cerebro, lo que
+   sigue sin pasar después de las revisiones se quita del texto y queda en
+   `claims` marcado como retirado.
+
+Cada elemento de `claims` lleva `text`, `fragment_ids`, `verdict`, `reason`
+(el motivo en palabras del usuario), `method` (`reglas`, `literal` o `juez`),
+`withdrawn` y `sources`, con una entrada por cita: si existe (`exists`), si
+regía en la fecha del caso (`in_force`: verdadero, falso o nulo si no hay
+datos), desde y hasta cuándo rige el texto (`rige`) y una nota.
+
+| `verdict` | Significado |
+|---|---|
+| `respaldada` | El texto citado lo dice. |
+| `parcial` | Lo dice en parte; la afirmación añade, generaliza u omite una condición. |
+| `no_respaldada` | El texto citado no lo dice o lo contradice. |
+| `cita_inexistente` | Ninguno de sus `[F#]` corresponde a una fuente consultada en el turno. |
+| `no_vigente` | Ninguna de sus fuentes regía en la fecha del caso (redacción derogada o posterior, o doctrina superada sin citar la que la supera). |
+| `sin_cita` | Da por cierta una regla sin citar fuente. |
+| `sin_comprobar` | El juez no se pronunció o no se le pudo consultar. |
+
+Se retiran del texto `no_respaldada`, `cita_inexistente`, `no_vigente` y
+`sin_cita`; `parcial` y `sin_comprobar` se quedan, marcadas.
 
 **`mode` de la respuesta:**
 

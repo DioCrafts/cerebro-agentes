@@ -130,10 +130,13 @@ def corpus() -> list[FragmentoRecuperado]:
 
 
 def verdict(response_type: str = "respuesta", *claims: tuple[str, list[str], str]) -> dict[str, Any]:
+    """The verification judge's reply. The judge numbers what it is asked about A1, A2… in order, cited claims first,
+    so the n-th scripted claim rules on the n-th cited claim of the answer (text and ids document the test)."""
     return {
         "tipo_respuesta": response_type,
+        "declara_falta_de_criterio": False,
         "afirmaciones": [
-            {"texto": text, "fragmentos": ids, "veredicto": v, "motivo": "" if v == "respaldada" else "no lo dice"}
-            for text, ids, v in claims
+            {"id": f"A{n}", "veredicto": v, "motivo": "" if v == "respaldada" else "no lo dice"}
+            for n, (_text, _ids, v) in enumerate(claims, start=1)
         ],
     }
