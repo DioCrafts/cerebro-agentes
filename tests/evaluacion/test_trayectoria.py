@@ -349,6 +349,8 @@ def test_per_call_detail_comes_from_the_usage_log(tmp_path: Path) -> None:
             tier="mediano",
         ),
         case_id=clave,
+        effort="high",
+        duration_s=2.5,
     )
     store.registrar(
         Usage(
@@ -369,18 +371,25 @@ def test_per_call_detail_comes_from_the_usage_log(tmp_path: Path) -> None:
         ("verificador", "claude-opus-5-5", "grande", True),
     ]
     assert llamadas[0].tokens["input_tokens"] == 1000 and llamadas[0].momento is not None
-    # The log records neither effort nor duration.
-    assert all(ll.esfuerzo is None and ll.duracion_s is None for ll in llamadas)
+    # The effort and the duration the store wrote; a call recorded without them reads None.
+    assert [(ll.esfuerzo, ll.duracion_s) for ll in llamadas] == [("high", 2.5), (None, None)]
     assert llamadas_de_consumo(tmp_path / "no-existe.sqlite3", clave) == []
-    # When the log gains those columns they are read.
-    with sqlite3.connect(store.db_path) as conexion:
-        conexion.execute("ALTER TABLE llm_usage ADD COLUMN effort TEXT")
-        conexion.execute("ALTER TABLE llm_usage ADD COLUMN duration_s REAL")
-        conexion.execute("UPDATE llm_usage SET effort = 'high', duration_s = 2.5 WHERE purpose = 'agente'")
-    assert (llamadas_de_consumo(store, clave)[0].esfuerzo, llamadas_de_consumo(store, clave)[0].duracion_s) == (
-        "high",
-        2.5,
-    )
+
+
+def test_a_usage_log_from_before_the_effort_and_duration_columns_still_reads(tmp_path) -> None:
+    viejo = tmp_path / "antiguo.sqlite3"
+    with sqlite3.connect(viejo) as conexion:
+        conexion.execute(
+            "CREATE TABLE llm_usage (id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, user_id TEXT, "
+            "case_id TEXT, purpose TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, input_tokens INTEGER, "
+            "output_tokens INTEGER, cache_read_tokens INTEGER, cache_write_tokens INTEGER, cost_usd REAL, tier TEXT)"
+        )
+        conexion.execute(
+            "INSERT INTO llm_usage (ts, case_id, purpose, provider, model, input_tokens, tier) "
+            "VALUES ('2026-11-01T10:00:00.000000+00:00', 'eval:x:c:1', 'agente', 'anthropic', 'm', 10, 'mediano')"
+        )
+    (llamada,) = llamadas_de_consumo(viejo, "eval:x:c:1")
+    assert (llamada.nivel, llamada.esfuerzo, llamada.duracion_s, llamada.escalada) == ("mediano", None, None, False)
 
 
 # --------------------------------------------------------------------------- #

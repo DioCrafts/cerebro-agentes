@@ -1,3 +1,5 @@
+import re
+
 from fastapi.testclient import TestClient
 
 from asistente.nucleo.agent.providers.base import ProviderError
@@ -81,6 +83,8 @@ def test_agent_endpoint_persists_case_changes_and_audits() -> None:
     assert len(agent_events) == 1
     assert agent_events[0]["tool_trace"][0]["tool"] == "registrar_hechos"
     assert agent_events[0]["mode"] == "clarification"
+    # The turn's id in the usage log, so its model calls can be read back (``consumo turno``).
+    assert re.fullmatch(r"[0-9a-f]{32}", agent_events[0]["turn_id"])
 
 
 def test_agent_endpoint_errors() -> None:
@@ -181,6 +185,24 @@ def test_agent_stream_emits_progress_then_one_result() -> None:
     result = events[-1]["data"]
     assert result["mode"] == "verified" and result["citations"][0]["fragment_id"] == "F2"
     assert result["facts"] == [] and result["tax_period"] is None
+
+
+def test_agent_stream_audits_the_turn_with_its_usage_turn_id() -> None:
+    case_id = client.post("/cases", json={"user_id": "u-stream", "jurisdiction": "ES", "tax_period": "2025"}).json()[
+        "case_id"
+    ]
+    # Two turns, each the specialist's single answer and its verdict.
+    pregunta = text_turn("¿En qué comunidad vives?")
+    _override(
+        ScriptedProvider([pregunta, pregunta], [verdict("pregunta_aclaratoria"), verdict("pregunta_aclaratoria")])
+    )
+    for _ in range(2):
+        events = _stream({"query": "¿Dónde presento el IRPF?", "case_id": case_id})
+        assert events[-1]["event"] == "result"
+    auditados = [e for e in client.get(f"/cases/{case_id}/audit").json()["events"] if e["event_type"] == "agent_answer"]
+    turnos = [e["turn_id"] for e in auditados]
+    assert len(turnos) == 2 and turnos[0] != turnos[1]
+    assert all(re.fullmatch(r"[0-9a-f]{32}", t) for t in turnos)
 
 
 def test_agent_stream_reports_provider_failure_as_terminal_error_line() -> None:
