@@ -34,6 +34,10 @@ class EstadoExpediente(str, Enum):
     CLOSED = "closed"
 
 
+# The name the case model had before the case -> twin refactor (``GemeloDigital.status``).
+CaseStatus = EstadoExpediente
+
+
 class RiskLevel(str, Enum):
     LOW = "low"
     MEDIUM = "medium"
@@ -175,3 +179,32 @@ class DecisionOutput(BaseModel):
             if unknown:
                 raise ValueError(f"action {action.action_id} depends on unknown actions: {unknown}")
         return self
+
+
+class CaseState(BaseModel):
+    """The tax case as it was before the case -> twin refactor: kept as a VIEW of ``GemeloDigital``.
+
+    The expediente lives in ``gemelo_digital`` (asistente/nucleo/gemelo). This model is what the legacy store
+    (``asistente/nucleo/decision/state_store_sqlite.py``) reads and writes on top of it: ``case_id`` is the twin's
+    ``gemelo_id``, and ``tax_period`` / ``jurisdiction`` live in the twin's ``metadatos_dominio["fiscal"]``
+    (``ejercicio`` / ``jurisdiccion``). New code reads ``GemeloDigital`` directly.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    schema_version: str = Field(default=SCHEMA_VERSION)
+    case_id: str = Field(min_length=1)
+    user_id: str = Field(min_length=1)
+    status: CaseStatus = CaseStatus.OPEN
+    # Optimistic-concurrency token: the store refuses a write whose version no longer matches the stored one.
+    version: int = Field(default=0, ge=0)
+    jurisdiction: str = Field(min_length=2)
+    tax_period: str = Field(min_length=1)
+    facts: list[Fact] = Field(default_factory=list)
+    missing_facts: list[MissingFact] = Field(default_factory=list)
+    asked_facts: list[str] = Field(default_factory=list)
+    ask_counts: dict[str, int] = Field(default_factory=dict)
+    gave_up_facts: list[str] = Field(default_factory=list)
+    obligation_candidates: list[ObligationCandidate] = Field(default_factory=list)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))

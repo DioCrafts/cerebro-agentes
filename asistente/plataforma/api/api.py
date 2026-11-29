@@ -19,7 +19,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 
-
 _T = TypeVar("_T")
 
 
@@ -130,7 +129,8 @@ from asistente.nucleo.decision.schemas import (
     parse_fiscal_year,
 )
 from asistente.nucleo.decision.turn_service import process_turn
-from asistente.nucleo.gemelo.modelo import ConflictoVersionGemeloError, GemeloDigital
+from asistente.nucleo.gemelo.almacen import AlmacenGemelo, ConflictoVersionGemeloError
+from asistente.nucleo.gemelo.modelo import GemeloDigital
 from asistente.nucleo.modulos.acciones import AccionPendiente, AccionStore
 from asistente.nucleo.modulos.contrato import Modulo
 from asistente.nucleo.modulos.perfil import TIPO_DE_HECHO, HechoInvalidoError, hecho_de_modulo, normalizar_valor
@@ -147,7 +147,6 @@ from asistente.plataforma.api.routers import capacidades as capacidades_router
 from asistente.plataforma.api.routers import consejo as consejo_router
 from asistente.plataforma.api.routers import consumo as consumo_router
 from asistente.plataforma.api.routers import correo as correo_router
-from asistente.nucleo.gemelo.almacen import AlmacenGemelo
 from asistente.plataforma.api.routers import evaluacion as evaluacion_router
 from asistente.plataforma.api.routers import eventos as eventos_router
 from asistente.plataforma.api.routers import gemelo as gemelo_router

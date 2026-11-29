@@ -26,9 +26,11 @@ os.environ["MODULOS_FUENTES_STATE_PATH"] = os.path.join(
 # The cases' database: the default is ./data/decision_state.sqlite3, the one ``make dev`` works on. Every test gets
 # its own below (``_sin_claves_ni_estado_real``); this covers what runs outside a test function (imports, and
 # module- or session-scoped fixtures), which would otherwise still see the default.
-os.environ["DECISION_STATE_DB_PATH"] = os.path.join(
-    tempfile.mkdtemp(prefix="cerebro-tests-estado-"), "decision_state.sqlite3"
-)
+_ESTADO_DE_PROCESO = tempfile.mkdtemp(prefix="cerebro-tests-estado-")
+os.environ["DECISION_STATE_DB_PATH"] = os.path.join(_ESTADO_DE_PROCESO, "decision_state.sqlite3")
+# The conversation memory (the bitemporal graph, asistente/nucleo/memoria/grafo_bitemporal.py) has its own file,
+# ./data/memoria_bitemporal.sqlite3 by default: same treatment.
+os.environ["MEMORIA_GRAFO_DB_PATH"] = os.path.join(_ESTADO_DE_PROCESO, "memoria_bitemporal.sqlite3")
 
 
 _LOCALES = {"127.0.0.1", "::1", "localhost"}
@@ -74,6 +76,9 @@ def _sin_claves_ni_estado_real(monkeypatch, tmp_path):
     ruta = str(tmp_path / "decision_state.sqlite3")
     monkeypatch.setenv("DECISION_STATE_DB_PATH", ruta)
     monkeypatch.setattr(settings, "DECISION_STATE_DB_PATH", ruta, raising=False)
+    memoria = str(tmp_path / "memoria_bitemporal.sqlite3")
+    monkeypatch.setenv("MEMORIA_GRAFO_DB_PATH", memoria)
+    monkeypatch.setattr(settings, "MEMORIA_GRAFO_DB_PATH", memoria, raising=False)
 
 
 # Process-wide stores keyed by database path: ``(module, attribute)``. A module that was never imported is skipped.
@@ -93,8 +98,11 @@ def _sin_almacenes_de_otro_test():
     yield
     api = sys.modules.get("asistente.plataforma.api.api")
     if api is not None:
-        api._build_case_store.cache_clear()
-        api._build_notification_store.cache_clear()
+        # ``_build_case_store`` became ``_build_gemelo_store`` with the case -> twin refactor.
+        for nombre in ("_build_gemelo_store", "_build_case_store", "_build_notification_store"):
+            fabrica = getattr(api, nombre, None)
+            if fabrica is not None:
+                fabrica.cache_clear()
     for modulo, atributo in _ALMACENES_POR_RUTA:
         cargado = sys.modules.get(modulo)
         if cargado is not None:
@@ -167,16 +175,15 @@ def _sin_red_por_el_cliente_comun(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def hindsight():
-    """Every test's conversation memory talks to an in-memory Hindsight (``tests/recuerdos/falso.py``), never to the
-    embedded daemon. Tests that check what was retained or recalled take this fixture and inspect it."""
+def memoria_de_conversaciones():
+    """The conversation memory is the in-process bitemporal graph (Hindsight is gone): each test gets its own file
+    (``MEMORIA_GRAFO_DB_PATH`` above) and the per-path services are forgotten afterwards, so no test reads another's
+    memories."""
     from asistente.nucleo.recuerdos import servicio
-    from tests.recuerdos.falso import HindsightFalso
 
-    falso = HindsightFalso()
-    servicio.configurar_hindsight(falso.cliente, listo=lambda: True)
-    yield falso
-    servicio.configurar_hindsight(None)
+    servicio.olvidar_servicios()
+    yield
+    servicio.olvidar_servicios()
 
 
 @pytest.fixture
