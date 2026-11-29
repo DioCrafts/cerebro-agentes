@@ -28,7 +28,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
-from threading import RLock
+from threading import Event, RLock
 from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -380,9 +380,25 @@ class ContextoTurno:
     memoria: BloqueMemoria = field(default_factory=BloqueMemoria)
     acciones: AccionesDelTurno = field(default_factory=AccionesDelTurno)
     chat_history: Sequence[dict[str, Any]] = ()
-    # Set once any specialist of the turn read third-party data (an e-mail, a web page): from then on a
-    # ``prepara`` tool's writes wait for the user's confirmation (``colaboracion/modulos.py``).
-    leyo_no_confiable: bool = False
+    # Set once any specialist of the turn read third-party data (an e-mail, a web page, a connector's result):
+    # from then on a ``prepara`` tool's writes, and every read whose arguments leave the machine, wait for the
+    # user's confirmation (``colaboracion/modulos.py``). An ``Event``, not a ``bool``: the dispatcher gives each
+    # encargo its own copy of this context (``dataclasses.replace`` in ``colaboracion/despacho.py``), which copies
+    # a bool by value, so each specialist only ever saw its own reads and a second one could send the case's data
+    # to an external server. ``replace`` copies the Event by reference, so every copy of the turn shares it.
+    # Read and set it through ``leyo_no_confiable``.
+    marca_terceros: Event = field(default_factory=Event, repr=False, compare=False)
+
+    @property
+    def leyo_no_confiable(self) -> bool:
+        return self.marca_terceros.is_set()
+
+    @leyo_no_confiable.setter
+    def leyo_no_confiable(self, valor: bool) -> None:
+        # Once tainted, the turn stays tainted: nothing in it may clear the mark.
+        if not valor:
+            raise ValueError("La marca de datos de terceros de un turno no se puede quitar.")
+        self.marca_terceros.set()
 
 
 @runtime_checkable

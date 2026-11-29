@@ -56,7 +56,10 @@ Lo que dice el servidor de sí mismo no decide nada:
   conversación eso no es un problema; en cuanto el turno ha leído datos de terceros, un modelo guiado por ese
   texto podría meter en ellos lo que sabe del expediente. Así que después de una lectura de terceros, otra
   lectura de un conector también queda como acción pendiente: el dueño ve qué se enviaría y a quién. Las
-  lecturas que no salen del equipo no cambian (`HerramientaModulo.sale_del_equipo`).
+  lecturas que no salen del equipo no cambian (`HerramientaModulo.sale_del_equipo`). La marca vale para todo
+  el turno y no solo para el especialista que leyó: el despachador da a cada encargo una copia del contexto, y
+  la marca es un `threading.Event` que todas las copias comparten (`ContextoTurno.marca_terceros`). Hasta el
+  28 de noviembre de 2026 era un `bool`, se copiaba por valor y un segundo especialista no la veía.
 
 El frente en el chat es el módulo `conectores`, con una herramienta `conectores_<clave>_<operación>` por
 operación. Así las acciones usan el circuito que ya existe (`AccionPendiente`, `POST /acciones/{id}/confirmar`).
