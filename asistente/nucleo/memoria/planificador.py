@@ -47,9 +47,12 @@ from asistente.nucleo.planificador.modelos import NOMBRES_PALANCAS, EntradaPlan,
 from asistente.nucleo.planificador.motor import planificar
 from asistente.plataforma import settings
 
+# The exact assumption the tax optimiser writes when a filing mode is ruled out
+# (``asistente/ambitos/fiscal/calculo/optimizador.py::MODALIDAD_DESCARTADA``): the plan's line is found and replaced
+# by the user's own reason, so both texts must match word for word.
 _MODALIDAD_DESCARTADA = {
-    "conjunta": "No se ha comparado la declaración conjunta (excluida en la petición).",
-    "individual": "No se han comparado las declaraciones individuales (excluidas en la petición).",
+    "conjunta": "No se considera la declaración conjunta: la has descartado.",
+    "individual": "No se consideran las declaraciones individuales: las has descartado.",
 }
 
 
