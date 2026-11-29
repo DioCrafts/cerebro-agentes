@@ -17,6 +17,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 import json
 import logging
+import math
 from typing import Any, Literal, Protocol, runtime_checkable
 
 logger = logging.getLogger(__name__)
@@ -137,6 +138,22 @@ def report_usage(provider: Any, build: Callable[[], Usage | None]) -> None:
             callback(usage)
     except Exception:  # a malformed usage object or a failing callback
         logger.warning("could not report LLM usage", exc_info=True)
+
+
+#: Characters per token of Spanish prose and legal text with the current tokenizers. Four, the old rule of thumb,
+#: falls short by about 30 % (audit of 2026-11-28): Claude's tokenizer since Opus 4.7 produces between 1 and 1.35
+#: times the tokens of the previous one for the same text (Anthropic's migration notes). Three errs on the side of
+#: more tokens: the safe side for a reading that must fit under a ceiling. Against the cacheable minimum, the worst
+#: an overestimate does is spend a breakpoint the API then ignores.
+CARACTERES_POR_TOKEN = 3.0
+
+
+def estimar_tokens(texto: str) -> int:
+    """Tokens ``texto`` will take, estimated from its length without a tokenizer (see ``CARACTERES_POR_TOKEN``).
+
+    For sizing and ceilings, never for billing: what an API bills is what it reports in its usage.
+    """
+    return math.ceil(len(texto) / CARACTERES_POR_TOKEN) if texto else 0
 
 
 def token_count(source: Any, name: str) -> int:
