@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Fact } from "../api";
 import * as api from "../apiAutonomos";
-import { AutonomosPanel, arrastre130, semillaAutonomos } from "./AutonomosPanel";
+import { arrastre130, semillaAutonomos } from "../lib/autonomos/trimestres";
+import { AutonomosPanel } from "./AutonomosPanel";
 import { simularMatchMedia } from "./calculos/entornoPruebas";
 
 simularMatchMedia();
@@ -132,7 +133,8 @@ describe("AutonomosPanel", () => {
   });
 
   it("reads an answer's figures into the right tab", () => {
-    expect(semillaAutonomos({ calculo: "m130", trimestre: "2", ingresos_acumulados: "10000", otra: "x" })).toMatchObject({ tab: "m130", trimestre130: 2, m130: { ingresos_acumulados: "10000" } });
+    const cajas = { actividad: new Set<string>(), m130: new Set(["ingresos_acumulados"]), m303: new Set<string>() };
+    expect(semillaAutonomos({ calculo: "m130", trimestre: "2", ingresos_acumulados: "10000", otra: "x" }, cajas)).toMatchObject({ tab: "m130", trimestre130: 2, m130: { ingresos_acumulados: "10000" } });
     expect(arrastre130({}, 2026, 2)).toBeNull();
   });
 });

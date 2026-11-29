@@ -16,6 +16,7 @@ import { PanelHost } from "../components/PanelHost";
 import { Portada } from "../components/Portada";
 import type { SimulatorSeed } from "../components/SimulatorPanel";
 import type { AccionRespuesta } from "../lib/accionesRespuesta";
+import { useCalculosEnMarcha } from "../lib/enMarcha";
 import { newId } from "../lib/id";
 import { useNavegadorActivo } from "../lib/navegador";
 import { sincronizarPush } from "../lib/push";
@@ -264,10 +265,12 @@ export function Asesor({ account }: { account?: AccountControls }) {
     else ctx.abrirConCifras(accion.destino, accion.cifras);
   };
 
+  const calculosEnMarcha = useCalculosEnMarcha();
   const bandeja = useBandeja({
     avisos: ctx.avisos,
     acciones: ctx.acciones,
     respondiendo: consulta.busy ? { id: activeId, titulo: active.title } : null,
+    calculos: calculosEnMarcha,
   });
 
   const conversaciones = consulta.conversations.filter((c) => c.turns.length > 0);

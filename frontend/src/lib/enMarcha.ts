@@ -4,6 +4,8 @@
 // is only where the person was: the calculator, the step, and the boxes they had typed but not saved yet. It lives
 // in this browser and goes with the session, like the conversation history (lib/storage.ts, borrarConversaciones).
 
+import { useSyncExternalStore } from "react";
+
 export type Calculadora = "optimizador" | "simulador" | "autonomos";
 
 export interface CalculoEnMarcha {
@@ -93,4 +95,23 @@ export function suscribirCalculos(alCambiar: () => void): () => void {
     window.removeEventListener(EVENTO, alCambiar);
     window.removeEventListener("storage", enOtraPestana);
   };
+}
+
+// One snapshot per stored text, so React sees the same array until the list really changes.
+let ultimo: { raw: string | null; lista: CalculoEnMarcha[] } = { raw: null, lista: [] };
+function instantanea(): CalculoEnMarcha[] {
+  let raw: string | null;
+  try {
+    raw = localStorage.getItem(KEY);
+  } catch {
+    raw = null;
+  }
+  if (raw !== ultimo.raw) ultimo = { raw, lista: calculosEnMarcha() };
+  return ultimo.lista;
+}
+const SIN_CALCULOS: CalculoEnMarcha[] = [];
+
+/** The calculations left for later, kept up to date (Hoy › En marcha). */
+export function useCalculosEnMarcha(): CalculoEnMarcha[] {
+  return useSyncExternalStore(suscribirCalculos, instantanea, () => SIN_CALCULOS);
 }

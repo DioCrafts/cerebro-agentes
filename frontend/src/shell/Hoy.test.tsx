@@ -8,6 +8,7 @@ import { ProveedorUI } from "../ui";
 import { accion, aviso } from "../test/bandeja";
 import { Hoy, type HoyProps } from "./Hoy";
 import { bandejaDesde } from "./useBandeja";
+import { calculoEnMarcha, guardarCalculo } from "../lib/enMarcha";
 
 function pintar(bandeja: HoyProps["bandeja"], extra: Partial<HoyProps> = {}) {
   const props: HoyProps = {
@@ -88,5 +89,17 @@ describe("Hoy", () => {
     expect(screen.getByText(/No tienes nada pendiente/)).toBeInTheDocument();
     expect(screen.getByText("Tus áreas")).toBeInTheDocument();
     expect(screen.queryByRole("region")).not.toBeInTheDocument();
+  });
+
+  it("lists a calculation left for later in «En marcha», to go back to it or set it aside", async () => {
+    const user = userEvent.setup();
+    const calculo = { calculadora: "optimizador" as const, titulo: "Optimizar tu IRPF de 2026 antes del 31 de diciembre", detalle: "Paso 2 de 3: qué estás dispuesto a hacer", ruta: "/areas/impuestos/calcular/optimizador", actualizado: 1 };
+    guardarCalculo(calculo);
+    pintar(bandejaDesde({ avisos: { cargando: false, error: null, items: [] }, acciones: { items: [] }, respondiendo: null, calculos: [calculo] }));
+    const enMarcha = screen.getByRole("region", { name: /En marcha/ });
+    expect(within(enMarcha).getByText("Paso 2 de 3: qué estás dispuesto a hacer")).toBeInTheDocument();
+    expect(within(enMarcha).getByRole("button", { name: "Seguir: Optimizar tu IRPF de 2026 antes del 31 de diciembre" })).toBeInTheDocument();
+    await user.click(within(enMarcha).getByRole("button", { name: "Descartar" }));
+    expect(calculoEnMarcha("optimizador")).toBeNull();
   });
 });

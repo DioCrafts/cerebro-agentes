@@ -12,7 +12,8 @@ import { useEffect, useRef, useState } from "react";
 import { usePantallaTactilOEstrecha } from "../lib/pantalla";
 import { Button, IconButton, Textarea } from "../ui";
 import { PaperAirplaneIcon, PaperclipIcon, SquareFillIcon } from "../ui/iconos";
-import { type AplicarDato, type CasoDocumento, EntradaDocumento, RevisionDocumento, useLecturaDocumento } from "./documentos/LecturaDocumento";
+import { EntradaDocumento, RevisionDocumento } from "./documentos/LecturaDocumento";
+import { type AplicarDato, type CasoDocumento, useLecturaDocumento } from "./documentos/useLecturaDocumento";
 
 interface ComposerProps {
   onSubmit: (text: string) => void;

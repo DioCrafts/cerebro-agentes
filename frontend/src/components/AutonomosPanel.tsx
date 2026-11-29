@@ -17,7 +17,7 @@ import type { CalcLine, Fact } from "../api";
 import { ApiError } from "../api";
 import type { ActividadPerfil, ResultadoActividad, ResultadoModelo130, ResultadoModelo303, Trimestre } from "../apiAutonomos";
 import { calcularActividad, calcularActividadDelExpediente, calcularModelo130, calcularModelo303, getEjerciciosAutonomos } from "../apiAutonomos";
-import { parseStoredObject, storedNumber } from "../lib/expediente";
+import { type Guardados130, TRIMESTRES_130, arrastre130, leerTrimestres130, semillaAutonomos } from "../lib/autonomos/trimestres";
 import { amountText, parseAmount } from "../lib/formulario";
 import { formatMoney } from "../lib/presentation";
 import { AvisoError, Button, CargandoBloque, Flash, Select, SegmentedControl } from "../ui";
@@ -157,35 +157,6 @@ function MoneyField({ field, values, onChange, ayuda }: { field: FieldDef; value
   return <CampoCifra etiqueta={field.label} ayuda={ayuda ?? field.hint} valor={values[field.name] ?? ""} onCambio={(v) => onChange(field.name, v)} placeholder="0" />;
 }
 
-/** What modelo 130 carried forward from each saved quarter (fact `trimestres_130`): { año: { trimestre: cifras } }. */
-export const TRIMESTRES_130 = "trimestres_130";
-type Guardados130 = Record<string, Record<string, { pago_previo: number; minoracion_pendiente: number }>>;
-
-export function leerTrimestres130(facts: Fact[]): Guardados130 {
-  const objeto = parseStoredObject(facts.find((f) => f.name === TRIMESTRES_130)?.value);
-  const out: Guardados130 = {};
-  for (const [ano, trimestres] of Object.entries(objeto ?? {})) {
-    if (typeof trimestres !== "object" || trimestres === null) continue;
-    for (const [t, cifras] of Object.entries(trimestres as Record<string, unknown>)) {
-      const c = (cifras ?? {}) as Record<string, unknown>;
-      const pago = storedNumber(c.pago_previo);
-      if (pago === null) continue;
-      out[ano] = { ...(out[ano] ?? {}), [t]: { pago_previo: pago, minoracion_pendiente: storedNumber(c.minoracion_pendiente) ?? 0 } };
-    }
-  }
-  return out;
-}
-
-/** The boxes «pagos de los trimestres anteriores» and «minoración pendiente» from the saved quarters, if any. */
-export function arrastre130(guardados: Guardados130, ejercicio: number | null, trimestre: Trimestre): { pagos: number; minoracion: number; trimestres: number[] } | null {
-  if (ejercicio === null || trimestre === 1) return null;
-  const delAno = guardados[String(ejercicio)] ?? {};
-  const anteriores = [1, 2, 3].filter((t) => t < trimestre && delAno[String(t)]);
-  if (anteriores.length === 0) return null;
-  const pagos = anteriores.reduce((suma, t) => suma + (delAno[String(t)]?.pago_previo ?? 0), 0);
-  return { pagos, minoracion: delAno[String(trimestre - 1)]?.minoracion_pendiente ?? 0, trimestres: anteriores };
-}
-
 function Flag({ name, label, hint, flags, onChange }: { name: string; label: string; hint?: string; flags: Flags; onChange: (name: string, value: boolean) => void }) {
   return <CampoCasilla etiqueta={label} ayuda={hint} marcada={flags[name] ?? false} onCambio={(v) => onChange(name, v)} />;
 }
@@ -268,32 +239,12 @@ function CeutaSelect({ value, onChange }: { value: string; onChange: (value: str
   );
 }
 
-const M303_NOMBRES = new Set([...M303_VENTAS, ...M303_COMPRAS].map((f) => f.name));
-const M130_NOMBRES = new Set([...M130_FIELDS.map((f) => f.name), "pagos_trimestres_anteriores", "minoracion_pendiente_trimestres_anteriores", "rendimiento_neto_ejercicio_anterior"]);
-const ACTIVIDAD_NOMBRES = new Set([...Object.keys(FACT_OF), ...ACTIVIDAD_MAS.map((f) => f.name)]);
-
-function trimestreDe(raw: string | undefined): Trimestre {
-  const n = Number(raw);
-  return n === 2 || n === 3 || n === 4 ? n : 1;
-}
-
-/**
- * An answer's figures as the panel's state: `calculo` says which calculation it was («m130», «m303», «actividad»)
- * and `trimestre` its quarter; every other key is a box of that tab.
- */
-export function semillaAutonomos(semilla: Record<string, string> | null | undefined) {
-  const s = semilla ?? {};
-  const tab: Tab = s.calculo === "m130" || s.calculo === "m303" ? s.calculo : "actividad";
-  const de = (nombres: Set<string>) => Object.fromEntries(Object.entries(s).filter(([k]) => nombres.has(k)));
-  return {
-    tab,
-    actividad: tab === "actividad" ? de(ACTIVIDAD_NOMBRES) : {},
-    m130: tab === "m130" ? de(M130_NOMBRES) : {},
-    m303: tab === "m303" ? de(M303_NOMBRES) : {},
-    trimestre130: tab === "m130" ? trimestreDe(s.trimestre) : (1 as Trimestre),
-    trimestre303: tab === "m303" ? trimestreDe(s.trimestre) : (1 as Trimestre),
-  };
-}
+// The boxes of each tab: an answer's figures fill only these.
+const CAJAS = {
+  actividad: new Set([...Object.keys(FACT_OF), ...ACTIVIDAD_MAS.map((f) => f.name)]),
+  m130: new Set([...M130_FIELDS.map((f) => f.name), "pagos_trimestres_anteriores", "minoracion_pendiente_trimestres_anteriores", "rendimiento_neto_ejercicio_anterior"]),
+  m303: new Set([...M303_VENTAS, ...M303_COMPRAS].map((f) => f.name)),
+};
 
 interface AutonomosPanelProps {
   /** The page is on screen: the calculators only run while it is. */
@@ -316,7 +267,7 @@ const NO_FACTS: Fact[] = [];
 
 export function AutonomosPanel({ open, onUse, taxPeriod = null, caseId = null, facts = NO_FACTS, onSaveFact, busy = false, semilla = null }: AutonomosPanelProps) {
   // An answer's figures («Abrir en Autónomos con estas cifras»): the tab and the boxes they fill, read once.
-  const [inicial] = useState(() => semillaAutonomos(semilla));
+  const [inicial] = useState(() => semillaAutonomos(semilla, CAJAS));
   const [tab, setTab] = useState<Tab>(inicial.tab);
   const [ejercicios, setEjercicios] = useState<number[] | null>(null);
   const [ejercicioEdit, setEjercicioEdit] = useState<number | null>(null);
@@ -501,7 +452,7 @@ export function AutonomosPanel({ open, onUse, taxPeriod = null, caseId = null, f
 
   async function guardarTrimestre(r: ResultadoModelo130) {
     if (!onSaveFact || ejercicio === null) return;
-    const siguiente: Record<string, Record<string, { pago_previo: number; minoracion_pendiente: number }>> = JSON.parse(JSON.stringify(guardados130));
+    const siguiente: Guardados130 = Object.fromEntries(Object.entries(guardados130).map(([ano, t]) => [ano, { ...t }]));
     siguiente[String(ejercicio)] = {
       ...(siguiente[String(ejercicio)] ?? {}),
       [String(r.trimestre)]: { pago_previo: Number(r.pago_previo_a_minoracion), minoracion_pendiente: Number(r.minoracion_pendiente) },
