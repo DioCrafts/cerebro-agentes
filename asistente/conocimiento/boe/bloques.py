@@ -10,8 +10,10 @@ This module only parses and cuts; it does no network and no model call:
 
 * :func:`leer_norma` — XML bytes to a :class:`Norma` (blocks in order, versions sorted, heading path per block);
 * :func:`trocear` — one version of a block to fragments that fit the embedder, cut at paragraph boundaries, each
-  prefixed with its norm and the title of its article;
-* :func:`remisiones` — the articles a text refers to («artículo 23 de esta Ley», «artículo 20 de la Ley 37/1992»).
+  prefixed with its norm and the title of its article.
+
+The consolidated HTML page (``act.php``) gives the same :class:`Norma`, read by :mod:`.html`; the references
+between articles are extracted by :mod:`.referencias`.
 """
 
 from __future__ import annotations
@@ -28,8 +30,11 @@ from typing import Any
 MAX_CARACTERES = 800
 
 _ESPACIOS = re.compile(r"\s+")
-_ORDINALES_LATINOS = "bis|ter|quater|quáter|quinquies|sexies|septies|octies|nonies|decies"
-_NUMERO_ARTICULO = re.compile(rf"art[íi]culo\s+(\d+)(?:[\s.]*({_ORDINALES_LATINOS}))?\b", re.IGNORECASE)
+#: The Latin ordinals that number an article inserted between two others («7 bis», «41 quáter»).
+ORDINALES_LATINOS = (
+    "bis|ter|quater|quáter|quinquies|sexies|septies|octies|nonies|decies|undecies|duodecies|terdecies|quaterdecies"
+)
+_NUMERO_ARTICULO = re.compile(rf"art[íi]culo\s+(\d+)(?:[\s.]*({ORDINALES_LATINOS}))?\b", re.IGNORECASE)
 # «1. » opens an apartado; «1.º » is a numbered item inside one.
 _APARTADO = re.compile(r"^(\d{1,3})\.\s")
 _FRASE = re.compile(r"(?<=[.;:])\s+")
@@ -40,21 +45,15 @@ _SIN_CONTENIDO = re.compile(r"^\W*\(?\s*(derogad|suprimid|sin contenido|anulad|s
 _NIVELES = (("libro", 0), ("titulo", 1), ("capitulo", 2), ("seccion", 3), ("subseccion", 4))
 _NIVEL_DESCONOCIDO = 5
 
-_REMISION = re.compile(
-    rf"art[íi]culos?\s+(\d+(?:[\s.]*(?:{_ORDINALES_LATINOS}))?(?:(?:\s*,\s*|\s+y\s+|\s+a\s+|\s+o\s+)\d+"
-    rf"(?:[\s.]*(?:{_ORDINALES_LATINOS}))?)*)",
-    re.IGNORECASE,
-)
-_NUMERO_SUELTO = re.compile(rf"(\d+)(?:[\s.]*({_ORDINALES_LATINOS}))?", re.IGNORECASE)
-# What follows a reference when it points at another norm: «de la Ley 37/1992», «del Real Decreto 439/2007»,
-# «del texto refundido de la Ley …». «de esta Ley» and «de este Reglamento» are the norm itself.
-_OTRA_NORMA = re.compile(
-    # Only a short connector may stand between the number and the other norm («, apartado 2, de la Ley…»): a new
-    # «artículo» or «de esta Ley» in between means the other norm belongs to a later reference.
-    r"^(?:(?!art[íi]culo|\best[ae]\b|\bpresente\b)[^.;]){0,40}?\bde(?:l| la)\s+((?:Ley(?: Orgánica)?|Real Decreto(?:-ley| Legislativo)?|Reglamento|Orden|"
-    r"texto refundido)[^.;,]{0,120}?\d+/\d{4})",
-    re.IGNORECASE,
-)
+
+@dataclass(frozen=True)
+class Enlace:
+    """A link the BOE wrote into the text: «<a href="act.php?id=BOE-A-1987-28141#a20">artículo 20 de la Ley 29/1987</a>»."""
+
+    norma_id: str  # BOE-A-1987-28141
+    bloque_id: str  # a20 ('' when the link points at the whole norm)
+    texto: str  # the linked words
+    apartado: str = ""  # the numbered apartado of the text the link sits in
 
 
 @dataclass(frozen=True)
@@ -68,6 +67,7 @@ class Version:
     rotulo: str  # «Artículo 68. Deducciones.» (the block's title when the version has no heading paragraph)
     parrafos: tuple[str, ...]  # the body, without the heading paragraph and without the amendment notes
     notas: tuple[str, ...] = ()  # the BOE's notes on what each amendment changed and since when
+    enlaces: tuple[Enlace, ...] = ()  # the explicit links of the text to other norms (only the HTML page has them)
 
     @property
     def texto(self) -> str:
@@ -202,9 +202,12 @@ def _nivel(clases: Sequence[str]) -> int:
 def numero_de_articulo(titulo: str) -> str | None:
     """«Artículo 7 bis» → «7 bis»; None for a provision, a heading or anything that is not a numbered article."""
     m = _NUMERO_ARTICULO.match(titulo.strip())
-    if m is None:
-        return None
-    return f"{m.group(1)} {m.group(2).lower().replace('á', 'a')}" if m.group(2) else m.group(1)
+    return None if m is None else numero_canonico(m.group(1), m.group(2))
+
+
+def numero_canonico(numero: str, ordinal: str | None = None) -> str:
+    """How the index spells an article number: «7», «7 bis», «41 quater» (lower case, no accent)."""
+    return f"{int(numero)} {ordinal.lower().replace('á', 'a')}" if ordinal else str(int(numero))
 
 
 def leer_norma(xml: bytes, *, boe_id: str, titulo: str = "", sigla: str = "", actualizada: str | None = None) -> Norma:
@@ -237,12 +240,17 @@ def leer_norma(xml: bytes, *, boe_id: str, titulo: str = "", sigla: str = "", ac
             crudas.append((desde, v, rotulo, parrafos, notas, clases))
         # Stable sort by the date in force: the API lists them in that order, but nothing promises it.
         crudas.sort(key=lambda c: c[0])
+        # A block the BOE marks as lapsed («fecha_caducidad»: the old deduction for the purchase of a home) stopped
+        # applying that day, though no amendment wrote a new version: its last text is not in force today.
+        caducidad = _fecha(elemento.get("fecha_caducidad"))
         versiones = tuple(
             Version(
                 id_norma=str(v.get("id_norma") or ""),
                 publicada=_fecha(v.get("fecha_publicacion")) or desde,
                 vigente_desde=desde,
-                vigente_hasta=crudas[i + 1][0] if i + 1 < len(crudas) else None,
+                vigente_hasta=crudas[i + 1][0]
+                if i + 1 < len(crudas)
+                else (caducidad if caducidad and caducidad > desde else None),
                 rotulo=rotulo,
                 parrafos=tuple(parrafos),
                 notas=tuple(notas),
@@ -356,47 +364,18 @@ def trocear(norma: Norma, bloque: Bloque, version: Version, *, maximo: int = MAX
     return trozos
 
 
-# --------------------------------------------------------------------------------------------------------------
-# References between articles
-# --------------------------------------------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class Remision:
-    articulo: str  # «23», «7 bis»
-    norma: str | None = None  # None: the same norm; else the other norm as the text names it («Ley 37/1992»)
-
-
-def remisiones(texto: str, *, propio: str | None = None) -> list[Remision]:
-    """The articles ``texto`` refers to, in order of appearance and without repeats.
-
-    A heuristic over the wording of Spanish laws: «artículo(s) N[, M y K]» followed, within the same clause, by
-    «de la Ley X/AAAA» (or a decree, a regulation…) points at that norm; otherwise at the norm itself. ``propio``
-    is the number of the article being read, left out of its own list.
-    """
-    vistas: dict[tuple[str, str | None], Remision] = {}
-    for m in _REMISION.finditer(texto):
-        otra = _OTRA_NORMA.match(texto[m.end() : m.end() + 220])
-        norma = _limpio(otra.group(1)) if otra else None
-        for n in _NUMERO_SUELTO.finditer(m.group(1)):
-            numero = f"{n.group(1)} {n.group(2).lower().replace('á', 'a')}" if n.group(2) else n.group(1)
-            if norma is None and numero == propio:
-                continue
-            vistas.setdefault((numero, norma), Remision(articulo=numero, norma=norma))
-    return list(vistas.values())
-
-
 __all__ = [
     "MAX_CARACTERES",
+    "ORDINALES_LATINOS",
     "Bloque",
+    "Enlace",
     "Norma",
-    "Remision",
     "Trozo",
     "Version",
     "cabecera",
     "es_xml_de_bloques",
     "leer_norma",
+    "numero_canonico",
     "numero_de_articulo",
-    "remisiones",
     "trocear",
 ]

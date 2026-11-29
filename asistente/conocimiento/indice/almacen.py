@@ -13,11 +13,23 @@ Tablas:
 * ``preceptos``: los artículos y disposiciones de las normas que llegan por bloques del BOE, una fila por
   versión, con sus fechas de vigencia. No se vectorizan: son lo que se lee por identificador («artículo 68 de
   la LIRPF tal como estaba el 31 de diciembre de 2022») y de donde sale el índice de cada norma.
-* ``indice_meta``: dimensión, métrica y versión del esquema.
+* ``referencias``: lo que cada texto cita, tal como lo dice, sin resolver la norma: las remisiones de cada versión
+  de un artículo («artículo 33.4 de esta Ley») y los artículos que cita cada fragmento de doctrina («artículo 38
+  de la LIRPF»). Se escriben en la ingesta, por fichero (artículos) o por fragmento (doctrina).
+* ``aristas`` y ``desarrollos``: el grafo de la norma, resuelto. Una arista va de un artículo (o de un documento de
+  doctrina) a un artículo, con el intervalo de vigencia de la versión que la contiene; su tipo es ``remite``,
+  ``desarrolla`` (un artículo de un reglamento hacia la ley que desarrolla) o ``interpreta`` (doctrina). Se
+  reconstruyen enteras a partir de ``referencias`` y de los títulos de las normas (``indice.grafo``) cuando algo
+  cambia: la ingesta deja el grafo pendiente y la primera consulta lo rehace.
+* ``indice_meta``: dimensión, métrica, versión del esquema y estado del grafo.
 
 Esquema 2 (noviembre de 2026): añade ``texto_lex`` y ``preceptos``. Un índice del esquema 1 se actualiza solo al
 abrirlo para escribir (se calculan las raíces y se rehace FTS5; los vectores no se tocan); abierto en solo
 lectura sigue funcionando con la búsqueda léxica por palabras, como antes.
+
+Esquema 3 (noviembre de 2026): añade ``referencias``, ``aristas`` y ``desarrollos``. Al abrir para escribir un
+índice del esquema 2, las referencias se extraen del texto que ya guarda (versiones de los artículos y fragmentos
+de doctrina), sin releer el corpus. Abierto en solo lectura, el grafo se calcula en tablas temporales.
 
 No hay pickle en ningún punto: abrir el índice no ejecuta código de nadie.
 
@@ -38,14 +50,127 @@ import sqlite3
 import threading
 from typing import Any
 
+from asistente.conocimiento.boe.referencias import titulo_canonico
 from asistente.conocimiento.indice.lexico import lematizar, terminos
 
-ESQUEMA_VERSION = "2"
+ESQUEMA_VERSION = "3"
 METRICA = "cosine"
 TOKENIZADOR_FTS = "unicode61 remove_diacritics 2"
 RRF_K = 60
 # vec0 no admite k mayor que este valor en una consulta KNN.
 VEC0_K_MAX = 4096
+
+ESQUEMA_GRAFO_RESUELTO = """
+CREATE TABLE IF NOT EXISTS aristas (
+    id INTEGER PRIMARY KEY,
+    tipo TEXT NOT NULL,
+    origen_tipo TEXT NOT NULL,
+    origen TEXT NOT NULL,
+    origen_bloque TEXT NOT NULL DEFAULT '',
+    origen_apartado TEXT NOT NULL DEFAULT '',
+    origen_titulo TEXT NOT NULL DEFAULT '',
+    vigente_desde TEXT NOT NULL DEFAULT '',
+    vigente_hasta TEXT,
+    destino TEXT,
+    destino_texto TEXT NOT NULL DEFAULT '',
+    destino_articulo TEXT,
+    destino_disposicion TEXT,
+    destino_apartado TEXT NOT NULL DEFAULT '',
+    destino_bloque TEXT NOT NULL DEFAULT '',
+    metodo TEXT NOT NULL,
+    cita TEXT NOT NULL DEFAULT '',
+    chunk_id TEXT
+);
+CREATE INDEX IF NOT EXISTS aristas_origen ON aristas(origen, origen_bloque, vigente_desde);
+CREATE INDEX IF NOT EXISTS aristas_destino_articulo ON aristas(destino, destino_articulo);
+CREATE INDEX IF NOT EXISTS aristas_destino_disposicion ON aristas(destino, destino_disposicion);
+CREATE INDEX IF NOT EXISTS aristas_destino_bloque ON aristas(destino, destino_bloque);
+CREATE TABLE IF NOT EXISTS desarrollos (
+    reglamento TEXT NOT NULL,
+    ley TEXT NOT NULL,
+    PRIMARY KEY (reglamento, ley)
+);
+"""
+
+ESQUEMA_GRAFO = (
+    """
+CREATE TABLE IF NOT EXISTS referencias (
+    id INTEGER PRIMARY KEY,
+    fuente TEXT NOT NULL,
+    chunk_id TEXT,
+    origen_tipo TEXT NOT NULL,
+    origen TEXT NOT NULL,
+    origen_bloque TEXT NOT NULL DEFAULT '',
+    origen_apartado TEXT NOT NULL DEFAULT '',
+    origen_titulo TEXT NOT NULL DEFAULT '',
+    vigente_desde TEXT NOT NULL DEFAULT '',
+    vigente_hasta TEXT,
+    metodo TEXT NOT NULL,
+    norma_clave TEXT NOT NULL,
+    norma_texto TEXT NOT NULL DEFAULT '',
+    articulo TEXT,
+    disposicion TEXT,
+    apartado TEXT NOT NULL DEFAULT '',
+    bloque TEXT NOT NULL DEFAULT '',
+    cita TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS referencias_fuente ON referencias(fuente);
+CREATE INDEX IF NOT EXISTS referencias_chunk ON referencias(chunk_id);
+"""
+    + ESQUEMA_GRAFO_RESUELTO
+)
+
+
+@dataclass(frozen=True)
+class FilaReferencia:
+    """Una referencia tal como la escribe la ingesta: quién cita, a qué artículo y cómo nombró la norma."""
+
+    fuente: str
+    origen_tipo: str  # precepto | doctrina
+    origen: str  # el id del BOE de la norma, o la clave del documento de doctrina («DGT:V0058-25»)
+    metodo: str  # texto | enlace | encabezado
+    norma_clave: str  # la clave sin resolver (``boe.referencias.NormaRef``)
+    origen_bloque: str = ""  # «a41bis»; '' en la doctrina
+    origen_apartado: str = ""
+    origen_titulo: str = ""  # el título del documento de doctrina
+    vigente_desde: str = ""  # el de la versión del artículo que cita; en la doctrina, su fecha
+    vigente_hasta: str | None = None
+    norma_texto: str = ""
+    articulo: str | None = None
+    disposicion: str | None = None
+    apartado: str = ""
+    bloque: str = ""  # el bloque de destino cuando un enlace del BOE lo da
+    cita: str = ""
+    chunk_id: str | None = None  # el fragmento de doctrina; None para un artículo
+
+
+COLUMNAS_REFERENCIA = tuple(FilaReferencia.__dataclass_fields__)
+
+
+@dataclass(frozen=True)
+class AristaNorma:
+    """Una arista resuelta del grafo de la norma."""
+
+    tipo: str  # remite | desarrolla | interpreta
+    origen_tipo: str
+    origen: str
+    metodo: str
+    origen_bloque: str = ""
+    origen_apartado: str = ""
+    origen_titulo: str = ""
+    vigente_desde: str = ""
+    vigente_hasta: str | None = None
+    destino: str | None = None  # el id del BOE; None si no se sabe qué norma es
+    destino_texto: str = ""  # la norma tal como la nombra el texto
+    destino_articulo: str | None = None
+    destino_disposicion: str | None = None  # título canónico (``boe.referencias.titulo_canonico``)
+    destino_apartado: str = ""
+    destino_bloque: str = ""
+    cita: str = ""
+    chunk_id: str | None = None
+
+
+COLUMNAS_ARISTA = tuple(AristaNorma.__dataclass_fields__)
 
 
 @dataclass(frozen=True)
@@ -166,10 +291,12 @@ class IndiceHibrido:
         self.ruta = Path(ruta)
         self._conn = abrir_conexion(self.ruta, solo_lectura=solo_lectura)
         self._cerrojo = threading.RLock()
+        self.solo_lectura = solo_lectura
         if not solo_lectura:
             self._conn.execute("CREATE TABLE IF NOT EXISTS indice_meta (clave TEXT PRIMARY KEY, valor TEXT NOT NULL)")
             if self._tiene_tabla("fragmentos") and "texto_lex" not in self._columnas("fragmentos"):
                 self._actualizar_a_esquema_2()
+            sin_grafo = self._tiene_tabla("fragmentos") and not self._tiene_tabla("referencias")
             self._conn.executescript(
                 f"""
                 CREATE TABLE IF NOT EXISTS fragmentos (
@@ -209,14 +336,22 @@ class IndiceHibrido:
                 CREATE INDEX IF NOT EXISTS preceptos_fuente ON preceptos(fuente);
                 """
             )
+            self._conn.executescript(ESQUEMA_GRAFO)
+            self._conn.execute("INSERT OR IGNORE INTO indice_meta(clave, valor) VALUES ('metrica', ?)", (METRICA,))
+            self._conn.commit()
+            if sin_grafo:
+                self._actualizar_a_esquema_3()
             self._conn.execute(
-                "INSERT OR IGNORE INTO indice_meta(clave, valor) VALUES ('esquema', ?), ('metrica', ?)",
-                (ESQUEMA_VERSION, METRICA),
+                "INSERT INTO indice_meta(clave, valor) VALUES ('esquema', ?) "
+                "ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor",
+                (ESQUEMA_VERSION,),
             )
             self._conn.commit()
         # Un índice del esquema 1 abierto en solo lectura guarda palabras, no raíces: se le pregunta igual.
         self._lematizado = self._tiene_tabla("fragmentos") and "texto_lex" in self._columnas("fragmentos")
         self._con_preceptos = self._tiene_tabla("preceptos")
+        # Solo lectura: el grafo de esta conexión, si hubo que calcularlo, vive en tablas temporales.
+        self._grafo_temporal = False
 
     def _tiene_tabla(self, nombre: str) -> bool:
         fila = self._conn.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (nombre,)).fetchone()
@@ -244,6 +379,15 @@ class IndiceHibrido:
                 "ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor",
                 (ESQUEMA_VERSION,),
             )
+
+    def _actualizar_a_esquema_3(self) -> None:
+        """Esquema 2 → 3 en el sitio: las referencias salen del texto que el índice ya guarda."""
+        from asistente.conocimiento.indice.grafo import referencias_guardadas
+
+        filas = referencias_guardadas(self)
+        with self._cerrojo, self._conn:
+            self._insertar_referencias(filas)
+            self._marcar_grafo_pendiente()
 
     # ------------------------------------------------------------------ estado
 
@@ -385,6 +529,7 @@ class IndiceHibrido:
         """Sustituye todas las versiones de artículos que salieron de ``fuente`` (un fichero del corpus)."""
         with self._cerrojo, self._conn:
             self._conn.execute("DELETE FROM preceptos WHERE fuente = ?", (fuente,))
+            self._marcar_grafo_pendiente()
             self._conn.executemany(
                 "INSERT INTO preceptos(fuente, norma_id, sigla, norma_titulo, bloque_id, titulo, numero, rotulo, "
                 "jerarquia, orden, vigente_desde, vigente_hasta, id_norma, texto, notas, remisiones, sin_contenido) "
@@ -415,7 +560,131 @@ class IndiceHibrido:
 
     def borrar_preceptos(self, fuente: str) -> int:
         with self._cerrojo, self._conn:
+            self._marcar_grafo_pendiente()
             return int(self._conn.execute("DELETE FROM preceptos WHERE fuente = ?", (fuente,)).rowcount)
+
+    def fuentes_de_norma(self, norma_id: str) -> list[str]:
+        """Los ficheros de los que salieron los preceptos de una norma (un XML por bloques, una página HTML)."""
+        with self._cerrojo:
+            filas = self._conn.execute(
+                "SELECT DISTINCT fuente FROM preceptos WHERE norma_id = ? ORDER BY fuente", (norma_id,)
+            ).fetchall()
+        return [str(f[0]) for f in filas]
+
+    # ------------------------------------------------------------ referencias y grafo
+
+    def _marcar_grafo_pendiente(self) -> None:
+        self._conn.execute(
+            "INSERT INTO indice_meta(clave, valor) VALUES ('grafo', 'pendiente') "
+            "ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor"
+        )
+
+    def _insertar_referencias(self, filas: Iterable[FilaReferencia]) -> None:
+        self._conn.executemany(
+            f"INSERT INTO referencias({', '.join(COLUMNAS_REFERENCIA)}) "
+            f"VALUES ({', '.join('?' * len(COLUMNAS_REFERENCIA))})",
+            [tuple(getattr(f, c) for c in COLUMNAS_REFERENCIA) for f in filas],
+        )
+
+    def guardar_referencias(
+        self, filas: Sequence[FilaReferencia], *, fuente: str | None = None, chunk_ids: Iterable[str] = ()
+    ) -> None:
+        """Sustituye las referencias de los artículos de ``fuente`` o las de los fragmentos ``chunk_ids``."""
+        with self._cerrojo, self._conn:
+            self._borrar_referencias(fuente=fuente, chunk_ids=chunk_ids)
+            self._insertar_referencias(filas)
+            self._marcar_grafo_pendiente()
+
+    def _borrar_referencias(
+        self, *, fuente: str | None, chunk_ids: Iterable[str], conservar_enlaces: bool = False
+    ) -> int:
+        borradas = 0
+        if fuente is not None:
+            enlaces = " AND metodo != 'enlace'" if conservar_enlaces else ""
+            borradas += self._conn.execute(
+                f"DELETE FROM referencias WHERE fuente = ? AND chunk_id IS NULL{enlaces}", (fuente,)
+            ).rowcount
+        ids = list(chunk_ids)
+        for inicio in range(0, len(ids), 500):
+            tanda = ids[inicio : inicio + 500]
+            borradas += self._conn.execute(
+                f"DELETE FROM referencias WHERE chunk_id IN ({','.join('?' * len(tanda))})", tanda
+            ).rowcount
+        return int(borradas)
+
+    def borrar_referencias(
+        self, *, fuente: str | None = None, chunk_ids: Iterable[str] = (), conservar_enlaces: bool = False
+    ) -> int:
+        """Baja de las referencias de los artículos de ``fuente`` (con ``conservar_enlaces``, salvo los enlaces
+        explícitos de la página del BOE) o de los fragmentos ``chunk_ids``."""
+        with self._cerrojo, self._conn:
+            borradas = self._borrar_referencias(fuente=fuente, chunk_ids=chunk_ids, conservar_enlaces=conservar_enlaces)
+            if borradas:
+                self._marcar_grafo_pendiente()
+            return borradas
+
+    def referencias(self) -> list[FilaReferencia]:
+        if not self._tiene_tabla("referencias"):
+            return []
+        with self._cerrojo:
+            filas = self._conn.execute(
+                f"SELECT {', '.join(COLUMNAS_REFERENCIA)} FROM referencias ORDER BY id"
+            ).fetchall()
+        return [FilaReferencia(**dict(zip(COLUMNAS_REFERENCIA, f, strict=True))) for f in filas]
+
+    def fichas_de_normas(self) -> list[tuple[str, str, str]]:
+        """(id del BOE, sigla, título) de cada norma que el índice tiene por artículos."""
+        if not self._con_preceptos:
+            return []
+        with self._cerrojo:
+            filas = self._conn.execute(
+                "SELECT norma_id, max(sigla), max(norma_titulo) FROM preceptos GROUP BY norma_id ORDER BY norma_id"
+            ).fetchall()
+        return [(str(f[0]), str(f[1] or ""), str(f[2] or "")) for f in filas]
+
+    @property
+    def grafo_pendiente(self) -> bool:
+        """Si el grafo guardado no refleja ya las referencias y los preceptos (o esta conexión no lo ha calculado)."""
+        if self.solo_lectura:
+            if self._grafo_temporal:
+                return False
+            return not self._tiene_tabla("aristas") or self._meta("grafo") != "al dia"
+        return self._meta("grafo") != "al dia"
+
+    def guardar_grafo(self, aristas: Sequence[AristaNorma], desarrollos: Sequence[tuple[str, str]]) -> None:
+        """Sustituye el grafo entero. En solo lectura lo deja en tablas temporales de esta conexión."""
+        with self._cerrojo, self._conn:
+            if self.solo_lectura:
+                self._conn.executescript(
+                    ESQUEMA_GRAFO_RESUELTO.replace(
+                        "CREATE TABLE IF NOT EXISTS", "CREATE TEMP TABLE IF NOT EXISTS"
+                    ).replace("CREATE INDEX IF NOT EXISTS ", "CREATE INDEX IF NOT EXISTS temp.")
+                )
+                esquema = "temp."
+            else:
+                esquema = ""
+            self._conn.execute(f"DELETE FROM {esquema}aristas")
+            self._conn.execute(f"DELETE FROM {esquema}desarrollos")
+            self._conn.executemany(
+                f"INSERT INTO {esquema}aristas({', '.join(COLUMNAS_ARISTA)}) "
+                f"VALUES ({', '.join('?' * len(COLUMNAS_ARISTA))})",
+                [tuple(getattr(a, c) for c in COLUMNAS_ARISTA) for a in aristas],
+            )
+            self._conn.executemany(
+                f"INSERT OR IGNORE INTO {esquema}desarrollos(reglamento, ley) VALUES (?, ?)", list(desarrollos)
+            )
+            if self.solo_lectura:
+                self._grafo_temporal = True
+            else:
+                self._conn.execute(
+                    "INSERT INTO indice_meta(clave, valor) VALUES ('grafo', 'al dia') "
+                    "ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor"
+                )
+
+    def consultar(self, sql: str, parametros: Sequence[Any] = ()) -> list[sqlite3.Row]:
+        """Una consulta de lectura sobre el índice (las del grafo de la norma: ``indice.grafo``)."""
+        with self._cerrojo:
+            return self._conn.execute(sql, tuple(parametros)).fetchall()
 
     def fuentes_de(self, chunk_ids: Iterable[str]) -> set[str]:
         """Los ficheros de origen de unos fragmentos (para saber qué preceptos se quedan sin fragmentos)."""
@@ -433,7 +702,7 @@ class IndiceHibrido:
         return int(fila[0])
 
     @staticmethod
-    def _precepto(f: sqlite3.Row) -> Precepto:
+    def precepto_de_fila(f: sqlite3.Row) -> Precepto:
         return Precepto(
             norma_id=f["norma_id"],
             bloque_id=f["bloque_id"],
@@ -480,15 +749,15 @@ class IndiceHibrido:
         elif bloque_id is not None:
             condicion, valor = "bloque_id = ?", bloque_id
         elif titulo is not None:
-            condicion, valor = "titulo_plano(titulo) = ?", _plano(titulo)
+            condicion, valor = "titulo_plano(titulo) = ?", titulo_canonico(titulo)
         else:
             raise ValueError("Hace falta numero, bloque_id o titulo.")
         with self._cerrojo:
-            self._conn.create_function("titulo_plano", 1, _plano, deterministic=True)
+            self._conn.create_function("titulo_plano", 1, titulo_canonico, deterministic=True)
             filas = self._conn.execute(
                 f"SELECT * FROM preceptos WHERE norma_id = ? AND {condicion} ORDER BY vigente_desde", (norma_id, valor)
             ).fetchall()
-        return [self._precepto(f) for f in filas]
+        return [self.precepto_de_fila(f) for f in filas]
 
     def precepto(
         self,
@@ -528,7 +797,7 @@ class IndiceHibrido:
                 "FROM preceptos WHERE norma_id = ? AND vigente_hasta IS NULL ORDER BY orden",
                 (norma_id,),
             ).fetchall()
-        return [self._precepto(f) for f in filas]
+        return [self.precepto_de_fila(f) for f in filas]
 
     def resolver_norma(self, referencia: str) -> str | None:
         """El identificador de la norma que nombra ``referencia``: su id del BOE, su sigla («LIRPF») o un trozo

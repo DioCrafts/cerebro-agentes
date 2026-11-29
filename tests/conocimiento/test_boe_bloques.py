@@ -1,4 +1,4 @@
-"""El texto consolidado por bloques del BOE: lectura, versiones, jerarquía, troceado por artículo y remisiones."""
+"""El texto consolidado por bloques del BOE: lectura, versiones, jerarquía y troceado por artículo."""
 
 from __future__ import annotations
 
@@ -10,13 +10,12 @@ pytest.importorskip("lxml")
 
 from asistente.conocimiento.boe.bloques import (  # noqa: E402
     Norma,
-    Remision,
     es_xml_de_bloques,
     leer_norma,
     numero_de_articulo,
-    remisiones,
     trocear,
 )
+from asistente.conocimiento.boe.referencias import referencias  # noqa: E402
 from asistente.conocimiento.processor.strategies.boe_bloques import (  # noqa: E402
     BoeBloquesStrategy,
     cargar_norma,
@@ -91,15 +90,12 @@ def test_un_parrafo_enorme_se_parte_por_frases() -> None:
     assert len(trozos) > 5 and all(len(t.cuerpo) <= 400 for t in trozos)
 
 
-def test_remisiones_propias_y_a_otra_norma(norma: Norma) -> None:
+def test_las_remisiones_de_un_articulo_salen_de_su_texto(norma: Norma) -> None:
     a1 = _bloque(norma, "a1")
-    assert remisiones(a1.vigente.texto, propio="1") == [Remision("3 bis"), Remision("20", "Ley 37/1992")]
-    assert remisiones("Lo previsto en los artículos 7, 8 y 14 de esta Ley.") == [
-        Remision("7"),
-        Remision("8"),
-        Remision("14"),
+    encontradas = [
+        (r.norma.clave, r.articulo, r.origen_apartado) for r in referencias(a1.vigente.texto, articulo_propio="1")
     ]
-    assert remisiones("Según el artículo 5.", propio="5") == []
+    assert encontradas == [("propia", "3 bis", "2"), ("ley:37/1992", "20", "2")]
 
 
 def test_numero_de_articulo() -> None:

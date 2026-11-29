@@ -12,7 +12,8 @@ cambia por la versión que regía entonces, leída de la tabla de preceptos del 
 no existía se descarta.
 
 El buscador da también la lectura por identificador que usan las herramientas del agente: un artículo entero en
-una fecha (``leer_precepto``), el índice de una norma (``indice_de_norma``) y las normas disponibles (``normas``).
+una fecha (``leer_precepto``), el índice de una norma (``indice_de_norma``), las normas disponibles (``normas``) y
+el grafo de la norma (``navegador``: remisiones, desarrollo reglamentario, doctrina y búsqueda literal).
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from typing import Any
 
 from asistente.conocimiento.fragmento import FragmentoRecuperado
 from asistente.conocimiento.indice.almacen import Acierto, IndiceHibrido, NormaIndexada, Precepto
+from asistente.conocimiento.indice.grafo import NavegadorNorma
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +63,7 @@ class SqliteCorpusSearcher:
         self._hibrido = hibrido
         self._peso_denso = peso_denso
         self._peso_lexico = peso_lexico
+        self._navegador: NavegadorNorma | None = None
         # UN cerrojo para todos los que llaman (el agente, los hilos del investigador, el consejo): el embedder y
         # el reranker no admiten dos hilos a la vez, y el buscador es compartido por todo el proceso.
         self._cerrojo = threading.Lock()
@@ -243,6 +246,12 @@ class SqliteCorpusSearcher:
         if articulo is not None:
             return self._indice.versiones(norma_id, numero=articulo)
         return self._indice.versiones(norma_id, titulo=disposicion) if disposicion is not None else []
+
+    def navegador(self) -> NavegadorNorma:
+        """El grafo de la norma de este índice: remisiones, desarrollo, doctrina y búsqueda literal."""
+        if self._navegador is None:
+            self._navegador = NavegadorNorma(self._indice)
+        return self._navegador
 
     def indice_de_norma(self, norma: str) -> list[Precepto]:
         norma_id = self._indice.resolver_norma(norma)

@@ -373,11 +373,13 @@ class Toolbox:
         self._record_spec = registrar_hechos_spec(agente.ayuda_registrar_hechos for _modulo, agente in agentes)
 
     def specs(self) -> list[ToolSpec]:
+        from asistente.nucleo.agent.navegacion import especificaciones_navegacion
+
         specs = [SEARCH_TOOL]
         # Reading by identifier needs a corpus indexed by articles (the BOE's blocks): offered when the searcher
         # can do it, right after the search.
         if self._lee_por_articulos():
-            specs.extend([READ_ARTICLE_TOOL, LAW_INDEX_TOOL])
+            specs.extend([READ_ARTICLE_TOOL, LAW_INDEX_TOOL, *especificaciones_navegacion(self._searcher)])
         specs.extend(herramienta.spec for _modulo, herramienta in self._directas.values())
         if self._graph is not None:
             specs.append(VALIDITY_TOOL)
@@ -392,6 +394,8 @@ class Toolbox:
         return specs
 
     def execute(self, call: ToolCall) -> ToolOutcome:
+        from asistente.nucleo.agent.navegacion import manejadores_navegacion
+
         if call.arguments_error:
             return _error(f"No se pudo interpretar la llamada: {call.arguments_error}. Reenvíala con JSON válido.")
         handlers: dict[str, Callable[[dict[str, Any]], ToolOutcome]] = {
@@ -404,6 +408,7 @@ class Toolbox:
             RECORD_FACTS_TOOL.name: self._record_facts,
             EVALUATE_RULES_TOOL.name: self._evaluate_rules,
         }
+        handlers.update(manejadores_navegacion(self._searcher, self.ledger, self._with_validity))
         for nombre, (modulo, herramienta) in self._directas.items():
             handlers.setdefault(nombre, self._directa(modulo, herramienta))
         handlers.update({spec.name: handler for spec, handler in self._extra if spec.name not in handlers})
