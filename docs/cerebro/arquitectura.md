@@ -89,13 +89,17 @@ flowchart TD
 * **the past** («lo que te dije», «la otra vez» → `necesita_memoria`; «¿qué te dije de…?» → `memoria`);
 * **small talk** (a short message made only of greeting/thanks words, or «¿qué puedes hacer?»);
 * **actions** — tasks and reminders anywhere in the message; an imperative only at its start («prepara…», «da de
-  baja…», after «por favor» / «puedes»…), so «¿cuándo se presenta el 303?» is a question, not an order;
+  baja…», after «por favor» / «puedes» / «quiero»…), so «¿cuándo se presenta el 303?» is a question, not an order;
+* **orders a module can carry out** — when an order names what the acting tools (`efecto="actua"`) of exactly one
+  active module do (the words of the tool name without the module prefix: `prueba_actua_dar_de_baja` → «baja»), and
+  no other active domain is strong, it goes to that module, even if a switched-off module's vocabulary matched too;
 * **follow-ups** — a short elliptical message («¿y en 2024?», «sí, úsalo») with no signal of its own inherits the
   previous question's route: an answer to the advisor's question («¿lo uso para tu deducción?») reaches the advisor,
   whose `aceptar_propuesta` checks the user's literal yes.
 
 The rules are **confident** when one domain scores ≥ 3 and every other one is weak (< 2) or both weaker than 3 and
-at most half of it; or for small talk, a memory question, a task, a switched-off module, an inherited follow-up.
+at most half of it; or for small talk, a memory question, a task, an order only one active module can carry out
+(confidence 0.75), a switched-off module, an inherited follow-up.
 Their confidence is `min(0.97, 0.55 + 0.08·top) × (1 − 0.5·second/top)`: explainable term by term
 (`Senales.explicacion()` → `fiscal=4 (deduc*); suscripciones=2 (gimnasio)`). The calibration table
 (`tests/cerebro/test_intencion_tabla.py`, 61 Spanish phrasings) pins what they decide.
