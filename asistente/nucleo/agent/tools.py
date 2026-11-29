@@ -831,21 +831,18 @@ class Toolbox:
         if accepted:
             merged = _merge_facts(accepted, self.gemelo)
             known = {fact.name for fact in merged}
-            metadatos_dom = {k: dict(v) for k, v in self.gemelo.metadatos_dominios.items()}
+            metadatos_dom = {k: dict(v) for k, v in self.gemelo.metadatos_dominio.items()}
             period = next((fact for fact in accepted if fact.name == "periodo_fiscal"), None)
             if period is not None:
                 metadatos_dom.setdefault("fiscal", {})["ejercicio"] = str(period.value)
             update: dict[str, Any] = {
                 "facts": merged,
                 "missing_facts": [m for m in self.gemelo.missing_facts if m.fact_name not in known],
-                "metadatos_dominios": metadatos_dom,
-                "actualizado_en": datetime.now(UTC),
+                "metadatos_dominio": metadatos_dom,
+                "updated_at": datetime.now(UTC),
             }
+            # model_copy projects the updated facts onto the twin's graph (GemeloDigital._proyectar_hechos_a_grafo).
             self.gemelo = self.gemelo.model_copy(update=update)
-            for fact in accepted:
-                self.gemelo.sincronizar_hecho_escalar(
-                    fact.name, fact.value, fuente="user_statement_via_agent", confianza=fact.confidence
-                )
             self.gemelo_changed = True
 
         lines = [f"Registrados: {', '.join(f'{fact.name}={fact.value}' for fact in accepted) or 'ninguno'}."]
@@ -865,7 +862,7 @@ class Toolbox:
         result = evaluate_rules(gemelo=self.gemelo, recent_facts=[])
         if list(result.candidate_obligations) != list(self.gemelo.obligation_candidates):
             self.gemelo = self.gemelo.model_copy(
-                update={"obligation_candidates": result.candidate_obligations, "actualizado_en": datetime.now(UTC)}
+                update={"obligation_candidates": result.candidate_obligations, "updated_at": datetime.now(UTC)}
             )
             self.gemelo_changed = True
         payload = {
