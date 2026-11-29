@@ -1,8 +1,9 @@
-"""Fixed regression battery for the deep researcher and the household brain (docs/cerebro/bateria.md).
+"""Fixed regression battery for the researcher and the household brain (docs/cerebro/bateria.md).
 
 The cases live in ``eval_data/bateria/casos.json`` (versioned: changing a case means bumping its ``version``). Each
-case names its system (``investigador`` or ``cerebro``) and a list of checks. Deterministic checks first; an LLM
-judge (``juez.juzgar``, with its literal-quote gate) only where a regex cannot tell.
+case names its system and a list of checks. ``investigador`` is the research capability the chat's ``investigar``
+tool runs (``asistente/capacidades/investigacion``); ``cerebro`` is the household brain. Deterministic checks
+first; an LLM judge (``juez.juzgar``, with its literal-quote gate) only where a regex cannot tell.
 
 Every check has a level:
 
@@ -97,7 +98,8 @@ class CasoBateria(_Modelo):
 class Bateria(_Modelo):
     version: str
     descripcion: str = ""
-    # The researcher's own default (``investigador.modelo.Presupuesto.max_euros``): measure what users get.
+    # A ceiling per case. The researcher keeps its own cap (``INVESTIGACION_MAX_USD``) when it is lower, so the
+    # battery measures what users get.
     presupuesto_por_caso_eur: float = 2.5
     dominios_oficiales: list[str] = Field(default_factory=list)
     casos: list[CasoBateria]

@@ -166,3 +166,59 @@ def test_a_figure_is_not_backed_by_a_longer_number_that_contains_it() -> None:
 
     assert not _cifra_respaldada("12", "el plazo de 2012 y 120 euros")
     assert _cifra_respaldada("1.200,50", "importe de 1.200,50 euros")
+
+
+LARGA = FuenteRecuperada(
+    tipo="boe",
+    titulo="Ley 35/2006",
+    texto=(
+        "Artículo 38. Exención por reinversión en vivienda habitual.\n"
+        "Podrán excluirse de gravamen las ganancias patrimoniales obtenidas por la transmisión de la vivienda "
+        "habitual del contribuyente, siempre que el importe total obtenido se reinvierta en la adquisición de una "
+        "nueva vivienda habitual. Cuando el importe reinvertido sea inferior al total obtenido, solamente se "
+        "excluirá de tributación la parte proporcional de la ganancia patrimonial que corresponda a la cantidad "
+        "efectivamente invertida. El plazo es de dos años — contados desde la transmisión."
+    ),
+    url="https://www.boe.es/buscar/act.php?id=BOE-A-2006-20764",
+    oficial=True,
+    id="S1",
+)
+
+
+def _literal(cita: str) -> bool:
+    return puerta.cita_literal(cita, LARGA)
+
+
+def test_a_quote_may_skip_part_of_a_long_passage_if_every_piece_is_literal_and_in_order() -> None:
+    assert _literal(
+        "Podrán excluirse de gravamen las ganancias patrimoniales […] solamente se excluirá de tributación la "
+        "parte proporcional de la ganancia patrimonial"
+    )
+    assert _literal("siempre que el importe total obtenido se reinvierta... en la adquisición de una nueva vivienda")
+    assert _literal("Podrán excluirse de gravamen las ganancias patrimoniales (…) de la vivienda habitual")
+    # A quote that only ends with «…» is a plain literal quote.
+    assert _literal("se excluirá de tributación la parte proporcional…")
+
+
+def test_an_elided_quote_fails_when_a_piece_is_out_of_order_invented_or_too_short() -> None:
+    # Right pieces, wrong order: stitching changes the meaning.
+    assert not _literal("solamente se excluirá de tributación […] Podrán excluirse de gravamen las ganancias")
+    # One piece is not in the source.
+    assert not _literal("Podrán excluirse de gravamen las ganancias […] sin ningún límite temporal ni cuantía")
+    # A piece shorter than the minimum could match almost anywhere.
+    assert not _literal("Podrán excluirse de gravamen las ganancias […] dos años")
+    assert not _literal("[…]") and not _literal("…")
+
+
+def test_dash_and_apostrophe_forms_and_soft_hyphens_do_not_break_a_literal_quote() -> None:
+    assert _literal("El plazo es de dos años - contados desde la transmisión.")
+    assert _literal("El plazo es de dos años – contados desde la trans­misión.")
+
+
+def test_an_elided_quote_still_has_to_back_the_figures_of_its_claim() -> None:
+    fuentes = {"S1": LARGA}
+    cita = "Podrán excluirse de gravamen las ganancias patrimoniales […] El plazo es de dos años"
+    afirmacion, _ = puerta.revisar_afirmacion(_afirmacion("La exención exige reinvertir.", ("S1", cita)), fuentes)
+    assert afirmacion is not None and afirmacion.citas[0].cita == cita
+    sin_cifra, motivo = puerta.revisar_afirmacion(_afirmacion("Hay 3 años para reinvertir.", ("S1", cita)), fuentes)
+    assert sin_cifra is None and "3" in (motivo or "")

@@ -24,10 +24,11 @@ nada ([ADR 0006](adr/0006-un-solo-runtime-propio.md)). Detalle: [arquitectura de
 cerebro](cerebro/arquitectura.md), [colaboración](cerebro/colaboracion.md),
 [memoria](cerebro/memoria.md), [repaso proactivo](cerebro/repaso.md).
 
-### 2. Un ejército investigador
+### 2. Investigación con fuentes
 
-Agentes que buscan, leen y contrastan fuentes primarias (BOE, sedes oficiales, documentos del usuario, la web)
-hasta poder responder con pruebas o decir con honestidad que no se sabe. Para decisiones difíciles, un
+Un investigador que busca en el corpus legal, en el BOE y, si lo activas, en la web, y responde solo con
+afirmaciones que llevan una cita literal comprobada por el código; lo que no puede verificar lo dice. Es el mismo
+que usa la herramienta `investigar` del chat. Para decisiones difíciles, un
 [consejo](consejo/arquitectura.md) de varias IA independientes delibera con críticas anónimas y devuelve
 consenso **y** disenso. Detalle: [investigación](capacidades/investigacion.md).
 
@@ -2309,7 +2310,7 @@ El estado de cada sesión se persiste en SQLite usando `DECISION_STATE_DB_PATH`.
 
 ## 📌 Roadmap sugerido
 
-- Investigador profundo: búsqueda multi-fuente con verificación cruzada de cada afirmación.
+- Investigación: contrastar cada afirmación con más de una fuente antes de darla por verificada.
 - Llevar las garantías del módulo fiscal (citas, puerta de cifras, vigencia) a todos los módulos.
 - Mejorar observabilidad y métricas de retrieval/grounding.
 - Consolidar pipeline CI para smoke tests de extremo a extremo.

@@ -1,4 +1,4 @@
-"""Real executors of the battery (``bateria.py``): the deep researcher and the household brain with a model.
+"""Real executors of the battery (``bateria.py``): the chat's research capability and the household brain.
 
 Imported only when the battery runs against a model: tests pass their own executors.
 """
@@ -8,44 +8,77 @@ from __future__ import annotations
 from pathlib import Path
 import tempfile
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from asistente.nucleo.evaluacion.bateria import CasoBateria, Salida
 
+if TYPE_CHECKING:
+    from asistente.capacidades.investigacion.modelo import Profundidad
 
-def ejecutor_investigador() -> Any:
-    from asistente.investigador import Presupuesto, investigar
+
+def ejecutor_investigador(*, profundidad: Profundidad = "normal") -> Any:
+    """The chat's research capability (``capacidades/investigacion``), as the ``investigar`` tool runs it.
+
+    The operator's settings, with the corpus and the BOE, and the web when ``INVESTIGACION_WEB`` is on (the battery
+    is the operator's run: no user consent is looked up). The case's budget only ever lowers the research's own
+    USD cap (``INVESTIGACION_MAX_USD``), so the battery measures what users get.
+    """
+    from dataclasses import replace
+    from decimal import Decimal
+
+    from asistente.capacidades.investigacion.ajustes import Ajustes, ajustes
+    from asistente.capacidades.investigacion.capacidad import construir_investigador
+    from asistente.capacidades.investigacion.modelo import TIPOS_FUENTE, PeticionInvestigacion
+    from asistente.capacidades.investigacion.sintesis import PROPOSITO
+    from asistente.nucleo.agent.providers import create_provider
+    from asistente.plataforma.ops.consumo import ConsumoStore, MeteredProvider
+
+    consumo = ConsumoStore(str(Path(tempfile.mkdtemp(prefix="bateria-investigacion-")) / "consumo.sqlite3"))
+    tope_caso: list[Decimal] = []
+
+    def ajustes_del_caso() -> Ajustes:
+        aj = ajustes()
+        return replace(aj, max_usd=min([aj.max_usd, *tope_caso]))
+
+    # No cache (``almacen=None``): every run of the battery pays for and measures a fresh research.
+    investigador = construir_investigador(consentimiento_operador=True, almacen=None, ajustes_de=ajustes_del_caso)
 
     def ejecutar(caso: CasoBateria, presupuesto_eur: float) -> Salida:
         inicio = time.perf_counter()
-        informe = investigar(caso.pregunta, Presupuesto(max_euros=presupuesto_eur))
-        lineas = [informe.resumen, ""]
-        lineas += [f"- {a.texto} {''.join(f'[{f}]' for f in a.fuentes)}" for a in informe.afirmaciones]
-        citadas = informe.fuentes_citadas()
-        if citadas:
-            lineas += ["", "Fuentes:"] + [f"- [{f.id}] {f.titulo} — {f.url}" for f in citadas]
-        evidencias = [f.texto for f in informe.fuentes] + [h.cita for h in informe.hallazgos]
-        evidencias += [c for a in informe.afirmaciones for c in a.citas]
-        if informe.presupuesto_agotado:
-            # Which cap stopped it («Presupuesto agotado: tokens (…)»), so the report says more than "agotado".
-            motivo = (informe.motivo_presupuesto or "").removeprefix("Presupuesto agotado: ")
-            modo = f"presupuesto_agotado ({motivo})" if motivo else "presupuesto_agotado"
-        elif not informe.afirmaciones:
-            modo = "abstained"
-        else:
-            modo = "verified"
-        return Salida(
-            respuesta="\n".join(lineas),
-            modo=modo,
-            fuentes=[f.url for f in citadas],
-            evidencias=evidencias,
-            coste=informe.coste.euros,
-            moneda="EUR",
-            llamadas_modelo=informe.coste.llamadas,
-            latencia_s=time.perf_counter() - inicio,
-        )
+        tope_caso[:] = [Decimal(str(presupuesto_eur))]  # EUR read as USD, as the battery adds them
+        proveedor = MeteredProvider(create_provider(), consumo, purpose=PROPOSITO, compartido=True)
+        peticion = PeticionInvestigacion(pregunta=caso.pregunta, fuentes=list(TIPOS_FUENTE), profundidad=profundidad)
+        informe = investigador.investigar(peticion, proveedor=proveedor)
+        return salida_de_informe(informe, latencia_s=time.perf_counter() - inicio)
 
     return ejecutar
+
+
+def salida_de_informe(informe: Any, *, latencia_s: float = 0.0) -> Salida:
+    """What the battery checks, from a research report: the answer with its sources, the quotes as evidence."""
+    citadas = [f for f in informe.fuentes if f.citada]
+    lineas = [informe.respuesta]
+    if citadas:
+        lineas += ["", "Fuentes:"] + [f"- [{f.id}] {f.titulo} — {f.referencia or f.url or ''}" for f in citadas]
+    # Every figure of the answer comes from its literal quotes (the gate): they are the evidence.
+    evidencias = [c.cita for a in informe.afirmaciones for c in a.citas]
+    limite = informe.coste.limite_alcanzado
+    if limite:
+        modo = f"presupuesto_agotado ({limite})"
+    elif not informe.afirmaciones:
+        modo = "abstained"
+    else:
+        modo = "verified"
+    return Salida(
+        respuesta="\n".join(lineas),
+        modo=modo,
+        fuentes=[f.url for f in citadas if f.url],
+        evidencias=evidencias,
+        coste=float(informe.coste.usd or 0),
+        moneda="USD",
+        llamadas_modelo=informe.coste.llamadas_modelo,
+        latencia_s=latencia_s,
+    )
 
 
 def ejecutor_cerebro(*, max_llamadas_por_caso: int = 60) -> Any:
@@ -143,4 +176,4 @@ def juez_por_defecto() -> Any:
     return create_provider()
 
 
-__all__ = ["ejecutor_cerebro", "ejecutor_investigador", "juez_por_defecto"]
+__all__ = ["ejecutor_cerebro", "ejecutor_investigador", "juez_por_defecto", "salida_de_informe"]

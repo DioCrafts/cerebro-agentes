@@ -3,9 +3,11 @@
 What a claim must pass to reach the report:
 
 1. every quote names a source of THIS research and is LITERALLY in that source's full text (compared as the
-   legal-data checks compare quotes: NFKC, lower case, no whitespace or quotation marks — ``comprimido``),
-   at least :data:`MIN_CITA` characters long; quotes that fail are removed, a claim left without quotes is
-   dropped;
+   legal-data checks compare quotes: NFKC, lower case, no whitespace or quotation marks — ``comprimido`` — and
+   with dashes, typographic apostrophes and soft hyphens unified), at least :data:`MIN_CITA` characters long. A
+   quote may skip part of a long passage with «…» or «[…]»: then EVERY piece must be at least :data:`MIN_CITA`
+   characters and the pieces must appear literally, in that order, in the source. Quotes that fail are removed;
+   a claim left without quotes is dropped;
 2. every figure in the claim (amounts, percentages, days, years) is printed in one of its surviving quotes;
 3. neither the claim nor its quotes carry prompt-injection bait, and the claim names no web address that is not
    one of the sources (a page cannot use the report to send the user elsewhere).
@@ -53,10 +55,39 @@ def _cifra_respaldada(token: str, citas: str) -> bool:
     return valor is not None and aparece(citas, valor)
 
 
+# Characters a model (or a page) writes in several ways: one form each before comparing.
+_UNIFICAR = str.maketrans({"–": "-", "—": "-", "‑": "-", "’": "'", "‘": "'", "\u00ad": None})
+# An elision inside a quote: «…», «...», «[…]», «[...]», «(…)», «(...)».
+_ELISION_RE = re.compile(r"\[\s*(?:…|\.\.\.)\s*\]|\(\s*(?:…|\.\.\.)\s*\)|…|\.\.\.")
+
+
+def _plano_cita(texto: str) -> str:
+    return comprimido(texto.translate(_UNIFICAR))
+
+
+def tramos_de_cita(cita: str) -> list[str]:
+    """The literal pieces of ``cita`` as compared (an elision splits it; a trailing «…» only ends it)."""
+    tramos = (_plano_cita(t).strip(".'") for t in _ELISION_RE.split(cita))
+    return [t for t in tramos if t]
+
+
 def cita_literal(cita: str, fuente: FuenteRecuperada) -> bool:
-    """Is ``cita`` literally in the source's full text (whitespace and quotation marks aside)?"""
-    buscada = comprimido(cita)
-    return len(buscada) >= MIN_CITA and buscada in comprimido(fuente.texto)
+    """Is ``cita`` literally in the source's full text (whitespace, quotation marks and dash forms aside)?
+
+    With elisions, every piece must be at least :data:`MIN_CITA` characters and appear in the source in the order
+    quoted: a model may shorten a long passage, never stitch words that are not there.
+    """
+    tramos = tramos_de_cita(cita)
+    if not tramos or any(len(t) < MIN_CITA for t in tramos):
+        return False
+    texto = _plano_cita(fuente.texto)
+    posicion = 0
+    for tramo in tramos:
+        indice = texto.find(tramo, posicion)
+        if indice < 0:
+            return False
+        posicion = indice + len(tramo)
+    return True
 
 
 @dataclass
@@ -225,4 +256,5 @@ __all__ = [
     "respuesta",
     "revisar",
     "revisar_afirmacion",
+    "tramos_de_cita",
 ]

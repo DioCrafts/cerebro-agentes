@@ -122,6 +122,7 @@ class FakeWeb:
     documentos: Sequence[DocumentoWeb] = ()
     vistos: Sequence[tuple[str, str]] = ()
     busquedas: int = 2
+    errores: Sequence[str] = ()
     nombre: str = "anthropic"
     modelo: str = "claude-sonnet-5-5"
     peticiones: list[dict[str, Any]] = field(default_factory=list)
@@ -134,6 +135,7 @@ class FakeWeb:
             usos=[Usage(provider="anthropic", model=self.modelo, input_tokens=5000, output_tokens=300)],
             busquedas=self.busquedas,
             lecturas=len(self.documentos),
+            errores=list(self.errores),
         )
 
 

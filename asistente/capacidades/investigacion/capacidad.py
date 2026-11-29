@@ -14,6 +14,7 @@ once from the settings (:func:`investigador_por_defecto`); the app or the tests 
 
 from __future__ import annotations
 
+from dataclasses import replace
 import logging
 from pathlib import Path
 import threading
@@ -93,7 +94,12 @@ def almacen_por_defecto() -> AlmacenInvestigacion | None:
         return almacen
 
 
-def _construir() -> Investigador:
+def construir_investigador(**cambios: Any) -> Investigador:
+    """A researcher built from the settings (corpus index, BOE, doctrine graph, store), as the chat tool uses it.
+
+    ``cambios`` replaces fields of it (``consentimiento_operador``, ``ajustes_de``…) for the operator's own runs:
+    the CLI and the battery measure this same researcher.
+    """
     almacen = almacen_por_defecto()
     searcher = None
     try:
@@ -110,7 +116,7 @@ def _construir() -> Investigador:
             grafo = DoctrineGraph(settings.DOCTRINE_GRAPH_PATH)
     except Exception:
         logger.warning("research: doctrine graph unavailable", exc_info=True)
-    return Investigador(searcher=searcher, boe=ClienteBOE(), grafo=grafo, almacen=almacen)
+    return replace(Investigador(searcher=searcher, boe=ClienteBOE(), grafo=grafo, almacen=almacen), **cambios)
 
 
 def investigador_por_defecto() -> Investigador:
@@ -119,7 +125,7 @@ def investigador_por_defecto() -> Investigador:
         return _investigador[0]
     with _lock:
         if not _investigador:
-            _investigador.append(_construir())
+            _investigador.append(construir_investigador())
         return _investigador[0]
 
 
@@ -225,6 +231,7 @@ __all__ = [
     "SALIDA",
     "borrar_usuario",
     "configurar",
+    "construir_investigador",
     "exportar_usuario",
     "investigador_construido",
     "investigador_por_defecto",
