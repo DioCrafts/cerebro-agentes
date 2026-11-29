@@ -1,4 +1,4 @@
-"""IndiceHibrido (sqlite-vec + FTS5), su lectura completa y el buscador del agente, con índices diminutos y
+"""IndiceLance (sqlite-vec + FTS5), su lectura completa y el buscador del agente, con índices diminutos y
 vectores aleatorios."""
 
 from __future__ import annotations
@@ -8,7 +8,7 @@ import pytest
 np = pytest.importorskip("numpy")
 pytest.importorskip("sqlite_vec")
 
-from asistente.conocimiento.indice import Fragmento, IndiceHibrido, consulta_fts, fusion_rrf  # noqa: E402
+from asistente.conocimiento.indice import Fragmento, IndiceLance, consulta_fts, fusion_rrf  # noqa: E402
 
 DIM = 8
 
@@ -20,7 +20,7 @@ def _unit(rng, n: int = 1):
 
 @pytest.fixture
 def indice(tmp_path):
-    with IndiceHibrido(tmp_path / "indice.sqlite") as ind:
+    with IndiceLance(tmp_path / "indice.sqlite") as ind:
         yield ind
 
 
@@ -97,9 +97,9 @@ def test_reemplazo_bajas_y_transaccion(indice):
 def test_persistencia_y_lectura_concurrente(tmp_path):
     ruta = tmp_path / "indice.sqlite"
     vectores = _unit(np.random.default_rng(4), 3)
-    with IndiceHibrido(ruta) as ind:
+    with IndiceLance(ruta) as ind:
         ind.anadir(_frags(), vectores)
-    with IndiceHibrido(ruta, solo_lectura=True) as ind:
+    with IndiceLance(ruta, solo_lectura=True) as ind:
         assert ind.buscar_denso(vectores[0], k=1)[0].fragmento.chunk_id == "a-0"
         assert ind._conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
 
@@ -133,7 +133,7 @@ def test_recorrer_y_leer_fragmentos(tmp_path):
     with pytest.raises(FileNotFoundError):
         leer_fragmentos(tmp_path)
     assert not ruta_indice(tmp_path).exists()  # leer no crea un índice vacío
-    with IndiceHibrido(ruta_indice(tmp_path)) as ind:
+    with IndiceLance(ruta_indice(tmp_path)) as ind:
         ind.anadir(_frags(), vectores)
         pares = list(ind.recorrer(con_vectores=True))
         assert [f.chunk_id for f, _ in pares] == ["a-0", "a-1", "b-0"]
@@ -148,7 +148,7 @@ def test_recorrer_y_leer_fragmentos(tmp_path):
 
 
 def test_buscador_sqlite_filtros_e_hibrido(tmp_path, monkeypatch):
-    from asistente.conocimiento.indice.buscador import SqliteCorpusSearcher
+    from asistente.conocimiento.indice.buscador import LanceCorpusSearcher
     from asistente.conocimiento.llm import embeddings as emb
     from asistente.nucleo.agent import search
     from asistente.nucleo.agent.search import SearchFilters, SinCorpus, buscador_del_corpus
@@ -167,10 +167,10 @@ def test_buscador_sqlite_filtros_e_hibrido(tmp_path, monkeypatch):
     monkeypatch.setattr(emb, "create_embeddings", lambda: _Emb())
     assert isinstance(buscador_del_corpus(), SinCorpus)
 
-    with IndiceHibrido(ruta) as ind:
+    with IndiceLance(ruta) as ind:
         ind.anadir(_frags(), vectores)
     buscador = buscador_del_corpus()
-    assert isinstance(buscador, SqliteCorpusSearcher) and buscador.hibrido
+    assert isinstance(buscador, LanceCorpusSearcher) and buscador.hibrido
     assert buscador_del_corpus() is buscador  # one per process and configuration
     # Primera etapa híbrida: FTS5 trae «Modelo 721» (a-0) aunque el vector apunte a b-0.
     assert {d.id for d in buscador.primera_etapa("modelo 721", 3)} >= {"a-0", "b-0"}

@@ -14,8 +14,8 @@ import pytest
 
 pytest.importorskip("sqlite_vec")
 
-from asistente.conocimiento.indice.almacen import IndiceHibrido, Precepto  # noqa: E402
-from asistente.conocimiento.indice.buscador import SqliteCorpusSearcher  # noqa: E402
+from asistente.conocimiento.indice.almacen import IndiceLance, Precepto  # noqa: E402
+from asistente.conocimiento.indice.buscador import LanceCorpusSearcher  # noqa: E402
 from asistente.nucleo.agent.evidence import EvidenceLedger  # noqa: E402
 from asistente.nucleo.agent.lectura_completa import LEER_NORMA_TOOL, Lectura, leer_norma  # noqa: E402
 from asistente.nucleo.agent.providers.base import ToolCall  # noqa: E402
@@ -119,13 +119,13 @@ PRECEPTOS = [
 
 
 @pytest.fixture
-def buscador(tmp_path: Path) -> SqliteCorpusSearcher:
-    indice = IndiceHibrido(tmp_path / "indice.sqlite")
+def buscador(tmp_path: Path) -> LanceCorpusSearcher:
+    indice = IndiceLance(tmp_path / "indice.sqlite")
     indice.guardar_preceptos("ley.boe.xml", PRECEPTOS)
-    return SqliteCorpusSearcher(indice, None)
+    return LanceCorpusSearcher(indice, None, hibrido=False, usar_reranker=False)
 
 
-def _leer(buscador: SqliteCorpusSearcher, ledger: EvidenceLedger | None = None, **arguments) -> Lectura:
+def _leer(buscador: LanceCorpusSearcher, ledger: EvidenceLedger | None = None, **arguments) -> Lectura:
     return leer_norma(
         {"norma": "LPR", **arguments},
         buscador=buscador,
@@ -139,7 +139,7 @@ def _leer(buscador: SqliteCorpusSearcher, ledger: EvidenceLedger | None = None, 
 # --------------------------------------------------------------------------- #
 
 
-def test_se_ofrece_junto_a_la_lectura_por_articulos_y_solo_con_ella(buscador: SqliteCorpusSearcher) -> None:
+def test_se_ofrece_junto_a_la_lectura_por_articulos_y_solo_con_ella(buscador: LanceCorpusSearcher) -> None:
     caja = Toolbox(searcher=buscador, ledger=EvidenceLedger(), modulos=())
     nombres = [s.name for s in caja.specs()]
     assert nombres[:3] == ["buscar_fuentes", "leer_articulo", "indice_norma"]
@@ -166,7 +166,7 @@ def test_la_descripcion_lleva_la_guia_de_uso() -> None:
 
 
 def test_un_titulo_sale_entero_en_orden_con_sus_encabezados_y_un_fragmento_citable_por_precepto(
-    buscador: SqliteCorpusSearcher,
+    buscador: LanceCorpusSearcher,
 ) -> None:
     ledger = EvidenceLedger()
     lectura = _leer(buscador, ledger, titulo="Título I")
@@ -202,19 +202,19 @@ def test_el_titulo_se_puede_pedir_en_romanos_arabigos_o_con_su_nombre(buscador, 
     assert "Ámbito: título I." in _leer(buscador, titulo=titulo).contenido
 
 
-def test_el_titulo_preliminar_y_un_capitulo_concreto(buscador: SqliteCorpusSearcher) -> None:
+def test_el_titulo_preliminar_y_un_capitulo_concreto(buscador: LanceCorpusSearcher) -> None:
     assert "Artículo 1. Objeto." in _leer(buscador, titulo="preliminar").contenido
     capitulo = _leer(buscador, titulo="I", capitulo="2").contenido
     assert "Ámbito: título I, capítulo II." in capitulo
     assert "Artículo 4 bis." in capitulo and "Artículo 2." not in capitulo
 
 
-def test_un_capitulo_que_se_repite_en_dos_titulos_pide_el_titulo(buscador: SqliteCorpusSearcher) -> None:
+def test_un_capitulo_que_se_repite_en_dos_titulos_pide_el_titulo(buscador: LanceCorpusSearcher) -> None:
     lectura = _leer(buscador, capitulo="I")
     assert lectura.es_error and "varios títulos (I, II)" in lectura.contenido and "`titulo`" in lectura.contenido
 
 
-def test_las_disposiciones_por_clases(buscador: SqliteCorpusSearcher) -> None:
+def test_las_disposiciones_por_clases(buscador: LanceCorpusSearcher) -> None:
     transitorias = _leer(buscador, disposiciones="transitorias").contenido
     assert "# DISPOSICIONES TRANSITORIAS\n[F1] Disposición transitoria primera." in transitorias
     assert "Disposición adicional" not in transitorias
@@ -225,13 +225,13 @@ def test_las_disposiciones_por_clases(buscador: SqliteCorpusSearcher) -> None:
     assert mezcla.es_error and "no están dentro de ningún título" in mezcla.contenido
 
 
-def test_la_norma_entera_sin_ambito(buscador: SqliteCorpusSearcher) -> None:
+def test_la_norma_entera_sin_ambito(buscador: LanceCorpusSearcher) -> None:
     lectura = _leer(buscador)
     assert "Ámbito: la norma entera." in lectura.contenido and "LECTURA RECORTADA" not in lectura.contenido
     assert "Artículo 1." in lectura.contenido and "Disposición final única." in lectura.contenido
 
 
-def test_errores_que_orientan(buscador: SqliteCorpusSearcher) -> None:
+def test_errores_que_orientan(buscador: LanceCorpusSearcher) -> None:
     desconocida = leer_norma({"norma": "LIVA"}, buscador=buscador, ledger=EvidenceLedger(), hoy=HOY)
     assert desconocida.es_error and "LIVA" in desconocida.contenido
     vacio = _leer(buscador, titulo="IX")
@@ -245,7 +245,7 @@ def test_errores_que_orientan(buscador: SqliteCorpusSearcher) -> None:
 # --------------------------------------------------------------------------- #
 
 
-def test_en_una_fecha_pasada_da_la_redaccion_de_entonces(buscador: SqliteCorpusSearcher) -> None:
+def test_en_una_fecha_pasada_da_la_redaccion_de_entonces(buscador: LanceCorpusSearcher) -> None:
     texto = _leer(buscador, titulo="I", fecha="2022").contenido
     assert "Redacción vigente el 2022-12-31; NO es necesariamente la de hoy." in texto
     assert "Artículo 2. Tipo. (rigió 2020-01-01→2023-01-01)\n1. El tipo es el 10 por ciento." in texto
@@ -255,14 +255,14 @@ def test_en_una_fecha_pasada_da_la_redaccion_de_entonces(buscador: SqliteCorpusS
     assert "redacción posterior al 2022-12-31" in texto
 
 
-def test_hoy_avisa_de_la_redaccion_que_aun_no_esta_en_vigor(buscador: SqliteCorpusSearcher) -> None:
+def test_hoy_avisa_de_la_redaccion_que_aun_no_esta_en_vigor(buscador: LanceCorpusSearcher) -> None:
     texto = _leer(buscador, titulo="II").contenido
     assert "del 9 al 24 por ciento" in texto and "del 8 al 25" not in texto
     assert "1 preceptos del ámbito tienen una redacción posterior al 2026-11-29 que aún no está en vigor" in texto
     assert "del 8 al 25 por ciento" in _leer(buscador, titulo="II", fecha="2030-06-30").contenido
 
 
-def test_cita_con_el_mismo_identificador_que_leer_articulo(buscador: SqliteCorpusSearcher) -> None:
+def test_cita_con_el_mismo_identificador_que_leer_articulo(buscador: LanceCorpusSearcher) -> None:
     caja = Toolbox(searcher=buscador, ledger=EvidenceLedger(), modulos=())
     suelto = caja.execute(ToolCall(id="c1", name="leer_articulo", arguments={"norma": "LPR", "articulo": "3"}))
     assert suelto.content.startswith("[F1]")
@@ -270,7 +270,7 @@ def test_cita_con_el_mismo_identificador_que_leer_articulo(buscador: SqliteCorpu
     assert "[F1] Artículo 3. Sujetos." in entera.content and "[F2] Artículo 2. Tipo." in entera.content
 
 
-def test_la_misma_lectura_da_los_mismos_bytes(buscador: SqliteCorpusSearcher) -> None:
+def test_la_misma_lectura_da_los_mismos_bytes(buscador: LanceCorpusSearcher) -> None:
     # Lo que la caché de prompts necesita: nada variable (horas, ids aleatorios) en el texto leído.
     assert _leer(buscador, titulo="I").contenido == _leer(buscador, titulo="I").contenido
 
@@ -281,7 +281,7 @@ def test_la_misma_lectura_da_los_mismos_bytes(buscador: SqliteCorpusSearcher) ->
 
 
 @pytest.fixture
-def buscador_largo(tmp_path: Path) -> SqliteCorpusSearcher:
+def buscador_largo(tmp_path: Path) -> LanceCorpusSearcher:
     """Seis artículos de unos 1.200 tokens cada uno en dos títulos."""
     largos = [
         _articulo(
@@ -294,9 +294,9 @@ def buscador_largo(tmp_path: Path) -> SqliteCorpusSearcher:
         )
         for n in range(1, 7)
     ]
-    indice = IndiceHibrido(tmp_path / "largo.sqlite")
+    indice = IndiceLance(tmp_path / "largo.sqlite")
     indice.guardar_preceptos("largo.boe.xml", largos)
-    return SqliteCorpusSearcher(indice, None)
+    return LanceCorpusSearcher(indice, None, hibrido=False, usar_reranker=False)
 
 
 def test_si_no_cabe_corta_entre_preceptos_y_lo_dice_al_principio_y_al_final(buscador_largo) -> None:
