@@ -211,7 +211,8 @@ def test_agent_stream_audits_the_turn_with_its_usage_turn_id() -> None:
     auditados = [e for e in client.get(f"/cases/{case_id}/audit").json()["events"] if e["event_type"] == "agent_answer"]
     turnos = [e["turn_id"] for e in auditados]
     assert len(turnos) == 2 and turnos[0] != turnos[1]
-    assert all(re.fullmatch(r"[0-9a-f]{32}", t) for t in turnos)
+    # A streamed turn is a durable turn (fase 3): its usage-log id is the turn's own id.
+    assert all(re.fullmatch(r"tur_[0-9a-f]{32}", t) for t in turnos)
 
 
 def test_agent_stream_reports_provider_failure_as_terminal_error_line() -> None:

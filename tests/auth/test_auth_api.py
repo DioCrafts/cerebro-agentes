@@ -557,7 +557,9 @@ def test_delete_account_erases_everything_and_only_that(env: Env) -> None:
     ana = env.register("ana@example.com", consents={**CONSENTS, "avisos_por_correo": True})
     luis = env.register("luis@example.com")
     first, _ = _populate(env, ana, age=41)
-    second, _ = _populate(env, ana, age=42)
+    # One expediente per account (docs/adr/0010-lo-personal-es-de-la-cuenta.md): a second POST /cases is the same one.
+    assert env.new_case(ana) == first
+    second = first
     other_case, other_notification = _populate(env, luis, age=77)
     second_session = env.client.post("/auth/login", json={"email": "ana@example.com", "password": PASSWORD}).json()
 

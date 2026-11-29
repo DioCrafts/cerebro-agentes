@@ -60,7 +60,8 @@ def test_the_stream_carries_the_plan_the_answer_and_the_brains_report() -> None:
     progreso = [e["data"] for e in eventos if e["event"] == "progress"]
     assert progreso[0]["type"] == "plan" and progreso[0]["intencion"]["encargos"][0]["especialista"] == "fiscal"
     assert {"especialista", "tool_call", "text_delta", "verifying"} <= {p["type"] for p in progreso}
-    assert [e["event"] for e in eventos if e["event"] != "progress"] == ["result"]
+    # First the durable turn's id (fase 3: «turno», to resume the stream), then the answer.
+    assert [e["event"] for e in eventos if e["event"] != "progress"] == ["turno", "result"]
     resultado = eventos[-1]["data"]
     assert resultado["mode"] == "verified" and resultado["answer"] == RESPUESTA
     assert resultado["cerebro"]["ruta"] == "sintesis" and resultado["cerebro"]["conversacion_id"] == CONVERSACION
