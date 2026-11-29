@@ -10,9 +10,10 @@ import pytest
 pytest.importorskip("sqlite_vec")
 pytest.importorskip("lxml")
 
+from asistente.conocimiento.boe.cargar import cargar_norma  # noqa: E402
 from asistente.conocimiento.indice.buscador import SqliteCorpusSearcher  # noqa: E402
 from asistente.conocimiento.indice.ingesta import EscritorSqlite  # noqa: E402
-from asistente.conocimiento.processor.strategies.boe_bloques import cargar_norma, fragmentos_de  # noqa: E402
+from asistente.conocimiento.processor.strategies.boe_bloques import fragmentos_de  # noqa: E402
 from asistente.nucleo.agent.evidence import EvidenceLedger  # noqa: E402
 from asistente.nucleo.agent.providers.base import ToolCall  # noqa: E402
 from asistente.nucleo.agent.team import RESEARCH_TOOLS  # noqa: E402
