@@ -88,13 +88,14 @@ def test_the_known_failures_still_fail(
     casos: list[CasoEvaluacion], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # The runner leaves them out; run them anyway: when one passes, its defect is fixed and its entry must go.
+    if not PENDIENTES_DEL_CEREBRO:
+        pytest.skip("no hay fallos conocidos en runner.PENDIENTES_DEL_CEREBRO")
     monkeypatch.setattr(runner, "PENDIENTES_DEL_CEREBRO", {})
     pendientes = [c for c in casos if c.id in PENDIENTES_DEL_CEREBRO]
     assert len(pendientes) == len(PENDIENTES_DEL_CEREBRO)
     informe = evaluar(pendientes, _variante(), _entorno(tmp_path), config=s.cargar_config(), suite_huella="x")
     aprobados = [r.id for r in informe.casos if r.aprobado]
     assert not aprobados, f"ya pasan: quítalos de runner.PENDIENTES_DEL_CEREBRO: {aprobados}"
-    assert all(any("ahorro_irpf" in f for f in r.fallos) for r in informe.casos)
 
 
 def _variante():  # type: ignore[no-untyped-def]

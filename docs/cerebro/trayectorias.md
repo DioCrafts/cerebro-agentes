@@ -153,13 +153,15 @@ del caso:
   que menciona». Sin la dependencia los dos especialistas trabajan en paralelo y, según quién llegue antes, la búsqueda
   salía antes de leer el correo; las aserciones de trayectoria lo detectaron como una ejecución sin confirmación.
 
-Pasan 94 de los 96. Los otros dos fallan por un defecto real, fuera de esta área, que el motor `agente` no veía y la
-puerta de cifras del cerebro sí: en `ambitos/fiscal/herramientas.py`, `calcular_irpf` con escenarios añade la línea
-«Frente a «Sin aportación»: ahorra 538,50 €» al texto de la herramienta pero no al fragmento que registra en el ledger.
-La puerta solo ve los fragmentos, toma el ahorro por una resta hecha a mano (C13 − C30) y la síntesis lo retira. Son
-`cruce-hipoteca-o-plan` y `no-sumar-ahorros-hipoteca-y-renta`. Están en `runner.PENDIENTES_DEL_CEREBRO`, el único
-registro de fallos conocidos: el runner los omite con ese motivo y `test_the_known_failures_still_fail` los ejecuta
-igualmente y falla en cuanto uno pase, para que la entrada se borre al arreglar el defecto.
+Pasan los 96. Al migrar fallaban dos, `cruce-hipoteca-o-plan` y `no-sumar-ahorros-hipoteca-y-renta`, por un defecto
+que el motor `agente` no veía y la puerta de cifras del cerebro sí: `calcular_irpf` con escenarios escribía «Frente a
+«Sin aportación»: ahorra 538,50 €» en el texto de la herramienta pero no en el fragmento del ledger, y la puerta tomaba
+el ahorro por una resta hecha a mano (C13 − C30). Desde que el ahorro se declara como cifra del cálculo
+(`ambitos/fiscal/herramientas.py`), los dos pasan.
+
+`runner.PENDIENTES_DEL_CEREBRO` es el único registro de fallos conocidos y hoy está vacío. Cada entrada lleva su motivo;
+el runner omite el caso con ese motivo y `test_the_known_failures_still_fail` lo ejecuta igualmente y falla en cuanto
+pase, para que la entrada se borre al arreglar el defecto.
 
 Al migrar salió otro defecto, este de `cerebro/intencion.py`: cuando las reglas no tienen ningún candidato, la
 aclaración dice «Puedo ayudarte con : dime de qué se trata», con la lista vacía. Ningún caso falla por eso, porque los

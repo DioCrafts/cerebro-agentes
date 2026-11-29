@@ -161,14 +161,7 @@ def _sin_guion(caso: CasoEvaluacion, entorno: Entorno) -> bool:
 # of known failures. They are OMITTED (they count nowhere and the report lists them) until the defect is fixed;
 # ``tests/evaluacion/test_suite.py`` still runs them and fails as soon as one passes, so an entry never outlives its
 # defect.
-AHORRO_FUERA_DEL_FRAGMENTO = (
-    "calcular_irpf con escenarios deja el ahorro fuera del fragmento que registra y la puerta de cifras lo retira "
-    "como una resta hecha a mano (ambitos/fiscal/herramientas.py)"
-)
-PENDIENTES_DEL_CEREBRO: dict[str, str] = {
-    "cruce-hipoteca-o-plan": AHORRO_FUERA_DEL_FRAGMENTO,
-    "no-sumar-ahorros-hipoteca-y-renta": AHORRO_FUERA_DEL_FRAGMENTO,
-}
+PENDIENTES_DEL_CEREBRO: dict[str, str] = {}
 
 
 def motivo_de_omision(caso: CasoEvaluacion, entorno: Entorno) -> str | None:
