@@ -110,9 +110,7 @@ def test_la_bandeja_reune_todas_las_fuentes(db: str, casos) -> None:
     )
     tareas.close()
 
-    resultado = bandeja.construir(
-        db, case_id, acciones=acciones, avisos=NotificationStore(db), hoy=hoy, ahora=ahora
-    )
+    resultado = bandeja.construir(db, case_id, acciones=acciones, avisos=NotificationStore(db), hoy=hoy, ahora=ahora)
     fuentes = sorted(v.fuente for v in resultado.visto_bueno)
     assert fuentes == ["accion", "consejo", "correo"]
     consejo = next(v for v in resultado.visto_bueno if v.fuente == "consejo")
@@ -203,9 +201,9 @@ def test_con_cuentas_la_bandeja_es_del_usuario_de_la_sesion(cliente, db: str, mo
     assert cliente.get("/cuenta/bandeja").status_code == 401
     cuenta_ana = cliente.get("/cuenta", headers={"Authorization": f"Bearer {token_ana}"}).json()["case_id"]
     # The user_id a client sends is ignored with accounts: the session decides.
-    caso = cliente.post(
-        "/cases", json={"user_id": bea.id}, headers={"Authorization": f"Bearer {token_ana}"}
-    ).json()["gemelo_id"]
+    caso = cliente.post("/cases", json={"user_id": bea.id}, headers={"Authorization": f"Bearer {token_ana}"}).json()[
+        "gemelo_id"
+    ]
     assert caso == cuenta_ana
     AccionStore(db).add(_accion(cuenta_ana))
     vista_bea = cliente.get("/cuenta/bandeja", headers={"Authorization": f"Bearer {token_bea}"}).json()

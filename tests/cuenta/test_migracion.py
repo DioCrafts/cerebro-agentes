@@ -133,9 +133,7 @@ def test_fusiona_los_casos_de_una_persona_con_la_regla_del_mas_reciente(
     conn.close()
 
 
-def test_la_copia_previa_guarda_los_casos_tal_como_estaban(
-    db: str, dos_casos: tuple[str, str], tmp_path: Path
-) -> None:
+def test_la_copia_previa_guarda_los_casos_tal_como_estaban(db: str, dos_casos: tuple[str, str], tmp_path: Path) -> None:
     informe = fusion.fusionar(db, directorio_copia=str(tmp_path / "copias"))
     assert informe.copia is not None
     copia = sqlite3.connect(informe.copia)
@@ -201,7 +199,9 @@ def test_los_ids_antiguos_siguen_funcionando_en_la_api(
     assert any(e["tabla"] == "hechos" and e["clave"] == "tipo_renta" for e in historial)
 
 
-def test_borrar_un_dato_borra_tambien_su_historial(db: str, dos_casos: tuple[str, str], tmp_path: Path, cliente) -> None:
+def test_borrar_un_dato_borra_tambien_su_historial(
+    db: str, dos_casos: tuple[str, str], tmp_path: Path, cliente
+) -> None:
     fusion.fusionar(db, directorio_copia=str(tmp_path / "copias"))
     assert cliente.delete("/cases/case_nuevo/facts/tipo_renta").status_code == 200
     historial = cliente.get("/cuenta/historial", params={"user_id": "u1"}).json()["entradas"]

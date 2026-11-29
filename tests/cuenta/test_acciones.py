@@ -57,9 +57,11 @@ def test_el_resumen_no_lleva_nombres_internos_de_argumentos(agenda: Agenda) -> N
 def test_las_acciones_guardadas_antes_se_siguen_leyendo(db: str) -> None:
     import sqlite3
 
-    viejo = '{"id": "acc_1", "case_id": "c", "modulo": "m", "herramienta": "h", "argumentos": {}, "resumen": "r", ' \
-        '"estado": "pendiente", "created_at": "2026-01-01T00:00:00Z", "decided_at": null, "iniciada_at": null, ' \
+    viejo = (
+        '{"id": "acc_1", "case_id": "c", "modulo": "m", "herramienta": "h", "argumentos": {}, "resumen": "r", '
+        '"estado": "pendiente", "created_at": "2026-01-01T00:00:00Z", "decided_at": null, "iniciada_at": null, '
         '"resultado": null, "es_error": false}'
+    )
     AccionStore(db).list("c")  # creates the table
     conn = sqlite3.connect(db)
     with conn:

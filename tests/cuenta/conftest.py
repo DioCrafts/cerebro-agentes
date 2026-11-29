@@ -107,7 +107,13 @@ def cliente() -> TestClient:
 
 def hecho(nombre: str, valor: Any, *, cuando: datetime, tipo: FactValueType = FactValueType.STRING) -> Fact:
     return Fact(
-        fact_id=f"fact_{nombre}", name=nombre, value=valor, value_type=tipo, source="test", confidence=1.0, updated_at=cuando
+        fact_id=f"fact_{nombre}",
+        name=nombre,
+        value=valor,
+        value_type=tipo,
+        source="test",
+        confidence=1.0,
+        updated_at=cuando,
     )
 
 
@@ -122,4 +128,3 @@ def caso_antiguo(
         metadatos_dominio={"fiscal": {"ejercicio": ejercicio}},
     )
     return casos.guardar(gemelo)
-

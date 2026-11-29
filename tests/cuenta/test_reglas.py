@@ -48,9 +48,12 @@ def test_solo_se_admite_para_acciones_que_se_deshacen(cliente, cuenta: str) -> N
     )
     assert otra.json()["id"] == regla["id"]
     assert [r["id"] for r in cliente.get("/cuenta/reglas", params={"user_id": "u1"}).json()["reglas"]] == [regla["id"]]
-    assert cliente.post(
-        "/cuenta/reglas", params={"user_id": "u1"}, json={"modulo": "agenda", "herramienta": "no_existe"}
-    ).status_code == 409
+    assert (
+        cliente.post(
+            "/cuenta/reglas", params={"user_id": "u1"}, json={"modulo": "agenda", "herramienta": "no_existe"}
+        ).status_code
+        == 409
+    )
     assert cliente.delete(f"/cuenta/reglas/{regla['id']}", params={"user_id": "u1"}).status_code == 204
     assert cliente.delete(f"/cuenta/reglas/{regla['id']}", params={"user_id": "u1"}).status_code == 404
 

@@ -239,7 +239,11 @@ class Coordinador:
                 "expediente; esta conversación no tiene expediente. No se ha hecho nada."
             )
         accion = preparar(
-            case_id=gemelo.gemelo_id, modulo=modulo, herramienta=herramienta, argumentos=argumentos, origen="especialista"
+            case_id=gemelo.gemelo_id,
+            modulo=modulo,
+            herramienta=herramienta,
+            argumentos=argumentos,
+            origen="especialista",
         )
         self.acciones.append(accion)
         return ToolOutcome(
