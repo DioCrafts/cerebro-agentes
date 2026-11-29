@@ -46,12 +46,12 @@ from asistente.plataforma.push.almacen import PushStore
 from tests.proactive import make_case
 
 # Owners that did not exist before the migrations (new tables, not part of the «old code» comparison).
-NUEVOS = {"navegador", "plataforma"}
+NUEVOS = {"navegador", "plataforma", "cuenta"}
 
 
 def _sin_nuevos(filas: list[tuple[str, ...]]) -> list[tuple[str, ...]]:
     nuevas = {t for p in propietarios() if p.nombre in NUEVOS for t in p.tablas}
-    return [f for f in filas if f[2] not in nuevas and f[1] not in {"navegador_borrar_con_caso"}]
+    return [f for f in filas if f[2] not in nuevas and f[1] not in {"navegador_borrar_con_caso", "cuenta_borrar_con_expediente"}]
 
 
 def _con_todos_los_stores(path: str) -> None:

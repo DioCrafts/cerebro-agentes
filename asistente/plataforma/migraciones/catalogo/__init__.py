@@ -13,6 +13,7 @@ from asistente.plataforma.migraciones.catalogo import (
     consejo,
     consumo,
     correo,
+    cuenta,
     decision,
     doctrina,
     evaluacion,
@@ -47,6 +48,7 @@ PROPIETARIOS: tuple[Propietario, ...] = (
     recuerdos.PROPIETARIO,
     repaso.PROPIETARIO,
     consejo.PROPIETARIO,
+    cuenta.PROPIETARIO,
 )
 
 __all__ = ["PROPIETARIOS"]

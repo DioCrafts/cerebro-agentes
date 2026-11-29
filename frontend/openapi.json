@@ -14,10 +14,29 @@
             "title": "Case Id",
             "type": "string"
           },
+          "conversacion_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversacion Id"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "datos_que_salen": {
+            "items": {
+              "$ref": "#/components/schemas/DatoQueSale"
+            },
+            "title": "Datos Que Salen",
+            "type": "array"
           },
           "decided_at": {
             "anyOf": [
@@ -30,6 +49,18 @@
               }
             ],
             "title": "Decided At"
+          },
+          "destinatario": {
+            "anyOf": [
+              {
+                "maxLength": 320,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destinatario"
           },
           "es_error": {
             "default": false,
@@ -74,6 +105,30 @@
             "title": "Modulo",
             "type": "string"
           },
+          "origen": {
+            "default": "especialista",
+            "enum": [
+              "especialista",
+              "tarea",
+              "cliente_mcp",
+              "navegador",
+              "correo",
+              "usuario"
+            ],
+            "title": "Origen",
+            "type": "string"
+          },
+          "regla_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Regla Id"
+          },
           "resultado": {
             "anyOf": [
               {
@@ -89,6 +144,11 @@
             "minLength": 1,
             "title": "Resumen",
             "type": "string"
+          },
+          "reversible": {
+            "default": false,
+            "title": "Reversible",
+            "type": "boolean"
           }
         },
         "required": [
@@ -98,6 +158,12 @@
           "herramienta",
           "argumentos",
           "resumen",
+          "origen",
+          "datos_que_salen",
+          "reversible",
+          "destinatario",
+          "conversacion_id",
+          "regla_id",
           "estado",
           "created_at",
           "decided_at",
@@ -778,17 +844,6 @@
             "title": "Steps",
             "type": "integer"
           },
-          "tax_period": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Tax Period"
-          },
           "team": {
             "anyOf": [
               {
@@ -842,7 +897,6 @@
           "case_updated",
           "obligations",
           "facts",
-          "tax_period",
           "pending_actions"
         ],
         "title": "AgentResponse",
@@ -1146,6 +1200,76 @@
           "endpoint"
         ],
         "title": "BajaRequest",
+        "type": "object"
+      },
+      "Bandeja": {
+        "additionalProperties": false,
+        "properties": {
+          "case_id": {
+            "title": "Case Id",
+            "type": "string"
+          },
+          "contadores": {
+            "$ref": "#/components/schemas/Contadores"
+          },
+          "en_marcha": {
+            "items": {
+              "$ref": "#/components/schemas/EnMarcha"
+            },
+            "title": "En Marcha",
+            "type": "array"
+          },
+          "fuentes_con_error": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fuentes Con Error",
+            "type": "array"
+          },
+          "generada_el": {
+            "format": "date-time",
+            "title": "Generada El",
+            "type": "string"
+          },
+          "hoy": {
+            "format": "date",
+            "title": "Hoy",
+            "type": "string"
+          },
+          "novedades": {
+            "items": {
+              "$ref": "#/components/schemas/Novedad"
+            },
+            "title": "Novedades",
+            "type": "array"
+          },
+          "plazos": {
+            "items": {
+              "$ref": "#/components/schemas/Plazo"
+            },
+            "title": "Plazos",
+            "type": "array"
+          },
+          "visto_bueno": {
+            "items": {
+              "$ref": "#/components/schemas/PendienteVistoBueno"
+            },
+            "title": "Visto Bueno",
+            "type": "array"
+          }
+        },
+        "required": [
+          "case_id",
+          "hoy",
+          "generada_el",
+          "visto_bueno",
+          "plazos",
+          "en_marcha",
+          "novedades",
+          "contadores",
+          "fuentes_con_error"
+        ],
+        "title": "Bandeja",
         "type": "object"
       },
       "Beneficio": {
@@ -1878,126 +2002,6 @@
         "title": "CapturaResponse",
         "type": "object"
       },
-      "CaseState": {
-        "additionalProperties": false,
-        "properties": {
-          "ask_counts": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "title": "Ask Counts",
-            "type": "object"
-          },
-          "asked_facts": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Asked Facts",
-            "type": "array"
-          },
-          "case_id": {
-            "minLength": 1,
-            "title": "Case Id",
-            "type": "string"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "facts": {
-            "items": {
-              "$ref": "#/components/schemas/Fact"
-            },
-            "title": "Facts",
-            "type": "array"
-          },
-          "gave_up_facts": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Gave Up Facts",
-            "type": "array"
-          },
-          "jurisdiction": {
-            "minLength": 2,
-            "title": "Jurisdiction",
-            "type": "string"
-          },
-          "missing_facts": {
-            "items": {
-              "$ref": "#/components/schemas/MissingFact"
-            },
-            "title": "Missing Facts",
-            "type": "array"
-          },
-          "obligation_candidates": {
-            "items": {
-              "$ref": "#/components/schemas/ObligationCandidate"
-            },
-            "title": "Obligation Candidates",
-            "type": "array"
-          },
-          "schema_version": {
-            "default": "1.0.0",
-            "title": "Schema Version",
-            "type": "string"
-          },
-          "status": {
-            "$ref": "#/components/schemas/CaseStatus",
-            "default": "open"
-          },
-          "tax_period": {
-            "minLength": 1,
-            "title": "Tax Period",
-            "type": "string"
-          },
-          "updated_at": {
-            "format": "date-time",
-            "title": "Updated At",
-            "type": "string"
-          },
-          "user_id": {
-            "minLength": 1,
-            "title": "User Id",
-            "type": "string"
-          },
-          "version": {
-            "default": 0,
-            "minimum": 0.0,
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "schema_version",
-          "case_id",
-          "user_id",
-          "status",
-          "version",
-          "jurisdiction",
-          "tax_period",
-          "facts",
-          "missing_facts",
-          "asked_facts",
-          "ask_counts",
-          "gave_up_facts",
-          "obligation_candidates",
-          "created_at",
-          "updated_at"
-        ],
-        "title": "CaseState",
-        "type": "object"
-      },
-      "CaseStatus": {
-        "enum": [
-          "open",
-          "in_review",
-          "closed"
-        ],
-        "title": "CaseStatus",
-        "type": "string"
-      },
       "CasoRequest": {
         "additionalProperties": false,
         "properties": {
@@ -2116,13 +2120,28 @@
                   "EUR",
                   "EUR/mes",
                   "EUR/año",
+                  "EUR/m2",
+                  "EUR/kWh",
+                  "EUR/kW·año",
                   "%",
                   "kWh",
                   "kW",
+                  "m2",
+                  "km",
+                  "min",
                   "dias",
                   "meses",
                   "años",
-                  "unidades"
+                  "unidades",
+                  "mg/dL",
+                  "mmol/L",
+                  "ng/mL",
+                  "nmol/L",
+                  "UI/L",
+                  "mUI/L",
+                  "pg/mL",
+                  "g/dL",
+                  "umol/L"
                 ],
                 "type": "string"
               },
@@ -2745,6 +2764,40 @@
         "title": "ContactosResponse",
         "type": "object"
       },
+      "Contadores": {
+        "additionalProperties": false,
+        "properties": {
+          "en_marcha": {
+            "title": "En Marcha",
+            "type": "integer"
+          },
+          "novedades_sin_leer": {
+            "title": "Novedades Sin Leer",
+            "type": "integer"
+          },
+          "plazos_esta_semana": {
+            "title": "Plazos Esta Semana",
+            "type": "integer"
+          },
+          "plazos_vencidos": {
+            "title": "Plazos Vencidos",
+            "type": "integer"
+          },
+          "visto_bueno": {
+            "title": "Visto Bueno",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "visto_bueno",
+          "plazos_vencidos",
+          "plazos_esta_semana",
+          "en_marcha",
+          "novedades_sin_leer"
+        ],
+        "title": "Contadores",
+        "type": "object"
+      },
       "ContenidoCandidato": {
         "additionalProperties": false,
         "description": "What the reviewer reads: the turn, masked (amounts kept), and what the brain did.",
@@ -3285,16 +3338,17 @@
       "CreateCaseRequest": {
         "additionalProperties": false,
         "properties": {
-          "jurisdiction": {
-            "default": "ES",
-            "minLength": 2,
-            "title": "Jurisdiction",
-            "type": "string"
-          },
-          "tax_period": {
-            "minLength": 4,
-            "title": "Tax Period",
-            "type": "string"
+          "periodo_fiscal": {
+            "anyOf": [
+              {
+                "minLength": 4,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Periodo Fiscal"
           },
           "user_id": {
             "minLength": 1,
@@ -3303,8 +3357,7 @@
           }
         },
         "required": [
-          "user_id",
-          "tax_period"
+          "user_id"
         ],
         "title": "CreateCaseRequest",
         "type": "object"
@@ -3361,6 +3414,49 @@
         "title": "Critica",
         "type": "object"
       },
+      "CuentaInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "case_id": {
+            "title": "Case Id",
+            "type": "string"
+          },
+          "casos_fusionados": {
+            "default": 0,
+            "title": "Casos Fusionados",
+            "type": "integer"
+          },
+          "creada_el": {
+            "format": "date-time",
+            "title": "Creada El",
+            "type": "string"
+          },
+          "ejercicio": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ejercicio"
+          },
+          "owner_id": {
+            "title": "Owner Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "case_id",
+          "owner_id",
+          "ejercicio",
+          "casos_fusionados",
+          "creada_el"
+        ],
+        "title": "CuentaInfo",
+        "type": "object"
+      },
       "DatoQueFalta": {
         "additionalProperties": false,
         "description": "A fact the answer depends on and nobody gave.",
@@ -3396,6 +3492,29 @@
           "tipo"
         ],
         "title": "DatoQueFalta",
+        "type": "object"
+      },
+      "DatoQueSale": {
+        "additionalProperties": false,
+        "description": "One piece of data the action would send out, with a label a person reads (never an argument's name).",
+        "properties": {
+          "etiqueta": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Etiqueta",
+            "type": "string"
+          },
+          "valor": {
+            "maxLength": 400,
+            "title": "Valor",
+            "type": "string"
+          }
+        },
+        "required": [
+          "etiqueta",
+          "valor"
+        ],
+        "title": "DatoQueSale",
         "type": "object"
       },
       "DecisionCreate": {
@@ -4268,6 +4387,64 @@
         "title": "EjerciciosAutonomos",
         "type": "object"
       },
+      "EnMarcha": {
+        "additionalProperties": false,
+        "properties": {
+          "actualizada_el": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actualizada El"
+          },
+          "detalle": {
+            "default": "",
+            "title": "Detalle",
+            "type": "string"
+          },
+          "estado": {
+            "title": "Estado",
+            "type": "string"
+          },
+          "fuente": {
+            "enum": [
+              "tarea",
+              "consejo",
+              "navegador"
+            ],
+            "title": "Fuente",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "referencia": {
+            "title": "Referencia",
+            "type": "string"
+          },
+          "titulo": {
+            "title": "Titulo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "fuente",
+          "titulo",
+          "estado",
+          "detalle",
+          "actualizada_el",
+          "referencia"
+        ],
+        "title": "EnMarcha",
+        "type": "object"
+      },
       "Encargo": {
         "additionalProperties": false,
         "description": "One sub-question for one specialist.",
@@ -4311,6 +4488,215 @@
           "motivo"
         ],
         "title": "Encargo",
+        "type": "object"
+      },
+      "EntidadGemelo": {
+        "description": "One node in the Personal Digital Twin's entity graph.",
+        "properties": {
+          "actualizado_el": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actualizado El"
+          },
+          "atributos": {
+            "additionalProperties": true,
+            "title": "Atributos",
+            "type": "object"
+          },
+          "confidencialidad": {
+            "default": "privado_hogar",
+            "enum": [
+              "publico",
+              "privado_hogar",
+              "sensible_salud",
+              "secreto"
+            ],
+            "title": "Confidencialidad",
+            "type": "string"
+          },
+          "dominio": {
+            "default": "general",
+            "enum": [
+              "general",
+              "fiscal",
+              "energia",
+              "inmobiliario",
+              "hipoteca",
+              "salud",
+              "trabajo",
+              "comunicaciones",
+              "sistema_operativo",
+              "ayudas",
+              "suscripciones",
+              "caducidades"
+            ],
+            "title": "Dominio",
+            "type": "string"
+          },
+          "etiqueta": {
+            "title": "Etiqueta",
+            "type": "string"
+          },
+          "fuente": {
+            "default": "usuario",
+            "title": "Fuente",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "tipo": {
+            "enum": [
+              "persona",
+              "hogar",
+              "suministro",
+              "inmueble_candidato",
+              "cuenta",
+              "documento",
+              "objetivo",
+              "contrato",
+              "vehiculo"
+            ],
+            "title": "Tipo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tipo",
+          "etiqueta"
+        ],
+        "title": "EntidadGemelo",
+        "type": "object"
+      },
+      "EntidadGemeloPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "atributos": {
+            "additionalProperties": true,
+            "title": "Atributos",
+            "type": "object"
+          },
+          "confidencialidad": {
+            "default": "privado_hogar",
+            "enum": [
+              "publico",
+              "privado_hogar",
+              "sensible_salud",
+              "secreto"
+            ],
+            "title": "Confidencialidad",
+            "type": "string"
+          },
+          "dominio": {
+            "default": "general",
+            "enum": [
+              "general",
+              "fiscal",
+              "energia",
+              "inmobiliario",
+              "hipoteca",
+              "salud",
+              "trabajo",
+              "comunicaciones",
+              "sistema_operativo",
+              "ayudas",
+              "suscripciones",
+              "caducidades"
+            ],
+            "title": "Dominio",
+            "type": "string"
+          },
+          "etiqueta": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Etiqueta",
+            "type": "string"
+          },
+          "fuente": {
+            "default": "usuario",
+            "maxLength": 80,
+            "title": "Fuente",
+            "type": "string"
+          },
+          "id": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "tipo": {
+            "enum": [
+              "persona",
+              "hogar",
+              "suministro",
+              "inmueble_candidato",
+              "cuenta",
+              "documento",
+              "objetivo",
+              "contrato",
+              "vehiculo"
+            ],
+            "title": "Tipo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tipo",
+          "etiqueta"
+        ],
+        "title": "EntidadGemeloPayload",
+        "type": "object"
+      },
+      "EntradaFusion": {
+        "additionalProperties": false,
+        "properties": {
+          "caso_origen": {
+            "title": "Caso Origen",
+            "type": "string"
+          },
+          "clave": {
+            "default": "",
+            "title": "Clave",
+            "type": "string"
+          },
+          "datos": {
+            "additionalProperties": true,
+            "title": "Datos",
+            "type": "object"
+          },
+          "momento": {
+            "format": "date-time",
+            "title": "Momento",
+            "type": "string"
+          },
+          "motivo": {
+            "title": "Motivo",
+            "type": "string"
+          },
+          "tabla": {
+            "title": "Tabla",
+            "type": "string"
+          }
+        },
+        "required": [
+          "caso_origen",
+          "tabla",
+          "motivo",
+          "clave",
+          "datos",
+          "momento"
+        ],
+        "title": "EntradaFusion",
         "type": "object"
       },
       "EntradaHistorial": {
@@ -4844,6 +5230,15 @@
         "title": "EstadoCorreo",
         "type": "object"
       },
+      "EstadoExpediente": {
+        "enum": [
+          "open",
+          "in_review",
+          "closed"
+        ],
+        "title": "EstadoExpediente",
+        "type": "string"
+      },
       "EstadoInvestigacion": {
         "additionalProperties": false,
         "properties": {
@@ -5165,7 +5560,7 @@
             "type": "string"
           },
           "schema_version": {
-            "default": "1.0.0",
+            "default": "2.0.0",
             "title": "Schema Version",
             "type": "string"
           },
@@ -5340,6 +5735,18 @@
             "title": "Confidence",
             "type": "number"
           },
+          "ejercicio": {
+            "anyOf": [
+              {
+                "pattern": "^\\d{4}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ejercicio"
+          },
           "fact_id": {
             "minLength": 1,
             "title": "Fact Id",
@@ -5397,7 +5804,8 @@
           "value_type",
           "source",
           "confidence",
-          "updated_at"
+          "updated_at",
+          "ejercicio"
         ],
         "title": "Fact",
         "type": "object"
@@ -5773,6 +6181,198 @@
         "title": "FuenteInforme",
         "type": "object"
       },
+      "GemeloDigital": {
+        "description": "Domain-agnostic Personal Digital Twin of a person/household.",
+        "properties": {
+          "actualizado_el": {
+            "format": "date-time",
+            "title": "Actualizado El",
+            "type": "string"
+          },
+          "ask_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Ask Counts",
+            "type": "object"
+          },
+          "asked_facts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Asked Facts",
+            "type": "array"
+          },
+          "creado_el": {
+            "format": "date-time",
+            "title": "Creado El",
+            "type": "string"
+          },
+          "entidades": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/EntidadGemelo"
+            },
+            "title": "Entidades",
+            "type": "object"
+          },
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/Fact"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
+          "gave_up_facts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Gave Up Facts",
+            "type": "array"
+          },
+          "gemelo_id": {
+            "title": "Gemelo Id",
+            "type": "string"
+          },
+          "metadatos_dominio": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Metadatos Dominio",
+            "type": "object"
+          },
+          "missing_facts": {
+            "items": {
+              "$ref": "#/components/schemas/MissingFact"
+            },
+            "title": "Missing Facts",
+            "type": "array"
+          },
+          "obligation_candidates": {
+            "items": {
+              "$ref": "#/components/schemas/ObligationCandidate"
+            },
+            "title": "Obligation Candidates",
+            "type": "array"
+          },
+          "relaciones": {
+            "items": {
+              "$ref": "#/components/schemas/RelacionGemelo"
+            },
+            "title": "Relaciones",
+            "type": "array"
+          },
+          "schema_version": {
+            "default": "2.0.0",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "series": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SerieTemporalGemelo"
+            },
+            "title": "Series",
+            "type": "object"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EstadoExpediente",
+            "default": "open"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          },
+          "version": {
+            "default": 0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "gemelo_id"
+        ],
+        "title": "GemeloDigital",
+        "type": "object"
+      },
+      "GemeloResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "actualizado_el": {
+            "title": "Actualizado El",
+            "type": "string"
+          },
+          "entidades": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Entidades",
+            "type": "object"
+          },
+          "gemelo_id": {
+            "title": "Gemelo Id",
+            "type": "string"
+          },
+          "metadatos_dominio": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Metadatos Dominio",
+            "type": "object"
+          },
+          "relaciones": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Relaciones",
+            "type": "array"
+          },
+          "series": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Series",
+            "type": "object"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "gemelo_id",
+          "user_id",
+          "version",
+          "entidades",
+          "relaciones",
+          "series",
+          "metadatos_dominio",
+          "actualizado_el"
+        ],
+        "title": "GemeloResponse",
+        "type": "object"
+      },
       "GrupoResumen": {
         "additionalProperties": false,
         "properties": {
@@ -6109,6 +6709,28 @@
         "title": "HerramientaInfo",
         "type": "object"
       },
+      "HistorialResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "case_id": {
+            "title": "Case Id",
+            "type": "string"
+          },
+          "entradas": {
+            "items": {
+              "$ref": "#/components/schemas/EntradaFusion"
+            },
+            "title": "Entradas",
+            "type": "array"
+          }
+        },
+        "required": [
+          "case_id",
+          "entradas"
+        ],
+        "title": "HistorialResponse",
+        "type": "object"
+      },
       "IRPFResult": {
         "additionalProperties": false,
         "properties": {
@@ -6385,6 +7007,20 @@
         "additionalProperties": false,
         "description": "What the brain did on one turn: attached to the result, shown in the UI, captured by the evaluation.",
         "properties": {
+          "artefactos": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenciaArtefacto"
+            },
+            "title": "Artefactos",
+            "type": "array"
+          },
+          "avisos_puertas_dominio": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Avisos Puertas Dominio",
+            "type": "array"
+          },
           "conversacion_id": {
             "anyOf": [
               {
@@ -6400,6 +7036,17 @@
             "default": 0,
             "title": "Duracion Ms",
             "type": "integer"
+          },
+          "expediente_consejo_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expediente Consejo Id"
           },
           "informes": {
             "items": {
@@ -6448,6 +7095,11 @@
             ],
             "title": "Ruta",
             "type": "string"
+          },
+          "sugiere_consejo": {
+            "default": false,
+            "title": "Sugiere Consejo",
+            "type": "boolean"
           }
         },
         "required": [
@@ -6455,7 +7107,11 @@
           "ruta",
           "informes",
           "peticiones",
+          "artefactos",
           "puerta",
+          "avisos_puertas_dominio",
+          "sugiere_consejo",
+          "expediente_consejo_id",
           "recuerdos_usados",
           "conversacion_id",
           "revisiones_sintesis",
@@ -7654,9 +8310,115 @@
         "title": "NotificationsResponse",
         "type": "object"
       },
+      "Novedad": {
+        "additionalProperties": false,
+        "properties": {
+          "detalle": {
+            "default": "",
+            "title": "Detalle",
+            "type": "string"
+          },
+          "es_error": {
+            "default": false,
+            "title": "Es Error",
+            "type": "boolean"
+          },
+          "fuente": {
+            "enum": [
+              "aviso",
+              "accion",
+              "tarea",
+              "consejo"
+            ],
+            "title": "Fuente",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "leida": {
+            "default": false,
+            "title": "Leida",
+            "type": "boolean"
+          },
+          "momento": {
+            "format": "date-time",
+            "title": "Momento",
+            "type": "string"
+          },
+          "por_regla": {
+            "default": false,
+            "title": "Por Regla",
+            "type": "boolean"
+          },
+          "referencia": {
+            "title": "Referencia",
+            "type": "string"
+          },
+          "titulo": {
+            "title": "Titulo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "fuente",
+          "titulo",
+          "detalle",
+          "momento",
+          "leida",
+          "por_regla",
+          "es_error",
+          "referencia"
+        ],
+        "title": "Novedad",
+        "type": "object"
+      },
+      "NuevaRegla": {
+        "additionalProperties": false,
+        "properties": {
+          "destinatario": {
+            "anyOf": [
+              {
+                "maxLength": 320,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destinatario"
+          },
+          "herramienta": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Herramienta",
+            "type": "string"
+          },
+          "modulo": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Modulo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "modulo",
+          "herramienta"
+        ],
+        "title": "NuevaRegla",
+        "type": "object"
+      },
       "ObligationCandidate": {
         "additionalProperties": false,
         "properties": {
+          "ambito_territorial": {
+            "default": "ES",
+            "minLength": 2,
+            "title": "Ambito Territorial",
+            "type": "string"
+          },
           "blocking_missing_facts": {
             "items": {
               "type": "string"
@@ -7710,32 +8472,27 @@
             "title": "Evidence Refs",
             "type": "array"
           },
-          "jurisdiction": {
-            "minLength": 2,
-            "title": "Jurisdiction",
-            "type": "string"
-          },
           "obligation_id": {
             "minLength": 1,
             "title": "Obligation Id",
+            "type": "string"
+          },
+          "periodo_referencia": {
+            "minLength": 1,
+            "title": "Periodo Referencia",
             "type": "string"
           },
           "risk_level": {
             "$ref": "#/components/schemas/RiskLevel"
           },
           "schema_version": {
-            "default": "1.0.0",
+            "default": "2.0.0",
             "title": "Schema Version",
             "type": "string"
           },
           "status": {
             "$ref": "#/components/schemas/ObligationStatus",
             "default": "candidate"
-          },
-          "tax_period": {
-            "minLength": 1,
-            "title": "Tax Period",
-            "type": "string"
           },
           "title": {
             "minLength": 1,
@@ -7760,8 +8517,8 @@
           "obligation_id",
           "title",
           "description",
-          "jurisdiction",
-          "tax_period",
+          "ambito_territorial",
+          "periodo_referencia",
           "status",
           "risk_level",
           "confidence",
@@ -8347,7 +9104,9 @@
                   "correo",
                   "navegador",
                   "documentos",
-                  "investigacion"
+                  "investigacion",
+                  "sandbox_codigo",
+                  "ordenador_local"
                 ],
                 "type": "string"
               },
@@ -8656,6 +9415,189 @@
           "en"
         ],
         "title": "PasoProgreso",
+        "type": "object"
+      },
+      "PendienteVistoBueno": {
+        "additionalProperties": false,
+        "properties": {
+          "admite_regla": {
+            "default": false,
+            "title": "Admite Regla",
+            "type": "boolean"
+          },
+          "confirmar": {
+            "$ref": "#/components/schemas/Respuesta"
+          },
+          "conversacion_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversacion Id"
+          },
+          "coste_estimado_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coste Estimado Usd"
+          },
+          "creada_el": {
+            "format": "date-time",
+            "title": "Creada El",
+            "type": "string"
+          },
+          "datos_que_salen": {
+            "items": {
+              "$ref": "#/components/schemas/DatoQueSale"
+            },
+            "title": "Datos Que Salen",
+            "type": "array"
+          },
+          "destinatario": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destinatario"
+          },
+          "detalle": {
+            "default": "",
+            "title": "Detalle",
+            "type": "string"
+          },
+          "fuente": {
+            "enum": [
+              "accion",
+              "paso_tarea",
+              "tarea_propuesta",
+              "correo",
+              "consejo"
+            ],
+            "title": "Fuente",
+            "type": "string"
+          },
+          "herramienta": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Herramienta"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "modulo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modulo"
+          },
+          "origen": {
+            "anyOf": [
+              {
+                "enum": [
+                  "especialista",
+                  "tarea",
+                  "cliente_mcp",
+                  "navegador",
+                  "correo",
+                  "usuario"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origen"
+          },
+          "rechazar": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Respuesta"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reversible": {
+            "default": false,
+            "title": "Reversible",
+            "type": "boolean"
+          },
+          "titulo": {
+            "title": "Titulo",
+            "type": "string"
+          },
+          "tope_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tope Usd"
+          },
+          "vence": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vence"
+          }
+        },
+        "required": [
+          "id",
+          "fuente",
+          "titulo",
+          "detalle",
+          "creada_el",
+          "origen",
+          "modulo",
+          "herramienta",
+          "datos_que_salen",
+          "reversible",
+          "destinatario",
+          "conversacion_id",
+          "coste_estimado_usd",
+          "tope_usd",
+          "vence",
+          "confirmar",
+          "rechazar",
+          "admite_regla"
+        ],
+        "title": "PendienteVistoBueno",
         "type": "object"
       },
       "PeticionDato": {
@@ -9468,6 +10410,80 @@
         "title": "PlantillasResponse",
         "type": "object"
       },
+      "Plazo": {
+        "additionalProperties": false,
+        "properties": {
+          "detalle": {
+            "default": "",
+            "title": "Detalle",
+            "type": "string"
+          },
+          "dias_restantes": {
+            "title": "Dias Restantes",
+            "type": "integer"
+          },
+          "fecha": {
+            "format": "date",
+            "title": "Fecha",
+            "type": "string"
+          },
+          "fuente": {
+            "enum": [
+              "aviso",
+              "tarea",
+              "correo"
+            ],
+            "title": "Fuente",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "importe": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Importe"
+          },
+          "referencia": {
+            "title": "Referencia",
+            "type": "string"
+          },
+          "titulo": {
+            "title": "Titulo",
+            "type": "string"
+          },
+          "urgencia": {
+            "enum": [
+              "vencido",
+              "hoy",
+              "pronto",
+              "mas_adelante"
+            ],
+            "title": "Urgencia",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "fuente",
+          "titulo",
+          "detalle",
+          "fecha",
+          "dias_restantes",
+          "urgencia",
+          "importe",
+          "referencia"
+        ],
+        "title": "Plazo",
+        "type": "object"
+      },
       "PosicionLatente": {
         "additionalProperties": false,
         "description": "A latent loss (or gain) the user could realise by selling before 31 December.",
@@ -9789,6 +10805,225 @@
         "title": "PuntoInfo",
         "type": "object"
       },
+      "PuntoSerieGemeloPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "clave": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Clave",
+            "type": "string"
+          },
+          "codigo_estandar": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Codigo Estandar"
+          },
+          "confidencialidad": {
+            "anyOf": [
+              {
+                "enum": [
+                  "publico",
+                  "privado_hogar",
+                  "sensible_salud",
+                  "secreto"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidencialidad"
+          },
+          "dominio": {
+            "default": "general",
+            "enum": [
+              "general",
+              "fiscal",
+              "energia",
+              "inmobiliario",
+              "hipoteca",
+              "salud",
+              "trabajo",
+              "comunicaciones",
+              "sistema_operativo",
+              "ayudas",
+              "suscripciones",
+              "caducidades"
+            ],
+            "title": "Dominio",
+            "type": "string"
+          },
+          "fecha": {
+            "format": "date",
+            "title": "Fecha",
+            "type": "string"
+          },
+          "laboratorio_o_origen": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Laboratorio O Origen"
+          },
+          "nombre": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Nombre",
+            "type": "string"
+          },
+          "rango_max": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rango Max"
+          },
+          "rango_min": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rango Min"
+          },
+          "unidad": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Unidad",
+            "type": "string"
+          },
+          "valor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Valor"
+          }
+        },
+        "required": [
+          "clave",
+          "nombre",
+          "fecha",
+          "valor",
+          "unidad"
+        ],
+        "title": "PuntoSerieGemeloPayload",
+        "type": "object"
+      },
+      "PuntoSerieTemporal": {
+        "description": "One timestamped observation of a clinical, energetic or economic metric.",
+        "properties": {
+          "fecha": {
+            "format": "date",
+            "title": "Fecha",
+            "type": "string"
+          },
+          "fuente": {
+            "default": "documento",
+            "title": "Fuente",
+            "type": "string"
+          },
+          "laboratorio_o_origen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Laboratorio O Origen"
+          },
+          "notas": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notas"
+          },
+          "rango_max": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rango Max"
+          },
+          "rango_min": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rango Min"
+          },
+          "unidad": {
+            "title": "Unidad",
+            "type": "string"
+          },
+          "valor": {
+            "title": "Valor",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fecha",
+          "valor",
+          "unidad"
+        ],
+        "title": "PuntoSerieTemporal",
+        "type": "object"
+      },
       "PuntuacionRubrica": {
         "additionalProperties": false,
         "description": "1–5 on each axis (the rubric is fixed so scores are comparable across reviewers).",
@@ -10026,6 +11261,78 @@
         "title": "RecuerdosResponse",
         "type": "object"
       },
+      "ReferenciaArtefacto": {
+        "additionalProperties": false,
+        "description": "Lightweight handle to a typed, versioned artifact stored on the turn's Blackboard (``Pizarra``).",
+        "properties": {
+          "clave_logica": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Clave Logica",
+            "type": "string"
+          },
+          "esquema": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Esquema",
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^art_[0-9]{1,4}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "productor": {
+            "pattern": "^[a-z][a-z0-9_]{1,30}$",
+            "title": "Productor",
+            "type": "string"
+          },
+          "resumen": {
+            "default": "",
+            "maxLength": 600,
+            "title": "Resumen",
+            "type": "string"
+          },
+          "titulo": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Titulo",
+            "type": "string"
+          },
+          "version": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          },
+          "visibilidad": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visibilidad"
+          }
+        },
+        "required": [
+          "id",
+          "clave_logica",
+          "version",
+          "productor",
+          "esquema",
+          "titulo",
+          "resumen",
+          "visibilidad"
+        ],
+        "title": "ReferenciaArtefacto",
+        "type": "object"
+      },
       "RegisterRequest": {
         "additionalProperties": false,
         "properties": {
@@ -10106,6 +11413,110 @@
           "aplicacion"
         ],
         "title": "Regla",
+        "type": "object"
+      },
+      "ReglaNoPreguntar": {
+        "additionalProperties": false,
+        "properties": {
+          "case_id": {
+            "title": "Case Id",
+            "type": "string"
+          },
+          "creada_el": {
+            "format": "date-time",
+            "title": "Creada El",
+            "type": "string"
+          },
+          "descripcion": {
+            "default": "",
+            "title": "Descripcion",
+            "type": "string"
+          },
+          "destinatario": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destinatario"
+          },
+          "herramienta": {
+            "title": "Herramienta",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "modulo": {
+            "title": "Modulo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "case_id",
+          "modulo",
+          "herramienta",
+          "destinatario",
+          "creada_el",
+          "descripcion"
+        ],
+        "title": "ReglaNoPreguntar",
+        "type": "object"
+      },
+      "ReglasResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "case_id": {
+            "title": "Case Id",
+            "type": "string"
+          },
+          "reglas": {
+            "items": {
+              "$ref": "#/components/schemas/ReglaNoPreguntar"
+            },
+            "title": "Reglas",
+            "type": "array"
+          }
+        },
+        "required": [
+          "case_id",
+          "reglas"
+        ],
+        "title": "ReglasResponse",
+        "type": "object"
+      },
+      "RelacionGemelo": {
+        "description": "Directed edge ``origen_id --[tipo]--> destino_id`` between two entities.",
+        "properties": {
+          "destino_id": {
+            "title": "Destino Id",
+            "type": "string"
+          },
+          "metadatos": {
+            "additionalProperties": true,
+            "title": "Metadatos",
+            "type": "object"
+          },
+          "origen_id": {
+            "title": "Origen Id",
+            "type": "string"
+          },
+          "tipo": {
+            "title": "Tipo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "origen_id",
+          "destino_id",
+          "tipo"
+        ],
+        "title": "RelacionGemelo",
         "type": "object"
       },
       "RepasoInfo": {
@@ -10192,6 +11603,34 @@
           "repaso"
         ],
         "title": "RepasoResponse",
+        "type": "object"
+      },
+      "Respuesta": {
+        "additionalProperties": false,
+        "description": "How the UI answers an item: ``POST`` to ``ruta`` with ``cuerpo`` (``{}`` when None).",
+        "properties": {
+          "cuerpo": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cuerpo"
+          },
+          "ruta": {
+            "title": "Ruta",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ruta",
+          "cuerpo"
+        ],
+        "title": "Respuesta",
         "type": "object"
       },
       "RespuestaAviso": {
@@ -11592,6 +13031,79 @@
           "familia_preferida"
         ],
         "title": "Rol",
+        "type": "object"
+      },
+      "SerieTemporalGemelo": {
+        "description": "Longitudinal series keyed by standardized code (e.g. LOINC ``1989-3`` or ``luz_consumo_mensual``).",
+        "properties": {
+          "clave": {
+            "title": "Clave",
+            "type": "string"
+          },
+          "codigo_estandar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Codigo Estandar"
+          },
+          "confidencialidad": {
+            "default": "privado_hogar",
+            "enum": [
+              "publico",
+              "privado_hogar",
+              "sensible_salud",
+              "secreto"
+            ],
+            "title": "Confidencialidad",
+            "type": "string"
+          },
+          "dominio": {
+            "enum": [
+              "general",
+              "fiscal",
+              "energia",
+              "inmobiliario",
+              "hipoteca",
+              "salud",
+              "trabajo",
+              "comunicaciones",
+              "sistema_operativo",
+              "ayudas",
+              "suscripciones",
+              "caducidades"
+            ],
+            "title": "Dominio",
+            "type": "string"
+          },
+          "nombre": {
+            "title": "Nombre",
+            "type": "string"
+          },
+          "puntos": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PuntoSerieTemporal"
+            },
+            "title": "Puntos",
+            "type": "array"
+          },
+          "unidad_canonica": {
+            "title": "Unidad Canonica",
+            "type": "string"
+          }
+        },
+        "required": [
+          "clave",
+          "nombre",
+          "dominio",
+          "unidad_canonica"
+        ],
+        "title": "SerieTemporalGemelo",
         "type": "object"
       },
       "SesionVista": {
@@ -13011,6 +14523,85 @@
         "title": "TurnResponse",
         "type": "object"
       },
+      "TurnoGemeloRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "consulta": {
+            "maxLength": 16000,
+            "minLength": 1,
+            "title": "Consulta",
+            "type": "string"
+          },
+          "conversacion_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversacion Id"
+          },
+          "historial": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Historial",
+            "type": "array"
+          }
+        },
+        "required": [
+          "consulta"
+        ],
+        "title": "TurnoGemeloRequest",
+        "type": "object"
+      },
+      "TurnoGemeloResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "acciones_propuestas": {
+            "default": 0,
+            "title": "Acciones Propuestas",
+            "type": "integer"
+          },
+          "avisos": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Avisos",
+            "type": "array"
+          },
+          "gemelo_id": {
+            "title": "Gemelo Id",
+            "type": "string"
+          },
+          "modo": {
+            "title": "Modo",
+            "type": "string"
+          },
+          "respuesta": {
+            "title": "Respuesta",
+            "type": "string"
+          },
+          "version_gemelo": {
+            "title": "Version Gemelo",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "gemelo_id",
+          "respuesta",
+          "modo",
+          "avisos",
+          "version_gemelo",
+          "acciones_propuestas"
+        ],
+        "title": "TurnoGemeloResponse",
+        "type": "object"
+      },
       "UsageResponse": {
         "additionalProperties": false,
         "properties": {
@@ -13926,7 +15517,7 @@
     }
   },
   "info": {
-    "title": "HaciendaGPT Decision API",
+    "title": "Asistente Personal Multi-Dominio API",
     "version": "1.0.0"
   },
   "openapi": "3.1.0",
@@ -14196,7 +15787,7 @@
     },
     "/agent": {
       "post": {
-        "description": "One turn of the household brain: it understands the request, consults the specialists it needs (the tax one\nsearches the corpus and cites fragments) and writes one answer, whose claims are checked against the fragments\nthey cite before the response is labelled ``verified``.",
+        "description": "One turn of the household brain: it understands the request, consults the specialists it needs and writes\none verified answer.",
         "operationId": "post_agent_agent_post",
         "parameters": [
           {
@@ -14285,7 +15876,7 @@
     },
     "/agent/stream": {
       "post": {
-        "description": "Same as ``/agent``, streamed as Server-Sent Events (``text/event-stream``) so the UI shows live progress.\n\nNamed events, each with an increasing ``id``: ``progress`` (``data``: the agent's event — searches issued,\nverification, revision, text deltas) while it works; ``cola`` once if the turn waits for a free slot (the\nprocess runs at most ``AGENT_MAX_TURNOS_SIMULTANEOS`` turns at once); ``: ping`` comments as keep-alives; then\nexactly one terminal event — ``result`` (``data``: the ``AgentResponse``) or ``error`` (``data``:\n``{\"status\", \"detail\"}``). Request-level failures that happen before the run starts (404 case, 503 agent\nunavailable, 401) are still plain HTTP errors.\n\nThe turn runs in its own thread, not on the event loop nor in the shared worker pool. When the client goes away\nthe turn's cancellation token is set: the agent stops before its next model call, so an answer nobody will read\nstops spending.",
+        "description": "Same as ``/agent``, streamed as Server-Sent Events (``text/event-stream``) so the UI shows live progress.",
         "operationId": "post_agent_stream_agent_stream_post",
         "parameters": [
           {
@@ -14963,6 +16554,7 @@
     },
     "/cases": {
       "post": {
+        "description": "The account's expediente, created the first time (docs/adr/0010-lo-personal-es-de-la-cuenta.md).\n\nIdempotent per owner: every conversation gets the same case, so a new chat keeps the data, the notices, the\npending actions and the mail of the account. ``periodo_fiscal`` is only the provisional year of a NEW\nexpediente; an existing one keeps its own (``PUT /cases/{id}/facts/periodo_fiscal`` changes it).",
         "operationId": "create_case_cases_post",
         "parameters": [
           {
@@ -15029,7 +16621,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CaseState"
+                  "$ref": "#/components/schemas/GemeloDigital"
                 }
               }
             },
@@ -15051,7 +16643,7 @@
     },
     "/cases/{case_id}": {
       "get": {
-        "operationId": "get_case_cases__case_id__get",
+        "operationId": "leer_expediente_cases__case_id__get",
         "parameters": [
           {
             "in": "path",
@@ -15116,7 +16708,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CaseState"
+                  "$ref": "#/components/schemas/GemeloDigital"
                 }
               }
             },
@@ -15133,7 +16725,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Case"
+        "summary": "Leer Expediente"
       }
     },
     "/cases/{case_id}/audit": {
@@ -16766,7 +18358,7 @@
     },
     "/cases/{case_id}/documents": {
       "post": {
-        "description": "Read one of the user's tax documents and PROPOSE profile facts from it.\n\nNothing is written to the case: the client shows the proposals and applies\nthe ones the user accepts through ``PUT /cases/{id}/facts/{name}``. The\ndocument is processed in memory and not stored; its text is sent to the\nconfigured LLM provider (the file itself when it is a scan or a photo,\nwhich is then read twice). Only the file name and the proposed fact names are\naudited.",
+        "description": "Read one of the user's tax documents in memory via single-pass layout-aware parsing and propose profile facts.",
         "operationId": "post_case_document_cases__case_id__documents_post",
         "parameters": [
           {
@@ -16864,7 +18456,7 @@
     },
     "/cases/{case_id}/facts/{fact_name}": {
       "delete": {
-        "description": "Remove one fact from a case. Obligations are re-evaluated without it.\n\nThe value also leaves the case's audit trail (every structured place it was written to: edits, the\nfacts a recommendation rested on, the advisor's tool calls) and the year-end plan built from it is\ndropped (the next run rebuilds it from what is left). The removal itself is recorded, without the value.",
+        "description": "Remove one fact from a digital twin and redact it from the audit trail.",
         "operationId": "delete_case_fact_cases__case_id__facts__fact_name__delete",
         "parameters": [
           {
@@ -16939,7 +18531,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CaseState"
+                  "$ref": "#/components/schemas/GemeloDigital"
                 }
               }
             },
@@ -16959,7 +18551,7 @@
         "summary": "Delete Case Fact"
       },
       "put": {
-        "description": "Set one fact of a case to a value the user typed — correcting what the\nadvisor recorded, or filling it in directly. The value is coerced to the\nfact's type exactly like an extracted one; obligations are re-evaluated.",
+        "description": "Set one fact of a digital twin to a value the user typed.",
         "operationId": "put_case_fact_cases__case_id__facts__fact_name__put",
         "parameters": [
           {
@@ -17044,7 +18636,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CaseState"
+                  "$ref": "#/components/schemas/GemeloDigital"
                 }
               }
             },
@@ -17260,7 +18852,7 @@
     },
     "/cases/{case_id}/proactive/run": {
       "post": {
-        "description": "Run the deterministic proactive jobs (deadlines + year-end plan) for this case now. No LLM.",
+        "description": "Run the deterministic proactive jobs for this case now. No LLM.",
         "operationId": "post_case_proactive_run_cases__case_id__proactive_run_post",
         "parameters": [
           {
@@ -19011,6 +20603,626 @@
         "summary": "Post Sincronizar"
       }
     },
+    "/cuenta": {
+      "get": {
+        "description": "The account's expediente (created the first time).",
+        "operationId": "get_cuenta_cuenta_get",
+        "parameters": [
+          {
+            "description": "Sin cuentas de usuario: quién es (el user_id de POST /cases).",
+            "in": "query",
+            "name": "user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Sin cuentas de usuario: quién es (el user_id de POST /cases).",
+              "title": "User Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "__Host-sesion",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "  Host-Sesion"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CuentaInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Cuenta",
+        "tags": [
+          "cuenta"
+        ]
+      }
+    },
+    "/cuenta/bandeja": {
+      "get": {
+        "description": "Everything that waits for the owner, for «Hoy». Read-only; the countdowns are computed now.",
+        "operationId": "get_bandeja_cuenta_bandeja_get",
+        "parameters": [
+          {
+            "description": "Sin cuentas de usuario: quién es (el user_id de POST /cases).",
+            "in": "query",
+            "name": "user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Sin cuentas de usuario: quién es (el user_id de POST /cases).",
+              "title": "User Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "__Host-sesion",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "  Host-Sesion"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Bandeja"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Bandeja",
+        "tags": [
+          "cuenta"
+        ]
+      }
+    },
+    "/cuenta/historial": {
+      "get": {
+        "description": "What the merge of the old cases replaced or set aside (the most recent value won).",
+        "operationId": "get_historial_cuenta_historial_get",
+        "parameters": [
+          {
+            "description": "Sin cuentas de usuario: quién es (el user_id de POST /cases).",
+            "in": "query",
+            "name": "user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Sin cuentas de usuario: quién es (el user_id de POST /cases).",
+              "title": "User Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "__Host-sesion",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "  Host-Sesion"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistorialResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Historial",
+        "tags": [
+          "cuenta"
+        ]
+      }
+    },
+    "/cuenta/reglas": {
+      "get": {
+        "operationId": "get_reglas_cuenta_reglas_get",
+        "parameters": [
+          {
+            "description": "Sin cuentas de usuario: quién es (el user_id de POST /cases).",
+            "in": "query",
+            "name": "user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Sin cuentas de usuario: quién es (el user_id de POST /cases).",
+              "title": "User Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "__Host-sesion",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "  Host-Sesion"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReglasResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Reglas",
+        "tags": [
+          "cuenta"
+        ]
+      },
+      "post": {
+        "description": "«No volver a preguntar» for this kind of action and recipient. 409 for an action that cannot be undone.",
+        "operationId": "post_regla_cuenta_reglas_post",
+        "parameters": [
+          {
+            "description": "Sin cuentas de usuario: quién es (el user_id de POST /cases).",
+            "in": "query",
+            "name": "user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Sin cuentas de usuario: quién es (el user_id de POST /cases).",
+              "title": "User Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "__Host-sesion",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "  Host-Sesion"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NuevaRegla"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReglaNoPreguntar"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Regla",
+        "tags": [
+          "cuenta"
+        ]
+      }
+    },
+    "/cuenta/reglas/{regla_id}": {
+      "delete": {
+        "operationId": "delete_regla_cuenta_reglas__regla_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "regla_id",
+            "required": true,
+            "schema": {
+              "title": "Regla Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Sin cuentas de usuario: quién es (el user_id de POST /cases).",
+            "in": "query",
+            "name": "user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Sin cuentas de usuario: quién es (el user_id de POST /cases).",
+              "title": "User Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "__Host-sesion",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "  Host-Sesion"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Regla",
+        "tags": [
+          "cuenta"
+        ]
+      }
+    },
     "/evaluacion/aprendizaje": {
       "get": {
         "operationId": "get_aprendizaje_evaluacion_aprendizaje_get",
@@ -20215,6 +22427,396 @@
         "summary": "Get Salud",
         "tags": [
           "eventos"
+        ]
+      }
+    },
+    "/gemelo/{gemelo_id}": {
+      "get": {
+        "operationId": "get_gemelo_gemelo__gemelo_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "gemelo_id",
+            "required": true,
+            "schema": {
+              "title": "Gemelo Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "__Host-sesion",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "  Host-Sesion"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GemeloResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Gemelo",
+        "tags": [
+          "gemelo"
+        ]
+      }
+    },
+    "/gemelo/{gemelo_id}/entidades": {
+      "put": {
+        "operationId": "put_entidad_gemelo__gemelo_id__entidades_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "gemelo_id",
+            "required": true,
+            "schema": {
+              "title": "Gemelo Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "__Host-sesion",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "  Host-Sesion"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EntidadGemeloPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GemeloResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Entidad",
+        "tags": [
+          "gemelo"
+        ]
+      }
+    },
+    "/gemelo/{gemelo_id}/series": {
+      "post": {
+        "operationId": "post_serie_gemelo__gemelo_id__series_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "gemelo_id",
+            "required": true,
+            "schema": {
+              "title": "Gemelo Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "__Host-sesion",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "  Host-Sesion"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PuntoSerieGemeloPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GemeloResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Serie",
+        "tags": [
+          "gemelo"
+        ]
+      }
+    },
+    "/gemelo/{gemelo_id}/turno": {
+      "post": {
+        "operationId": "post_turno_gemelo__gemelo_id__turno_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "gemelo_id",
+            "required": true,
+            "schema": {
+              "title": "Gemelo Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "__Host-sesion",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "  Host-Sesion"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TurnoGemeloRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TurnoGemeloResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Turno",
+        "tags": [
+          "gemelo"
         ]
       }
     },
@@ -22442,7 +25044,7 @@
     },
     "/optimize": {
       "post": {
-        "description": "Deterministic tax optimiser — no LLM: the best combination of the household's levers.\n\nReturns the current and optimal results with their traces, every lever of the plan with its\nmarginal and standalone saving, what could not be used and why, citations and a Spanish\nexplanation. Same ownership rules as /simulate; 422 with a readable message on bad data.",
+        "description": "Deterministic tax optimiser — no LLM: the best combination of the household's levers.",
         "operationId": "post_optimize_optimize_post",
         "parameters": [
           {
@@ -23890,7 +26492,7 @@
     },
     "/simulate": {
       "post": {
-        "description": "Deterministic IRPF simulation — no LLM involved, so it is instant and free.\n\nReturns the base scenario, each alternative with its saving versus the\nbase, and the tax-benefit catalogue checked against the profile.",
+        "description": "Deterministic IRPF simulation — no LLM involved, so it is instant and free.",
         "operationId": "post_simulate_simulate_post",
         "parameters": [
           {

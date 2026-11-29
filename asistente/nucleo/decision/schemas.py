@@ -78,6 +78,10 @@ class Fact(BaseModel):
     source: str = Field(min_length=1)
     confidence: float = Field(ge=0.0, le=1.0)
     updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    # The tax year a fiscal fact was given for (``"2025"``). The account keeps one expediente for every year
+    # (docs/adr/0010-lo-personal-es-de-la-cuenta.md), so the year belongs to the fact, not to the case. None for
+    # facts that do not depend on the year (the household's, a module's) and for facts stored before it existed.
+    ejercicio: str | None = Field(default=None, pattern=r"^\d{4}$")
 
 
 class MissingFact(BaseModel):
