@@ -76,6 +76,7 @@ from asistente.ambitos.fiscal.profile import (
     DETALLE_FACT_TYPES,
     PREFERENCIAS_OPTIMIZACION,
     RECUENTOS_DEL_DETALLE,
+    TRIMESTRES_130,
     DatosInvalidosError,
     _problemas,
     build_input_con_actividad,
@@ -84,6 +85,7 @@ from asistente.ambitos.fiscal.profile import (
     importes_canonicos,
     normalizar_datos_conyuge,
     objeto_json,
+    trimestres_130_a_texto,
 )
 
 ZERO = Decimal(0)
@@ -2405,6 +2407,7 @@ DETALLE_A_TEXTO: dict[str, Callable[[Any], str]] = {
     DESCENDIENTES: descendientes_a_texto,
     DATOS_CONYUGE: datos_conyuge_a_texto,
     PREFERENCIAS_OPTIMIZACION: preferencias_a_texto,
+    TRIMESTRES_130: trimestres_130_a_texto,
 }
 assert set(DETALLE_A_TEXTO) == set(DETALLE_FACT_TYPES)
 

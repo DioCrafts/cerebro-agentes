@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 import json
+import re
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -175,10 +176,15 @@ DESCENDIENTES = "descendientes"
 # canonicalised by ``asistente.ambitos.fiscal.calculo.optimizador.detalle_a_texto`` before it is stored.
 DATOS_CONYUGE = "datos_conyuge"
 PREFERENCIAS_OPTIMIZACION = "preferencias_optimizacion"
+# ``trimestres_130`` — what each quarterly payment of modelo 130 leaves for the next one (a JSON object
+# ``{"2026": {"1": {"pago_previo": "450", "minoracion_pendiente": "0"}}}``, :class:`Trimestre130`). Written by the
+# Autónomos screen when the user saves a quarter, so the next quarter does not ask them to copy it by hand.
+TRIMESTRES_130 = "trimestres_130"
 DETALLE_FACT_TYPES: dict[str, str] = {
     DESCENDIENTES: "string",
     DATOS_CONYUGE: "string",
     PREFERENCIAS_OPTIMIZACION: "string",
+    TRIMESTRES_130: "string",
 }
 MAX_DESCENDIENTES = 20
 # Longest JSON text accepted for the spouse's figures and for the optimiser's preferences.
@@ -491,6 +497,50 @@ def normalizar_datos_conyuge(valor: Any) -> dict[str, Any]:
 def datos_conyuge_a_texto(valor: Any) -> str:
     """Canonical JSON text of the spouse's figures, as the ``datos_conyuge`` fact stores it."""
     return json.dumps(normalizar_datos_conyuge(valor), ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+
+
+class Trimestre130(BaseModel):
+    """What one quarter of modelo 130 carries to the next ones of the same year (art. 110 LIRPF)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # The payment before the reduction for low income (casilla 07 of the next quarters adds them up).
+    pago_previo: Decimal = Field(ge=0, le=_IMPORTE_MAXIMO)
+    # The reduction of art. 110.3.c LIRPF not yet used, carried to the next quarter.
+    minoracion_pendiente: Decimal = Field(default=Decimal(0), ge=0, le=_IMPORTE_MAXIMO)
+
+
+def normalizar_trimestres_130(valor: Any) -> dict[str, Any]:
+    """The saved quarters as ``{año: {trimestre: {...}}}`` with canonical amounts. Years have four digits and
+    quarters go from 1 to 4. Raises :class:`DatosInvalidosError` with a sentence in Spanish."""
+    datos = objeto_json(
+        valor, "Trimestres del modelo 130 («trimestres_130»)", '{"2026": {"1": {"pago_previo": 450}}}'
+    )
+    limpio: dict[str, Any] = {}
+    for ano, trimestres in datos.items():
+        if not re.fullmatch(r"\d{4}", str(ano)) or not isinstance(trimestres, dict):
+            raise DatosInvalidosError(
+                f"Trimestres del modelo 130: «{ano}» no es un año con sus trimestres, como {{\"2026\": {{\"1\": …}}}}."
+            )
+        por_trimestre: dict[str, Any] = {}
+        for trimestre, cifras in trimestres.items():
+            if str(trimestre) not in {"1", "2", "3", "4"}:
+                raise DatosInvalidosError(f"Trimestres del modelo 130: el trimestre «{trimestre}» de {ano} no existe.")
+            try:
+                modelo = Trimestre130.model_validate(cifras)
+            except ValidationError as exc:
+                raise DatosInvalidosError(
+                    f"Trimestres del modelo 130, {trimestre}.º de {ano}: {_problemas(exc)}."
+                ) from exc
+            por_trimestre[str(trimestre)] = importes_canonicos(modelo.model_dump())
+        if por_trimestre:
+            limpio[str(ano)] = por_trimestre
+    return limpio
+
+
+def trimestres_130_a_texto(valor: Any) -> str:
+    """Canonical JSON text of the saved quarters, as the ``trimestres_130`` fact stores it."""
+    return json.dumps(normalizar_trimestres_130(valor), ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 
 
 def _decimal(valor: Any) -> Decimal | None:
