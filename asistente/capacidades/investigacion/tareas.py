@@ -104,7 +104,7 @@ class CapacidadInvestigacionTareas(CapacidadInvestigacion):
         contexto = ContextoPeticion(
             ambito="nucleo",
             hoy=ctx.hoy,
-            case_id=ctx.case.case_id,
+            case_id=ctx.case.gemelo_id,
             proveedor=self._proveedor(),
             perfil=dict(ctx.perfil),
             activos=frozenset(m.clave for m in ctx.modulos_activos),
