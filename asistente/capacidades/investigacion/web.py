@@ -11,6 +11,11 @@ What comes back and is used: the pages the model FETCHED (``web_fetch_tool_resul
 retrieval date) — the only web text a quote can be checked against. Search results (``web_search_tool_result``)
 carry no readable text (it is encrypted for the model): they are listed as «seen, not read» and never cited.
 Server-tool errors arrive as result blocks, not exceptions; ``pause_turn`` is continued a bounded number of times.
+Every call is streamed (the final message is read with ``get_final_message``).
+
+The searcher's model is the one routing gives the purpose ``investigacion:web`` (``enrutado.py``): its text is
+discarded, so a small model can do it (``LLM_ROUTE_INVESTIGACION_WEB=pequeno`` or a model id). Models without the
+``_20260209`` tools (Haiku among them) get the basic variants.
 
 OpenAI: its own web search tool is not documented in this project and has never been tried here, so with the
 ``openai`` / ``local`` providers the web is unavailable and the report says so.
@@ -47,6 +52,7 @@ _MODELOS_FILTRADO = (
 )
 MAX_DOMINIOS = 64
 MAX_CONTENIDO_TOKENS = 20_000
+# The searcher's own text is discarded: this is room for its turn between tool calls, not a timeout bound (streamed).
 _MAX_TOKENS = 16_000
 
 SISTEMA_WEB = (
@@ -314,15 +320,21 @@ class WebAnthropic:
         return resultado
 
     def _llamar(self, mensajes: list[dict[str, Any]], tools: list[dict[str, Any]]) -> Any:
+        """One streamed Messages call; the final message is what ``create`` would have returned.
+
+        Streamed like every call of the agent's provider: a non-streamed answer sends no byte until the server-side
+        loop (searches, fetches, the model's turn) has finished, and a slow one ended in an HTTP timeout.
+        """
         cliente = self._cliente_listo()
         try:
-            return cliente.messages.create(
+            with cliente.messages.stream(
                 model=self.modelo,
                 max_tokens=_MAX_TOKENS,
                 system=SISTEMA_WEB,
                 messages=mensajes,
                 tools=tools,
-            )
+            ) as stream:
+                return stream.get_final_message()
         except Exception as exc:
             raise _error_proveedor(exc) from exc
 

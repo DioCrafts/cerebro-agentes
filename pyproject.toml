@@ -9,8 +9,7 @@ license = "MIT"
 readme = "README.md"
 requires-python = ">=3.14,<3.15"
 dependencies = [
-    # The project's one HTTP library: the shared client (asistente/plataforma/http.py) and the researcher's
-    # address-pinned reader (asistente/investigador/web.py).
+    # The project's one HTTP library: the shared client (asistente/plataforma/http.py).
     "httpx==0.28.1",
     "openai==3.57.0",
     # Ingestion + chunking: Docling (PDF/HTML layout- and table-aware parsing,
@@ -130,6 +129,6 @@ name = "Capas de asistente"
 type = "layers"
 layers = [
     "asistente.plataforma",
-    "asistente.ambitos : asistente.capacidades : asistente.investigador",
+    "asistente.ambitos : asistente.capacidades",
     "asistente.nucleo : asistente.conocimiento",
 ]

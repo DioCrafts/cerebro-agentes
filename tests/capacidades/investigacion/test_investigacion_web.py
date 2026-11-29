@@ -99,14 +99,36 @@ def test_a_fetched_page_without_text_or_url_is_not_a_source() -> None:
     assert isinstance(documento_de({"url": "https://a.es", "content": {"source": {"type": "text", "data": "  "}}}), str)
 
 
+class _Flujo:
+    """What ``messages.stream(...)`` returns: a context manager whose final message is the whole response."""
+
+    def __init__(self, respuesta: Any) -> None:
+        self._respuesta = respuesta
+        self.cerrado = False
+
+    def __enter__(self) -> _Flujo:
+        return self
+
+    def __exit__(self, *_: Any) -> None:
+        self.cerrado = True
+
+    def get_final_message(self) -> Any:
+        return self._respuesta
+
+
 class _Cliente:
-    """A fake ``anthropic.Anthropic``: one paused response, then the end."""
+    """A fake ``anthropic.Anthropic`` that only streams (no ``create``): one paused response, then the end."""
 
     def __init__(self) -> None:
         self.peticiones: list[dict[str, Any]] = []
+        self.flujos: list[_Flujo] = []
         self.messages = self
 
-    def create(self, **kwargs: Any) -> Any:
+    def stream(self, **kwargs: Any) -> _Flujo:
+        self.flujos.append(_Flujo(self._respuesta(**kwargs)))
+        return self.flujos[-1]
+
+    def _respuesta(self, **kwargs: Any) -> Any:
         self.peticiones.append(kwargs)
         primera = len(self.peticiones) == 1
         contenido = [
@@ -133,7 +155,7 @@ class _Cliente:
         )
 
 
-def test_the_web_call_continues_a_paused_turn_and_reports_usage_and_searches() -> None:
+def test_the_web_call_is_streamed_continues_a_paused_turn_and_reports_usage_and_searches() -> None:
     cliente = _Cliente()
     web = WebAnthropic(modelo="claude-sonnet-5-5", cliente=cliente)
     resultado = web.buscar(
@@ -144,7 +166,8 @@ def test_the_web_call_continues_a_paused_turn_and_reports_usage_and_searches() -
         max_busquedas=4,
         max_lecturas=2,
     )
-    assert len(cliente.peticiones) == 2
+    # Both calls streamed, and each stream closed once its final message was read.
+    assert len(cliente.peticiones) == 2 and all(f.cerrado for f in cliente.flujos)
     primera, segunda = cliente.peticiones
     assert primera["model"] == "claude-sonnet-5-5" and primera["tools"][0]["type"] == "web_search_20260209"
     assert "campaña de la renta 2026" in primera["messages"][0]["content"]
@@ -168,3 +191,14 @@ def test_domains() -> None:
     for malo in ("https://a.es", "*.gob.es", "a.es/ruta", "localhost", "1.2.3.4"):
         with pytest.raises(ValueError):
             dominios.normalizar_lista_dominios(malo)
+
+
+def test_a_stream_that_fails_is_a_provider_error() -> None:
+    from asistente.nucleo.agent.providers.base import ProviderError
+
+    class Roto:
+        messages = SimpleNamespace(stream=lambda **_: (_ for _ in ()).throw(RuntimeError("cortado")))
+
+    web = WebAnthropic(modelo="claude-haiku-5-5", cliente=Roto())
+    with pytest.raises(ProviderError, match="RuntimeError"):
+        web.buscar(pregunta="p", consultas=["q"], permitidos=None, bloqueados=(), max_busquedas=1, max_lecturas=1)

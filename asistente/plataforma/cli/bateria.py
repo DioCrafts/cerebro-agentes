@@ -13,7 +13,6 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 import json
-import os
 from pathlib import Path
 
 import click
@@ -88,7 +87,8 @@ def run(
     seleccion = [c for c in bat.casos if (not ids or c.id in ids) and (not sistemas or c.sistema in sistemas)]
     if not yes:
         click.confirm(
-            f"{len(seleccion)} casos con modelo real (hasta {bat.presupuesto_por_caso_eur} € por caso del investigador, "
+            f"{len(seleccion)} casos con modelo real (el investigador con su tope INVESTIGACION_MAX_USD, como mucho "
+            f"{bat.presupuesto_por_caso_eur} por caso; "
             f"{presupuesto_total} € en total). ¿Seguir?",
             abort=True,
         )
@@ -98,14 +98,13 @@ def run(
         ejecutores["investigador"] = ejecutor_investigador()
     if "cerebro" in usados:
         ejecutores["cerebro"] = ejecutor_cerebro()
-    modelos = {
-        "investigador": os.environ.get("INVESTIGADOR_MODELO", "anthropic/claude-sonnet-5-5"),
-    }
-    if "cerebro" in usados:
+    modelos: dict[str, str] = {}
+    if usados:
         from asistente.nucleo.agent.providers import create_provider
 
         proveedor = create_provider()
-        modelos["cerebro"] = f"{proveedor.name}/{proveedor.model}"
+        # Both systems run on the configured provider; routing may move some purposes to other models.
+        modelos = {sistema: f"{proveedor.name}/{proveedor.model}" for sistema in sorted(usados)}
 
     previos = b.cargar_parcial(parcial)
     if previos:
