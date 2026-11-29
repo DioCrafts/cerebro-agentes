@@ -7,12 +7,12 @@
 // reader (components/documentos/LecturaDocumento.tsx) and what it says goes to the account, with the document as its
 // origin, once the person ticks what to keep. It is not sent to the conversation.
 
-import { useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 
 import { usePantallaTactilOEstrecha } from "../lib/pantalla";
 import { Button, IconButton, Textarea } from "../ui";
 import { PaperAirplaneIcon, PaperclipIcon, SquareFillIcon } from "../ui/iconos";
-import { EntradaDocumento, RevisionDocumento } from "./documentos/LecturaDocumento";
+import { EntradaDocumento } from "./documentos/EntradaDocumento";
 import { type AplicarDato, type CasoDocumento, useLecturaDocumento } from "./documentos/useLecturaDocumento";
 
 interface ComposerProps {
@@ -29,6 +29,8 @@ interface ComposerProps {
 }
 
 const MAX_HEIGHT_PX = 220;
+// The review of a document (Primer's checkboxes and form controls): downloaded once a document has been read.
+const RevisionDocumento = lazy(() => import("./documentos/LecturaDocumento").then((m) => ({ default: m.RevisionDocumento })));
 
 export function Composer({ onSubmit, onStop, busy, initialValue = "", alEscribir, adjuntar }: ComposerProps) {
   const [value, setValue] = useState(initialValue);
@@ -56,7 +58,11 @@ export function Composer({ onSubmit, onStop, busy, initialValue = "", alEscribir
 
   return (
     <div className="flex flex-col gap-2">
-      {adjuntar && <RevisionDocumento lectura={lectura} className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto" />}
+      {adjuntar && (lectura.analisis || lectura.error || lectura.guardados) && (
+        <Suspense fallback={null}>
+          <RevisionDocumento lectura={lectura} className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto" />
+        </Suspense>
+      )}
     <form
       aria-label="Nuevo mensaje"
       className="rounded-medium border border-border-default bg-canvas-default"

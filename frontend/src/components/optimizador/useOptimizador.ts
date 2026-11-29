@@ -320,7 +320,11 @@ export function useOptimizador({ caseId, facts, onSaveFact, onOpenSimulator, onU
       return;
     }
     if (onSaveFact) {
-      const propias = guardado.pendientes.filter(([name]) => name !== DATOS_CONYUGE && name !== PREFERENCIAS_OPTIMIZACION);
+      // The person's own figures, and the filing plan if it was answered here («¿Declaráis juntos…?»): it is not
+      // asked again. The spouse's figures and the other constraints are step 2's.
+      const propias = guardado.pendientes.filter(
+        ([name]) => name !== DATOS_CONYUGE && (name !== PREFERENCIAS_OPTIMIZACION || state.form.tributacionEdit !== null),
+      );
       if (propias.length > 0 && !(await guardarPendientes(propias))) return;
     }
     showTab("dispuesto");

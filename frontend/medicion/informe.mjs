@@ -114,6 +114,24 @@ export function informe(r) {
   }
   s.push(tabla(["Flujo", "Viewport", "Clics", "Campos", "Pasos", "ms", "Foco vuelve"], filasFlujo), "");
 
+  const conOptimizador = r.contextos.filter((c) => c.flujos?.["optimizador-completo"]?.controlesVisibles !== undefined);
+  if (conOptimizador.length) {
+    s.push(
+      "## Optimizador con los datos completos",
+      "",
+      "Controles a la vista en «Tus cifras» con la cuenta completa (fase 4). El objetivo es 6 como mucho.",
+      "",
+      tabla(
+        ["Viewport", "Tema", "Controles", "Objetivo", "Cumple", "Cuáles"],
+        conOptimizador.map((c) => {
+          const f = c.flujos["optimizador-completo"];
+          return [c.viewport, c.tema, f.controlesVisibles, f.objetivo, f.cumple ? "sí" : "**no**", f.controles.join(" · ").replace(/\|/g, "/")];
+        }),
+      ),
+      "",
+    );
+  }
+
   if (r.estados) {
     const si = (x) => (x === null || x === undefined ? "n/a" : x ? "sí" : "**no**");
     s.push("## Estados de carga, error y vacío", "", "Con la API simulada lenta (2,5 s), caída (500) o sin datos; escritorio, tema claro.", "");

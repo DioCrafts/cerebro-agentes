@@ -30,7 +30,7 @@ export function reiniciar() {
 }
 
 function hecho(name, value, value_type = typeof value === "number" ? "number" : "string") {
-  return { fact_id: `f_${name}`, name, value, value_type, source: "conversacion", confidence: 0.9, updated_at: AHORA };
+  return { fact_id: `f_${name}`, name, value, value_type, source: "llm_extractor", confidence: 0.9, updated_at: AHORA };
 }
 
 const HECHOS_RESPUESTA = [
@@ -277,7 +277,8 @@ const RUTAS = [
     (m, cuerpo) => {
       const c = caso(m[1]);
       const nombre = decodeURIComponent(m[2]);
-      c.facts = [...c.facts.filter((f) => f.name !== nombre), { ...hecho(nombre, cuerpo?.value), source: "usuario" }];
+      const source = typeof cuerpo?.origen === "string" && cuerpo.origen.trim() ? `documento:${cuerpo.origen.trim()}` : "user_edit";
+      c.facts = [...c.facts.filter((f) => f.name !== nombre), { ...hecho(nombre, cuerpo?.value), source, updated_at: new Date().toISOString() }];
       return c;
     },
   ],

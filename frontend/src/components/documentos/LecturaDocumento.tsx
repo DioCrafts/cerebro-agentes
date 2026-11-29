@@ -1,28 +1,9 @@
-// The pieces of reading a document on screen: the hidden file box and the review of what it says, to tick and
-// save to the account (the state is in useLecturaDocumento.ts).
+// The review of what a document says, to tick and save to the account (the state is in useLecturaDocumento.ts, the
+// file box in EntradaDocumento.tsx). The composer loads it only once there is something to review.
 
 import { factLabel, factValue } from "../../lib/presentation";
 import { Button, Caja, Checkbox, Flash, FormControl, Label } from "../../ui";
-import { type LecturaDocumento, TIPOS_ACEPTADOS } from "./useLecturaDocumento";
-
-/** The hidden file box the buttons open. */
-export function EntradaDocumento({ lectura, etiqueta = "Documento a leer" }: { lectura: LecturaDocumento; etiqueta?: string }) {
-  const { refEntrada, leer } = lectura;
-  return (
-    <input
-      ref={refEntrada}
-      type="file"
-      accept={TIPOS_ACEPTADOS}
-      className="sr-only"
-      tabIndex={-1}
-      aria-label={etiqueta}
-      onChange={(e) => {
-        const file = e.target.files?.[0];
-        if (file) leer(file);
-      }}
-    />
-  );
-}
+import type { LecturaDocumento } from "./useLecturaDocumento";
 
 /** What the document says, to tick and save; then how many figures went to the account. */
 export function RevisionDocumento({ lectura, className }: { lectura: LecturaDocumento; className?: string }) {

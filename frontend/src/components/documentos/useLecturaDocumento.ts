@@ -9,7 +9,7 @@ import { useRef, useState } from "react";
 
 import type { DocumentAnalysis } from "../../api";
 import { ApiError, analyzeDocument } from "../../api";
-import { fileToBase64 } from "../../lib/presentation";
+import { fileToBase64 } from "../../lib/ficheros";
 
 /** Persist one accepted fact in `caseId`; `origen` is the document's type. Resolves true when saved. */
 export type AplicarDato = (factName: string, value: string | number | boolean, origen: string, caseId: string) => Promise<boolean>;

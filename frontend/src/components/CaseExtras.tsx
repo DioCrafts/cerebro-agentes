@@ -7,7 +7,8 @@ import type { Deadline } from "../api";
 import { ApiError, getCalendar } from "../api";
 import { formatDate } from "../lib/presentation";
 import { AvisoError, Button, Caja, CargandoLista, CounterLabel, Details, Label } from "../ui";
-import { EntradaDocumento, RevisionDocumento } from "./documentos/LecturaDocumento";
+import { EntradaDocumento } from "./documentos/EntradaDocumento";
+import { RevisionDocumento } from "./documentos/LecturaDocumento";
 import { type AplicarDato, useLecturaDocumento } from "./documentos/useLecturaDocumento";
 import { CalendarIcon, UploadIcon } from "../ui/iconos";
 
