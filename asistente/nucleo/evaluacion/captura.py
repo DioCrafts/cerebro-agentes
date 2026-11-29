@@ -146,14 +146,16 @@ def hechos_usados(
     }
     for modulo in consultados:
         usados |= {n for n in nombres if de_modulo.get(n) == modulo or n in compartidos}
+    # The tax profile: the facts no other module owns (since 0a6d6de the tax module owns its own as well).
+    perfil_fiscal = {n for n in nombres if de_modulo.get(n) in (None, "fiscal")}
     if "fiscal" in especialistas:
-        usados |= {n for n in nombres if n not in de_modulo}
+        usados |= perfil_fiscal
     for entrada in traza:
         herramienta = str(entrada.get("tool") or "")
         if entrada.get("is_error"):
             continue
         if herramienta in _LEEN_PERFIL_FISCAL:
-            usados |= {n for n in nombres if n not in de_modulo}
+            usados |= perfil_fiscal
 
         def claves(nodo: Any) -> None:
             if isinstance(nodo, dict):
@@ -181,7 +183,7 @@ def instantanea_de(
     hechos = {f.name: _seudonimizar_valor(_valor_legible(f.name, f.value)) for f in case.facts if f.name in usados}
     sensibles = sorted(n for n in hechos if (propio := hecho_de_modulo(n)) is not None and propio[1].sensible)
     ejercicio = str(case.obtener_metadato_dominio("fiscal", "ejercicio") or "2025")
-    jurisdiccion = str(case.obtener_metadato_dominio("fiscal", "jurisdiccion") or "ES")
+    jurisdiccion = str(case.obtener_metadato_dominio("fiscal", "ambito_territorial") or "ES")
     return {
         "tax_period": ejercicio,
         "jurisdiction": jurisdiccion,
