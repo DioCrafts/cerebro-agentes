@@ -338,7 +338,9 @@ async function abrirPanel(page, id, c) {
     const objetivo = page.locator(paso).first();
     // El enlace puede tardar un poco en aparecer (la página del destino se pinta al llegar).
     if (!(await objetivo.waitFor({ timeout: 3000 }).then(() => true, () => false))) {
-      // El panel no se ofrece ahora (un módulo apagado, una función que el servicio no tiene).
+      // El panel no se ofrece ahora (un módulo apagado, una función que el servicio no tiene). Se vuelve a la
+      // conversación, como al cerrar un panel, para que el flujo siguiente empiece donde espera.
+      if (i > 0) await page.locator(DESTINO("preguntar")).first().click().catch(() => undefined);
       return null;
     }
     // Si el destino ya abre el panel (Tú abre «Datos»), no hace falta seguir.

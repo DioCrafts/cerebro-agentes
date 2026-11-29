@@ -124,6 +124,10 @@
   line-height: 1.2;
   text-decoration: none;
 }
+.inferiorItem:hover,
+.inferiorItem[aria-current="page"] {
+  text-decoration: none;
+}
 .inferiorItem:focus-visible {
   outline: 2px solid var(--focus-outlineColor, var(--fgColor-accent));
   outline-offset: -2px;

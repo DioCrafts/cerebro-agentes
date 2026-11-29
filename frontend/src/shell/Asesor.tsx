@@ -385,10 +385,9 @@ export function Asesor({ account }: { account?: AccountControls }) {
     document.title = `${titulo} · Cerebro`;
   }, [titulo]);
 
-  // «Saltar a la caja de mensajes»: straight to the question box (on Hoy or in the conversation).
+  // «Saltar a la caja de mensajes»: straight to the question box (on Hoy or in the conversation, where it is shown).
   const saltarALaConsulta = (e: { preventDefault: () => void }) => {
     e.preventDefault();
-    if (destino !== "hoy" && destino !== "preguntar") irAConversacion(activeId);
     requestAnimationFrame(() => document.getElementById("consulta")?.focus());
   };
 
@@ -415,9 +414,12 @@ export function Asesor({ account }: { account?: AccountControls }) {
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <a href="#consulta" className="saltar-enlace" onClick={saltarALaConsulta}>
-        Saltar a la caja de mensajes
-      </a>
+      {/* Only where the question box is (Hoy and the conversation): elsewhere the link would point at nothing. */}
+      {(destino === "hoy" || destino === "preguntar") && (
+        <a href="#consulta" className="saltar-enlace" onClick={saltarALaConsulta}>
+          Saltar a la caja de mensajes
+        </a>
+      )}
       <CabeceraGlobal
         titulo={titulo}
         theme={theme}

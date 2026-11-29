@@ -62,9 +62,8 @@ export function Portada({ onPick, onAbrir, onIrAAreas, paneles, modulos, saludo 
 
       <section aria-labelledby="titulo-areas" className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
-          <h3 id="titulo-areas" className="m-0 text-base font-semibold">
-            Tus áreas
-          </h3>
+          {/* Under the greeting's h2 in a conversation; straight under the page's h1 in Hoy. */}
+          <TituloAreas nivel={saludo ? 3 : 2} />
           <Button size="small" variant="invisible" leadingVisual={AppsIcon} onClick={onIrAAreas}>
             Ir a Áreas
           </Button>
@@ -76,6 +75,7 @@ export function Portada({ onPick, onAbrir, onIrAAreas, paneles, modulos, saludo 
                 area={area}
                 estado={estadoArea(area, modulos)}
                 paneles={paneles}
+                nivel={saludo ? 4 : 3}
                 onPick={onPick}
                 onAbrir={onAbrir}
               />
@@ -99,15 +99,26 @@ export function Portada({ onPick, onAbrir, onIrAAreas, paneles, modulos, saludo 
   );
 }
 
+function TituloAreas({ nivel }: { nivel: 2 | 3 }) {
+  const Titulo = nivel === 2 ? "h2" : "h3";
+  return (
+    <Titulo id="titulo-areas" className="m-0 text-base font-semibold">
+      Tus áreas
+    </Titulo>
+  );
+}
+
 interface TarjetaAreaProps {
   area: Area;
   estado: ReturnType<typeof estadoArea>;
   paneles: DefinicionPanel[];
+  /** Level of the card's heading. */
+  nivel: 3 | 4;
   onPick: (pregunta: string) => void;
   onAbrir: (id: string) => void;
 }
 
-function TarjetaArea({ area, estado, paneles, onPick, onAbrir }: TarjetaAreaProps) {
+function TarjetaArea({ area, estado, paneles, nivel, onPick, onAbrir }: TarjetaAreaProps) {
   const { icono: Icono } = area;
   const herramientas = (area.paneles ?? [])
     .map((id) => paneles.find((p) => p.id === id))
@@ -118,7 +129,7 @@ function TarjetaArea({ area, estado, paneles, onPick, onAbrir }: TarjetaAreaProp
   return (
     <Caja as="article" aria-labelledby={idTitulo} className="flex w-full flex-col">
       <Caja.Cabecera
-        nivel={4}
+        nivel={nivel}
         titulo={
           <span id={idTitulo} className="flex items-center gap-2">
             <Icono className="shrink-0 text-fg-muted" />

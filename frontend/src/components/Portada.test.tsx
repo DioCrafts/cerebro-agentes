@@ -88,6 +88,9 @@ describe("Portada", () => {
     pintar({ saludo: false });
     expect(screen.queryByRole("heading", { name: "¿En qué te ayudo hoy?" })).not.toBeInTheDocument();
     expect(tarjeta("Impuestos y trámites")).toBeInTheDocument();
+    // Sin el saludo, los títulos suben un nivel: no salta del h1 de la página a un h3.
+    expect(screen.getByRole("heading", { level: 2, name: "Tus áreas" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: /Casa y suministros/ })).toBeInTheDocument();
   });
 });
 
