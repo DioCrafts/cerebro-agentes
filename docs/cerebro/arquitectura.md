@@ -141,7 +141,7 @@ its own calculations (read with `colaboracion.cifras.extraer_cifras`).
 | Gate | Checks | Why |
 |---|---|---|
 | Figures (`colaboracion.revisar_cifras`, deterministic, free) | every number of the draft is a specialist's or a brain tool's figure, the user's own words (this conversation's messages and the literal quotes the remembered items rest on) or the literal of a source cited in the same sentence; no figure is a sum/difference (or ×12, ÷12) of different specialists' figures no tool combined; whose figure the answer says it is, is right; every `[F#]` exists | The synthesis is the one place where a model holds figures from several calculators at once: an «obvious» total («entre las dos cosas ahorras 2.350 €») or a mis-attributed figure would appear there. Code checks it, not the prompt. |
-| Verifier (the advisor's `Verifier`, one call) | every claim citing a fragment says what the fragment says | A restated legal rule must still say what its source says; a calculation's figure must match its line. |
+| Verifier (`agent.verifier`, claim by claim) | each claim's `[F#]` exists, its source applied on the case date (the case's tax year), and the cited text says it: literally (code) or by the small judge (`verificador:juez`, at most one call) | A restated legal rule must still say what its source says; a calculation's figure must match its line; a rule repealed before the case date is not the rule of the case. |
 
 The figures gate runs first: a draft with an invented figure is rewritten before a verifier call is spent on it.
 Revision messages are precise (the gate's own message per kind of violation, and the verifier's claim-by-claim
@@ -149,6 +149,9 @@ reasons). After `CEREBRO_MAX_REVISIONES`:
 
 * a figure still without origin is **withdrawn** from the text (`[cifra retirada: no sale de ningún cálculo]`) with
   a warning; an inexistent `[F#]` is removed; the mode is at most `partially_verified`;
+* a claim that is unsupported, cites a source the turn does not hold, rests on a source not in force on the case
+  date, or states a rule without a source is **cut** from the text (`retirar_afirmaciones`), with a warning; it stays
+  in `claims` with `withdrawn: true` and its reason, and the interface shows it struck through;
 * when nothing of the draft survives the verifier, or the synthesis model fails / the budget runs out after the
   reports arrived, the **specialists' own reports are shown as they are** (their figures are their tools');
 * the final mode is never better than the worst specialist's (`tope_de_informes`: a partially verified or

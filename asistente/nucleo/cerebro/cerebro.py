@@ -24,12 +24,13 @@
      figure is a sum/difference of different specialists' figures that no tool combined, attribution is right.
      WHY: the synthesis is the one place where a model holds figures from several calculators at once, so it is
      where an «obvious» total or a mis-attributed figure would appear — code checks it, not the prompt;
-   * the **verifier** over every claim citing a fragment (the advisor's ``Verifier``): the synthesis may restate
-     a legal rule, and a restated rule must still say what its source says.
+   * the **verifier**, claim by claim (``agent.verifier``): each claim's citation must exist, its source must have
+     applied on the case date and its text must say it (literally, or by the small judge). The synthesis may
+     restate a legal rule, and a restated rule must still say what its source says.
 
    A failing draft goes back with a precise list of problems, at most ``CEREBRO_MAX_REVISIONES`` times. If it still
-   fails, the brain never shows a confident wrong figure: the offending figures are withdrawn from the text (with
-   a warning), or — when the draft as a whole cannot be backed — the specialists' own reports are shown as they
+   fails, the brain never shows a confident wrong figure or claim: the offending figures and the claims that do not
+   stand are withdrawn from the text (with a warning; each claim keeps its reason in the report), or — when the draft as a whole cannot be backed — the specialists' own reports are shown as they
    are. The final mode is never better than the worst specialist's.
 
 Every model call goes through a metered provider with its purpose; worker threads (the runtime's) copy the
@@ -60,7 +61,13 @@ from asistente.nucleo.agent.evidence import EvidenceLedger, extract_cited_ids
 from asistente.nucleo.agent.procedencia import ProcedenciaCifras, auditar_cifras, mensajes_del_usuario
 from asistente.nucleo.agent.providers.base import LLMProvider, ProviderError, ToolResult
 from asistente.nucleo.agent.tools import ExtraTool, ToolOutcome
-from asistente.nucleo.agent.verifier import ClaimCheck, ResponseType, VerificationReport, Verifier
+from asistente.nucleo.agent.verifier import (
+    ClaimCheck,
+    ResponseType,
+    VerificationReport,
+    Verifier,
+    retirar_afirmaciones,
+)
 from asistente.nucleo.cerebro.contrato import (
     CLAVE_CEREBRO,
     CLAVE_FISCAL,
@@ -123,6 +130,8 @@ _RANGO = {
 }
 MARCA_RETIRADA = "[cifra retirada: no sale de ningún cálculo]"
 AVISO_PUERTA_CAIDA = "No se pudo comprobar que las cifras de la respuesta salgan de los cálculos; revísalas."
+# Leads the warning on claims cut from the final answer (the interface shows them in the claim-by-claim check).
+AVISO_AFIRMACIONES_RETIRADAS = "He quitado de la respuesta"
 REFUSAL = "El modelo ha declinado responder a esta consulta."
 # An order to move money, pay or sign (``Senales.mueve_dinero``): no tool does it, and it is never left pending.
 NEGATIVA_DINERO = (
@@ -964,8 +973,12 @@ class Cerebro:
             informe_verificador: VerificationReport | None = None
             if fragmentos:
                 emit("verifying", citations=len(fragmentos))
+                caso = turno.contexto.expediente.case
                 informe_verificador = self._verificador.verify(
-                    question=turno.consulta, answer=respuesta, fragments=fragmentos
+                    question=turno.consulta,
+                    answer=respuesta,
+                    fragments=fragmentos,
+                    fecha_caso=caso.tax_period if caso is not None else None,
                 )
             problemas: list[ClaimCheck] = []
             doctrina: list[str] = []
@@ -999,6 +1012,19 @@ class Cerebro:
     ) -> AgentResult:
         avisos: list[str] = []
         violaciones = list(puerta.violaciones) if puerta is not None else []
+        if informe is not None:
+            # Still failing after the revisions: the claims that do not stand are cut from the text (spans of the
+            # checked draft, so before anything else edits it) and stay in the report, marked, with their reason.
+            respuesta, informe = retirar_afirmaciones(respuesta, informe)
+            retiradas = sum(1 for claim in informe.claims if claim.withdrawn)
+            if retiradas:
+                avisos.append(
+                    AVISO_AFIRMACIONES_RETIRADAS
+                    + (" una afirmación" if retiradas == 1 else f" {retiradas} afirmaciones")
+                    + " que no se sostenía"
+                    + ("" if retiradas == 1 else "n")
+                    + " en sus fuentes; abajo tienes el motivo de cada una."
+                )
         for fragment_id in invalidos:
             # A citation of evidence the turn does not hold is never shown as if it were a source.
             respuesta = re.sub(rf"\[\s*{re.escape(fragment_id)}\s*\]", "", respuesta)

@@ -156,6 +156,17 @@ export const VERDICT_LABEL: Record<ClaimVerdict, string> = {
   respaldada: "Respaldada por la fuente",
   parcial: "Respaldada solo en parte",
   no_respaldada: "Sin respaldo en la fuente",
+  cita_inexistente: "Cita una fuente inexistente",
+  no_vigente: "Norma no vigente en la fecha",
+  sin_cita: "Sin fuente citada",
+  sin_comprobar: "Sin comprobar",
+};
+
+// How a claim was checked, as a short tail after its state.
+export const METHOD_LABEL: Record<NonNullable<ClaimCheck["method"]>, string> = {
+  literal: "el texto citado lo dice literalmente",
+  juez: "revisada por el verificador",
+  reglas: "comprobación automática",
 };
 
 // ---- Case facts ------------------------------------------------------------
@@ -628,14 +639,17 @@ export function sourceAnchorId(scope: string, fragmentId: string): string {
   return `src-${scope}-${fragmentId}`;
 }
 
-/** "4 de 5 afirmaciones comprobadas" for the verdict banner. */
-export function verificationSummary(claims: ClaimCheck[]): string | null {
+/** "4 de 5 afirmaciones comprobadas · 1 retirada" for the verdict banner. Turns stored before claims could be
+ * withdrawn have no `withdrawn` field: read as not withdrawn. */
+export function verificationSummary(claims: Array<Pick<ClaimCheck, "verdict"> & Partial<Pick<ClaimCheck, "withdrawn">>>): string | null {
   if (claims.length === 0) return null;
   const ok = claims.filter((c) => c.verdict === "respaldada").length;
+  const retiradas = claims.filter((c) => c.withdrawn === true).length;
+  const cola = retiradas === 0 ? "" : retiradas === 1 ? " · 1 retirada" : ` · ${retiradas} retiradas`;
   if (ok === claims.length) {
     return claims.length === 1 ? "1 afirmación comprobada" : `${claims.length} afirmaciones comprobadas`;
   }
-  return `${ok} de ${claims.length} afirmaciones comprobadas`;
+  return `${ok} de ${claims.length} afirmaciones comprobadas${cola}`;
 }
 
 

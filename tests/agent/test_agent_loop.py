@@ -81,7 +81,7 @@ def test_unsupported_claim_triggers_one_revision_then_verifies() -> None:
     assert result.answer == GOOD_ANSWER
     assert result.revisions == 1
     # The rejection was fed back with the offending claim and the verifier's reason.
-    assert "Plazo cinco años" in provider.user_messages[0] and "no lo dice" in provider.user_messages[0]
+    assert "El plazo es de cinco años" in provider.user_messages[0] and "no lo dice" in provider.user_messages[0]
 
 
 def test_still_unsupported_after_revision_is_partially_verified_with_warnings() -> None:
@@ -93,7 +93,7 @@ def test_still_unsupported_after_revision_is_partially_verified_with_warnings() 
 
     assert result.mode is AgentMode.PARTIALLY_VERIFIED
     assert result.answer == bad
-    assert any("Plazo cinco años" in warning for warning in result.warnings)
+    assert any("El plazo es de cinco años" in warning for warning in result.warnings)
     assert [claim.verdict.value for claim in result.claims] == ["parcial", "respaldada"]
 
 
@@ -111,8 +111,8 @@ def test_answer_with_no_supported_claim_is_replaced_by_abstention() -> None:
 
 def test_fabricated_fragment_id_is_flagged_and_never_counts_as_support() -> None:
     answer = "El plazo es de dos años [F2]. Hay una deducción del 15 % [F9]."
-    # The verifier claims F9 supports it, but F9 was never retrieved.
-    report = verdict("respuesta", ("Plazo dos años", ["F2"], "respaldada"), ("Deducción 15 %", ["F9"], "respaldada"))
+    # F9 was never retrieved: code rules on it before any judge could call it supported.
+    report = verdict("respuesta", ("Plazo dos años", ["F2"], "respaldada"))
     provider = ScriptedProvider([tool_turn(SEARCH), text_turn(answer)], [report])
 
     result = _agent(provider, max_revisions=0).run(QUESTION)
@@ -120,7 +120,7 @@ def test_fabricated_fragment_id_is_flagged_and_never_counts_as_support() -> None
     assert result.mode is AgentMode.PARTIALLY_VERIFIED
     assert [c.fragment_id for c in result.citations] == ["F2"]
     assert any("F9" in warning for warning in result.warnings)
-    assert result.claims[1].verdict.value == "no_respaldada"
+    assert result.claims[1].verdict.value == "cita_inexistente"
 
 
 def test_clarifying_question_and_abstention_pass_through() -> None:

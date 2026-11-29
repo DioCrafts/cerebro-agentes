@@ -258,9 +258,9 @@ def test_critic_objections_go_back_to_the_advisor_before_verification() -> None:
 def test_unresolved_doctrine_conflict_escalates_to_the_team(monkeypatch) -> None:
     stale = "El valor de adquisición es el declarado [F1]."
     fixed = "La DGT sostenía el valor declarado [F1], pero el Supremo fijó que es el comprobado [F2]."
-    supported = verdict("respuesta", ("Valor declarado", ["F1"], "respaldada"))
     provider = RoutedProvider(
-        # First pass (single agent): relies on the overruled consulta twice → partially verified.
+        # First pass (single agent): relies on the overruled consulta twice → its only claim is not in force, settled
+        # by code without the judge, and the answer abstains.
         asesor=[
             _tool("buscar_fuentes", consulta="valor adquisición herencia"),
             _text(stale),
@@ -274,8 +274,6 @@ def test_unresolved_doctrine_conflict_escalates_to_the_team(monkeypatch) -> None
         ],
         critico=[_text("SIN OBJECIONES")],
         verdicts=[
-            supported,
-            supported,
             verdict(
                 "respuesta",
                 ("DGT: valor declarado", ["F1"], "respaldada"),
@@ -356,10 +354,9 @@ def test_researchers_share_one_ledger_without_id_collisions(monkeypatch, paralle
 
 def test_a_failed_escalation_keeps_the_first_answer_with_a_warning(monkeypatch) -> None:
     stale = "El valor de adquisición es el declarado [F1]."
-    supported = verdict("respuesta", ("Valor declarado", ["F1"], "respaldada"))
     provider = RoutedProvider(
         asesor=[_tool("buscar_fuentes", consulta="valor adquisición herencia"), _text(stale), _text(stale)],
-        verdicts=[supported, supported],
+        verdicts=[],
     )
     agent = _agent(provider, [OLD, RULING], graph=_graph())
 
@@ -369,5 +366,6 @@ def test_a_failed_escalation_keeps_the_first_answer_with_a_warning(monkeypatch) 
     monkeypatch.setattr(agent, "_run_team", falla)
     result = agent.run("¿Qué valor de adquisición uso al vender un piso heredado?")
 
-    assert result.answer == stale  # the paid-for first answer is not lost
+    # The paid-for first result is kept as it was: an abstention, its only claim resting on overruled doctrine.
+    assert result.mode is AgentMode.ABSTAINED and result.raw_answer == stale
     assert any("equipo" in w for w in result.warnings)
