@@ -15,6 +15,7 @@ import { Composer } from "../components/Composer";
 import { PanelHost } from "../components/PanelHost";
 import { Portada } from "../components/Portada";
 import type { SimulatorSeed } from "../components/SimulatorPanel";
+import type { AccionRespuesta } from "../lib/accionesRespuesta";
 import { newId } from "../lib/id";
 import { useNavegadorActivo } from "../lib/navegador";
 import { sincronizarPush } from "../lib/push";
@@ -248,6 +249,19 @@ export function Asesor({ account }: { account?: AccountControls }) {
       setSemillaCalculo((prev) => ({ id: (prev?.id ?? 0) + 1, conversationId: activeId, calculadora, cifras }));
       irAPanel(calculadora);
     },
+  };
+
+  /** An answer's «Abrir en … con estas cifras». */
+  const abrirCalculadora = (accion: AccionRespuesta) => {
+    if (accion.destino === "simulador") {
+      ctx.usarEnSimulador({
+        edits: accion.cifras,
+        comunidad: accion.comunidad ?? null,
+        tributacion: accion.tributacion ?? null,
+        note: "Cifras de la respuesta cargadas sobre los datos de tu cuenta. Lo que cambies aquí no se guarda hasta que pulses «Guardar en mi cuenta».",
+      });
+    } else if (accion.destino === "planificar") irAPanel("planificar");
+    else ctx.abrirConCifras(accion.destino, accion.cifras);
   };
 
   const bandeja = useBandeja({
@@ -518,6 +532,7 @@ export function Asesor({ account }: { account?: AccountControls }) {
                     onCite={consulta.handleCite}
                     lastTurnRef={consulta.lastTurnRef}
                     bottomRef={consulta.bottomRef}
+                    onAbrirCalculadora={abrirCalculadora}
                   />
                 </Suspense>
               </>

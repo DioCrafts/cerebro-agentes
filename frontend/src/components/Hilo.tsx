@@ -12,6 +12,8 @@ import { useEffect, useState } from "react";
 
 import { type AlmacenTurno, useTurnoEnCurso } from "../shell/turnoEnCurso";
 import type { ChatTurn, Conversation } from "../lib/storage";
+import { type AccionRespuesta, accionesDeRespuesta, corregidosDespues } from "../lib/accionesRespuesta";
+import type { Fact } from "../api";
 import { verificationSummary } from "../lib/presentation";
 import { ActivitySummary, LiveActivity } from "./ActivityPanel";
 import { Monogram } from "./Brand";
@@ -25,7 +27,7 @@ import { anuncioRespuesta } from "./conversacion/anuncio";
 import { SourceCardList } from "./SourceCard";
 import { TrustStrip } from "./TrustStrip";
 import { VerificationPanel } from "./VerificationPanel";
-import { AlertIcon, ArrowDownIcon, CheckIcon, CopyIcon, SyncIcon } from "../ui/iconos";
+import { AlertIcon, ArrowDownIcon, CheckIcon, CopyIcon, GraphIcon, SyncIcon } from "../ui/iconos";
 import { Button, Comentario, Conversacion, EventoConversacion, IconButton, Iniciales } from "../ui";
 
 // Warnings the backend derives from individual claims; those are shown in the
@@ -92,9 +94,43 @@ interface HiloProps {
   onCite: (turnId: string, fragmentId: string) => void;
   lastTurnRef: RefObject<HTMLElement | null>;
   bottomRef: RefObject<HTMLDivElement | null>;
+  /** The account's facts now: an answer that read one corrected afterwards offers «Recalcular». */
+  facts?: Fact[];
+  /** Open a calculator with the figures of an answer («Abrir en el simulador con estas cifras»). */
+  onAbrirCalculadora?: (accion: AccionRespuesta) => void;
 }
 
-export function Hilo({ active, turno, busy, highlightedId, onSubmit, onCite, lastTurnRef, bottomRef }: HiloProps) {
+/** The foot of an answer: the calculators it used, with its figures, and «Recalcular» after a correction. */
+function PieRespuesta({ turno, facts, busy, onAbrir, onRecalcular }: { turno: ChatTurn; facts: Fact[]; busy: boolean; onAbrir?: (a: AccionRespuesta) => void; onRecalcular: () => void }) {
+  const acciones = onAbrir ? accionesDeRespuesta(turno.calculos) : [];
+  const corregidos = corregidosDespues(turno, facts);
+  if (acciones.length === 0 && corregidos.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-2 border-t border-border-muted pt-3">
+      {corregidos.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="flex-1 text-fg-attention">
+            Has corregido {corregidos.map((c) => `«${c.toLowerCase()}»`).join(", ")} después de esta respuesta.
+          </span>
+          <Button size="small" leadingVisual={SyncIcon} onClick={onRecalcular} disabled={busy}>
+            Recalcular
+          </Button>
+        </div>
+      )}
+      {acciones.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {acciones.map((a) => (
+            <Button key={a.destino} size="small" leadingVisual={GraphIcon} onClick={() => onAbrir?.(a)}>
+              {a.etiqueta}
+            </Button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function Hilo({ active, turno, busy, highlightedId, onSubmit, onCite, lastTurnRef, bottomRef, facts, onAbrirCalculadora }: HiloProps) {
   // The person scrolled up while the answer was being written: the view stays where they are.
   const [haSubido, setHaSubido] = useState(false);
   const ultimo = active.turns.at(-1);
@@ -193,6 +229,7 @@ export function Hilo({ active, turno, busy, highlightedId, onSubmit, onCite, las
                 <SourceCardList citations={t.envelope.citations} scope={t.id} highlightedId={highlightedId} />
                 {obligationsChanged && <ObligationCardList obligations={t.obligations} />}
                 <ActivitySummary rows={t.activity} elapsedMs={t.elapsedMs} />
+                <PieRespuesta turno={t} facts={facts ?? active.facts} busy={busy} onAbrir={onAbrirCalculadora} onRecalcular={() => onSubmit(t.userText)} />
               </Comentario>
             )}
           </section>

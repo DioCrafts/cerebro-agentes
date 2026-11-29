@@ -8,6 +8,7 @@
 // revoked, when the account is deleted, and when an old-style session is migrated (App.tsx).
 
 import type { AnswerEnvelope, ClaimCheck, Fact, ObligationCandidate } from "../api";
+import type { CalculoDeRespuesta } from "./accionesRespuesta";
 import type { ActivityRow } from "./presentation";
 
 export interface ChatTurn {
@@ -20,6 +21,11 @@ export interface ChatTurn {
   activity: ActivityRow[];
   elapsedMs: number;
   errored?: boolean;
+  /** The calculations the advisor ran (tool and figures): the answer's «Abrir en … con estas cifras». */
+  calculos?: CalculoDeRespuesta[];
+  /** The facts of the account when the answer was given, and when: a later correction offers «Recalcular». */
+  datosUsados?: string[];
+  respondidaEn?: string;
 }
 
 export interface Conversation {

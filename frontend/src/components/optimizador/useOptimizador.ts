@@ -19,6 +19,7 @@ import {
   type BaseExpediente,
   EXTRA_NAMES,
   FIELD_BY_NAME,
+  LIMIT_NAMES,
   type LimitName,
   type Position,
   SPOUSE,
@@ -176,7 +177,20 @@ function enfocar(id: string | undefined) {
 export function useOptimizador({ caseId, facts, onSaveFact, onOpenSimulator, onUseInSimulator, borrador = null, semilla = null, scrollRef, headlineRef }: OpcionesOptimizador) {
   const [state, dispatch] = useReducer(reducer, null, (): Estado => {
     if (borrador) return { ...INICIAL, tab: borrador.paso, form: borrador.form };
-    if (semilla) return { ...INICIAL, form: { ...FORMULARIO_VACIO, edits: { ...semilla } } };
+    if (semilla) {
+      // An answer's figures: the constraints (what can still be contributed, the donation…) to step 2, the rest
+      // over the account's figures on step 1.
+      const limites = new Set<string>(LIMIT_NAMES);
+      const edits: Record<string, string> = {};
+      const limitEdits: Partial<Record<LimitName, string>> = {};
+      for (const [k, v] of Object.entries(semilla)) {
+        if (limites.has(k)) limitEdits[k as LimitName] = v;
+        else if (FIELD_BY_NAME.has(k)) edits[k] = v;
+      }
+      if (semilla.acepta_iliquidez === "true" || semilla.acepta_iliquidez === "false")
+        return { ...INICIAL, form: { ...FORMULARIO_VACIO, edits, limitEdits, iliquidezEdit: semilla.acepta_iliquidez === "true" ? "si" : "no" } };
+      return { ...INICIAL, form: { ...FORMULARIO_VACIO, edits, limitEdits } };
+    }
     return INICIAL;
   });
   const [today] = useState(todayInSpain);

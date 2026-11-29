@@ -199,6 +199,9 @@ export function useConsulta({
           obligations: resp.obligations,
           activity: activityRows(events),
           elapsedMs: Date.now() - startedAt,
+          calculos: (resp.tool_trace ?? []).filter((t) => !t.is_error).map((t) => ({ tool: t.tool, arguments: t.arguments })),
+          datosUsados: resp.facts.map((f) => f.name),
+          respondidaEn: new Date().toISOString(),
           // What the brain did (who it consulted, where each figure comes from); kept with the turn.
           cerebro: resp.cerebro ?? null,
         } as TurnoConCerebro;
