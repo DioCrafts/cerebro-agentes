@@ -171,6 +171,18 @@ class Coordinador:
     procedencia: ProcedenciaCifras | None = None
     _toolbox: CajaExpediente | None = None
 
+    @property
+    def leyo_no_confiable(self) -> bool:
+        """Whether a specialist of this run read third-party data (the gates' mark, ``marca_terceros``)."""
+        return self.marca_terceros.is_set()
+
+    @leyo_no_confiable.setter
+    def leyo_no_confiable(self, valor: bool) -> None:
+        # As in ContextoTurno: once tainted, the run stays tainted.
+        if not valor:
+            raise ValueError("La marca de datos de terceros de una ejecución no se puede quitar.")
+        self.marca_terceros.set()
+
     @classmethod
     def para(
         cls, provider: LLMProvider, ledger: EvidenceLedger, modulos: Sequence[Modulo] | None, emit: Emit
