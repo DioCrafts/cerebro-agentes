@@ -5,6 +5,11 @@
 // the result in a sidebar that follows it on wide screens.
 //
 // Shown as a page (registro.ts: presentacion "pagina"): the shell puts the title and the frame.
+//
+// It does not make the person copy figures from one quarter to the next: «Guardar este trimestre» keeps what modelo
+// 130 carries forward (the payment before the reduction and the reduction still pending) in the account
+// (`trimestres_130`), and the next quarter fills those boxes by itself. The activity's figures start from the account
+// too: once it has them, the expenses are folded and only what changed asks to be saved, at the foot of the screen.
 
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
@@ -12,7 +17,8 @@ import type { CalcLine, Fact } from "../api";
 import { ApiError } from "../api";
 import type { ActividadPerfil, ResultadoActividad, ResultadoModelo130, ResultadoModelo303, Trimestre } from "../apiAutonomos";
 import { calcularActividad, calcularActividadDelExpediente, calcularModelo130, calcularModelo303, getEjerciciosAutonomos } from "../apiAutonomos";
-import { parseAmount } from "../lib/formulario";
+import { parseStoredObject, storedNumber } from "../lib/expediente";
+import { amountText, parseAmount } from "../lib/formulario";
 import { formatMoney } from "../lib/presentation";
 import { AvisoError, Button, CargandoBloque, Flash, Select, SegmentedControl } from "../ui";
 import { ArrowRightIcon, HistoryIcon } from "../ui/iconos";
@@ -147,8 +153,37 @@ function useCalculo<T>(active: boolean, bodyKey: string | null, run: (body: unkn
   return { result, error, pendiente, reintentar: () => setIntento((n) => n + 1) };
 }
 
-function MoneyField({ field, values, onChange }: { field: FieldDef; values: Values; onChange: (name: string, value: string) => void }) {
-  return <CampoCifra etiqueta={field.label} ayuda={field.hint} valor={values[field.name] ?? ""} onCambio={(v) => onChange(field.name, v)} placeholder="0" />;
+function MoneyField({ field, values, onChange, ayuda }: { field: FieldDef; values: Values; onChange: (name: string, value: string) => void; ayuda?: string }) {
+  return <CampoCifra etiqueta={field.label} ayuda={ayuda ?? field.hint} valor={values[field.name] ?? ""} onCambio={(v) => onChange(field.name, v)} placeholder="0" />;
+}
+
+/** What modelo 130 carried forward from each saved quarter (fact `trimestres_130`): { año: { trimestre: cifras } }. */
+export const TRIMESTRES_130 = "trimestres_130";
+type Guardados130 = Record<string, Record<string, { pago_previo: number; minoracion_pendiente: number }>>;
+
+export function leerTrimestres130(facts: Fact[]): Guardados130 {
+  const objeto = parseStoredObject(facts.find((f) => f.name === TRIMESTRES_130)?.value);
+  const out: Guardados130 = {};
+  for (const [ano, trimestres] of Object.entries(objeto ?? {})) {
+    if (typeof trimestres !== "object" || trimestres === null) continue;
+    for (const [t, cifras] of Object.entries(trimestres as Record<string, unknown>)) {
+      const c = (cifras ?? {}) as Record<string, unknown>;
+      const pago = storedNumber(c.pago_previo);
+      if (pago === null) continue;
+      out[ano] = { ...(out[ano] ?? {}), [t]: { pago_previo: pago, minoracion_pendiente: storedNumber(c.minoracion_pendiente) ?? 0 } };
+    }
+  }
+  return out;
+}
+
+/** The boxes «pagos de los trimestres anteriores» and «minoración pendiente» from the saved quarters, if any. */
+export function arrastre130(guardados: Guardados130, ejercicio: number | null, trimestre: Trimestre): { pagos: number; minoracion: number; trimestres: number[] } | null {
+  if (ejercicio === null || trimestre === 1) return null;
+  const delAno = guardados[String(ejercicio)] ?? {};
+  const anteriores = [1, 2, 3].filter((t) => t < trimestre && delAno[String(t)]);
+  if (anteriores.length === 0) return null;
+  const pagos = anteriores.reduce((suma, t) => suma + (delAno[String(t)]?.pago_previo ?? 0), 0);
+  return { pagos, minoracion: delAno[String(trimestre - 1)]?.minoracion_pendiente ?? 0, trimestres: anteriores };
 }
 
 function Flag({ name, label, hint, flags, onChange }: { name: string; label: string; hint?: string; flags: Flags; onChange: (name: string, value: boolean) => void }) {
@@ -233,6 +268,33 @@ function CeutaSelect({ value, onChange }: { value: string; onChange: (value: str
   );
 }
 
+const M303_NOMBRES = new Set([...M303_VENTAS, ...M303_COMPRAS].map((f) => f.name));
+const M130_NOMBRES = new Set([...M130_FIELDS.map((f) => f.name), "pagos_trimestres_anteriores", "minoracion_pendiente_trimestres_anteriores", "rendimiento_neto_ejercicio_anterior"]);
+const ACTIVIDAD_NOMBRES = new Set([...Object.keys(FACT_OF), ...ACTIVIDAD_MAS.map((f) => f.name)]);
+
+function trimestreDe(raw: string | undefined): Trimestre {
+  const n = Number(raw);
+  return n === 2 || n === 3 || n === 4 ? n : 1;
+}
+
+/**
+ * An answer's figures as the panel's state: `calculo` says which calculation it was («m130», «m303», «actividad»)
+ * and `trimestre` its quarter; every other key is a box of that tab.
+ */
+export function semillaAutonomos(semilla: Record<string, string> | null | undefined) {
+  const s = semilla ?? {};
+  const tab: Tab = s.calculo === "m130" || s.calculo === "m303" ? s.calculo : "actividad";
+  const de = (nombres: Set<string>) => Object.fromEntries(Object.entries(s).filter(([k]) => nombres.has(k)));
+  return {
+    tab,
+    actividad: tab === "actividad" ? de(ACTIVIDAD_NOMBRES) : {},
+    m130: tab === "m130" ? de(M130_NOMBRES) : {},
+    m303: tab === "m303" ? de(M303_NOMBRES) : {},
+    trimestre130: tab === "m130" ? trimestreDe(s.trimestre) : (1 as Trimestre),
+    trimestre303: tab === "m303" ? trimestreDe(s.trimestre) : (1 as Trimestre),
+  };
+}
+
 interface AutonomosPanelProps {
   /** The page is on screen: the calculators only run while it is. */
   open: boolean;
@@ -243,6 +305,8 @@ interface AutonomosPanelProps {
   /** With a case, its facts prefill "Mi actividad" and its other income decides the reductions. */
   caseId?: string | null;
   facts?: Fact[];
+  /** Figures an answer handed over (the arguments of its calculation), read once on mount. */
+  semilla?: Record<string, string> | null;
   /** Persist one fact to the case (null deletes it). Resolves true when saved. */
   onSaveFact?: (factName: string, value: string | number | boolean | null) => Promise<boolean>;
   busy?: boolean;
@@ -250,25 +314,29 @@ interface AutonomosPanelProps {
 
 const NO_FACTS: Fact[] = [];
 
-export function AutonomosPanel({ open, onUse, taxPeriod = null, caseId = null, facts = NO_FACTS, onSaveFact, busy = false }: AutonomosPanelProps) {
-  const [tab, setTab] = useState<Tab>("actividad");
+export function AutonomosPanel({ open, onUse, taxPeriod = null, caseId = null, facts = NO_FACTS, onSaveFact, busy = false, semilla = null }: AutonomosPanelProps) {
+  // An answer's figures («Abrir en Autónomos con estas cifras»): the tab and the boxes they fill, read once.
+  const [inicial] = useState(() => semillaAutonomos(semilla));
+  const [tab, setTab] = useState<Tab>(inicial.tab);
   const [ejercicios, setEjercicios] = useState<number[] | null>(null);
   const [ejercicioEdit, setEjercicioEdit] = useState<number | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   // Bumped by «Reintentar» when the years could not be loaded.
   const [intentoCarga, setIntentoCarga] = useState(0);
   // One set of typed figures per tab, kept while the panel stays mounted.
-  const [actividad, setActividad] = useState<Values>({});
+  const [actividad, setActividad] = useState<Values>(inicial.actividad);
   const [actividadFlags, setActividadFlags] = useState<Flags>({});
   const [discapacidad, setDiscapacidad] = useState("no");
   // null = whatever the case says.
   const [ceutaEdit, setCeutaEdit] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [m130, setM130] = useState<Values>({});
+  const [m130Typed, setM130] = useState<Values>(inicial.m130);
   const [m130Flags, setM130Flags] = useState<Flags>({ aplicar_gastos_dificil_justificacion: true });
-  const [trimestre130, setTrimestre130] = useState<Trimestre>(1);
-  const [m303, setM303] = useState<Values>({});
-  const [trimestre303, setTrimestre303] = useState<Trimestre>(1);
+  const [trimestre130, setTrimestre130] = useState<Trimestre>(inicial.trimestre130);
+  const [m303, setM303] = useState<Values>(inicial.m303);
+  const [trimestre303, setTrimestre303] = useState<Trimestre>(inicial.trimestre303);
+  const [gastosAbiertos, setGastosAbiertos] = useState<boolean | null>(null);
+  const [trimestreGuardado, setTrimestreGuardado] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open || ejercicios !== null) return;
@@ -354,6 +422,16 @@ export function AutonomosPanel({ open, onUse, taxPeriod = null, caseId = null, f
   }
   if (ceuta !== saved.ceuta) pendientes.push([CEUTA_FACT, ceuta || null]);
   const primero130 = trimestre130 === 1;
+  // What the saved quarters carry to this one: the boxes are filled with it unless the person typed something.
+  const guardados130 = useMemo(() => leerTrimestres130(facts), [facts]);
+  const arrastre = arrastre130(guardados130, ejercicio ?? null, trimestre130);
+  const m130: Values = {
+    ...(arrastre ? { pagos_trimestres_anteriores: amountText(arrastre.pagos), minoracion_pendiente_trimestres_anteriores: arrastre.minoracion ? amountText(arrastre.minoracion) : "" } : {}),
+    ...m130Typed,
+  };
+  const ayudaArrastre = arrastre
+    ? `De ${arrastre.trimestres.length === 1 ? "el trimestre" : "los trimestres"} que guardaste (${arrastre.trimestres.map((t) => `${t}.º`).join(", ")}). Cámbialo si no cuadra.`
+    : undefined;
   const profesional = m130Flags.actividad_profesional ?? saved.profesional ?? true;
   const inicio = m130Flags.inicio_actividad ?? false;
   const m130Body =
@@ -415,6 +493,27 @@ export function AutonomosPanel({ open, onUse, taxPeriod = null, caseId = null, f
   }
 
 
+  /** The quarter's result as what the next one needs, merged into the saved quarters of the account. */
+  function yaGuardado130(r: ResultadoModelo130): boolean {
+    const g = guardados130[String(ejercicio)]?.[String(r.trimestre)];
+    return g !== undefined && g.pago_previo === Number(r.pago_previo_a_minoracion) && g.minoracion_pendiente === Number(r.minoracion_pendiente);
+  }
+
+  async function guardarTrimestre(r: ResultadoModelo130) {
+    if (!onSaveFact || ejercicio === null) return;
+    const siguiente: Record<string, Record<string, { pago_previo: number; minoracion_pendiente: number }>> = JSON.parse(JSON.stringify(guardados130));
+    siguiente[String(ejercicio)] = {
+      ...(siguiente[String(ejercicio)] ?? {}),
+      [String(r.trimestre)]: { pago_previo: Number(r.pago_previo_a_minoracion), minoracion_pendiente: Number(r.minoracion_pendiente) },
+    };
+    setSaving(true);
+    try {
+      if (await onSaveFact(TRIMESTRES_130, JSON.stringify(siguiente))) setTrimestreGuardado(`${ejercicio}-${r.trimestre}`);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   function deshacerActividad() {
     setActividad({});
     setActividadFlags({});
@@ -424,6 +523,10 @@ export function AutonomosPanel({ open, onUse, taxPeriod = null, caseId = null, f
   /** «Mi actividad»: the result (for the sidebar) and the form. */
   function actividadTab(): { resultado: ReactNode; formulario: ReactNode } {
     const r = resultadoActividad;
+    // With the account's expenses already there, they are folded: what is still asked is the year's income.
+    const gastosEnCuenta = ACTIVIDAD_GASTOS.some((f) => f.name in saved.values);
+    const gastosTocados = ACTIVIDAD_GASTOS.some((f) => f.name in actividad);
+    const gastosTotal = ACTIVIDAD_GASTOS.reduce((suma, f) => suma + (parseAmount(actividadValues[f.name]) ?? 0), 0);
     const neto = r ? Number(r.rendimiento_actividad_neto) : 0;
     const hasIncome = parseAmount(actividadValues.ingresos_integros) !== null;
     const canSave = conExpediente && onSaveFact !== undefined;
@@ -456,14 +559,9 @@ export function AutonomosPanel({ open, onUse, taxPeriod = null, caseId = null, f
               Usar en mi simulación
             </Button>
             {canSave && pendientes.length > 0 && (
-              <>
-                <Button disabled={saving || busy} loading={saving} onClick={() => void saveActividad()}>
-                  Guardar en mi expediente
-                </Button>
-                <Button variant="invisible" leadingVisual={HistoryIcon} onClick={deshacerActividad}>
-                  Deshacer cambios
-                </Button>
-              </>
+              <Button disabled={saving || busy} loading={saving} onClick={() => void saveActividad()}>
+                Guardar en mi cuenta
+              </Button>
             )}
           </div>
         ) : (
@@ -479,7 +577,22 @@ export function AutonomosPanel({ open, onUse, taxPeriod = null, caseId = null, f
     const formulario = (
       <>
         <SeccionFormulario titulo="Ingresos">{fields(ACTIVIDAD_INGRESOS, actividadValues, setActividad)}</SeccionFormulario>
-        <SeccionFormulario titulo="Gastos del año (sin IVA)">{fields(ACTIVIDAD_GASTOS, actividadValues, setActividad)}</SeccionFormulario>
+        {gastosEnCuenta ? (
+          <Plegable
+            abierto={gastosAbiertos ?? gastosTocados}
+            onAlternar={() => setGastosAbiertos(!(gastosAbiertos ?? gastosTocados))}
+            titulo={
+              <>
+                Gastos del año (sin IVA)
+                <span className="ml-1 font-normal text-fg-muted">· {formatMoney(gastosTotal)}, de tu cuenta</span>
+              </>
+            }
+          >
+            <div className="grid gap-4 py-1 sm:grid-cols-2">{fields(ACTIVIDAD_GASTOS, actividadValues, setActividad)}</div>
+          </Plegable>
+        ) : (
+          <SeccionFormulario titulo="Gastos del año (sin IVA)">{fields(ACTIVIDAD_GASTOS, actividadValues, setActividad)}</SeccionFormulario>
+        )}
         <Optional title="Más datos (opcional)">
           {!conExpediente && fields(ACTIVIDAD_MAS, actividadValues, setActividad)}
           {conExpediente && (
@@ -514,6 +627,16 @@ export function AutonomosPanel({ open, onUse, taxPeriod = null, caseId = null, f
         </Optional>
         {r && <Detail lineas={r.lineas} avisos={perfil ? [perfil.aviso, ...r.avisos] : r.avisos} />}
         {!r && perfil && <Detail lineas={[]} avisos={[perfil.aviso]} />}
+        {canSave && pendientes.length > 0 && (
+          <div className="sticky bottom-0 z-10 flex flex-wrap gap-2 border-t border-border-default bg-canvas-default py-3">
+            <Button variant="primary" disabled={saving || busy} loading={saving} onClick={() => void saveActividad()}>
+              Guardar en mi cuenta
+            </Button>
+            <Button variant="invisible" leadingVisual={HistoryIcon} onClick={deshacerActividad}>
+              Deshacer cambios
+            </Button>
+          </div>
+        )}
       </>
     );
     return { resultado, formulario };
@@ -538,7 +661,28 @@ export function AutonomosPanel({ open, onUse, taxPeriod = null, caseId = null, f
           {r.motivo_obligacion}
           {obligado === false && Number(r.resultado) > 0 && <> Si tuvieras que presentarlo, saldrían {formatMoney(r.resultado)}.</>}
         </Flash>
-        {r.trimestre < 4 && (
+        {r.trimestre < 4 && conExpediente && onSaveFact && (
+          <div className="flex flex-col gap-1">
+            {yaGuardado130(r) ? (
+              <p role="status" className="m-0 text-sm text-fg-success">
+                {trimestreGuardado === `${ejercicio}-${r.trimestre}`
+                  ? `Guardado. El ${etiquetaTrimestre(r.trimestre + 1)} trimestre lo tendrá en cuenta.`
+                  : "Este trimestre ya está guardado en tu cuenta."}
+              </p>
+            ) : (
+              <div>
+                <Button size="small" disabled={saving || busy} loading={saving} onClick={() => void guardarTrimestre(r)}>
+                  Guardar este trimestre para el siguiente
+                </Button>
+              </div>
+            )}
+            <p className="m-0 text-xs text-fg-muted">
+              Pasa al siguiente: pago antes de la minoración {formatMoney(r.pago_previo_a_minoracion)}
+              {Number(r.minoracion_pendiente) > 0 && <> y minoración pendiente {formatMoney(r.minoracion_pendiente)}</>}.
+            </p>
+          </div>
+        )}
+        {r.trimestre < 4 && !(conExpediente && onSaveFact) && (
           <p className="m-0 text-xs text-fg-muted">
             Para el trimestre siguiente, apunta: pago antes de la minoración {formatMoney(r.pago_previo_a_minoracion)}
             {Number(r.minoracion_pendiente) > 0 && <> y minoración pendiente {formatMoney(r.minoracion_pendiente)}</>}.
@@ -556,6 +700,7 @@ export function AutonomosPanel({ open, onUse, taxPeriod = null, caseId = null, f
               field={{ name: "pagos_trimestres_anteriores", label: "Pagos de los trimestres anteriores", hint: "Suma de los «pagos antes de la minoración» de los trimestres anteriores de este año" }}
               values={m130}
               onChange={setIn(setM130)}
+              ayuda={ayudaArrastre}
             />
           )}
           <Flag
@@ -584,6 +729,7 @@ export function AutonomosPanel({ open, onUse, taxPeriod = null, caseId = null, f
               field={{ name: "minoracion_pendiente_trimestres_anteriores", label: "Rebaja sin usar de trimestres anteriores", hint: "La «minoración pendiente» que te quedó en el trimestre anterior" }}
               values={m130}
               onChange={setIn(setM130)}
+              ayuda={arrastre ? `La que dejó el ${etiquetaTrimestre(trimestre130 - 1)} trimestre que guardaste.` : undefined}
             />
           )}
         </Optional>
