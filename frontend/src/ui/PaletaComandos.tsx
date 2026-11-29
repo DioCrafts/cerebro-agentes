@@ -1,7 +1,7 @@
 // PaletaComandos: GitHub's command palette. A dialog with a search box (combobox) over a filtered list of
 // commands grouped by kind. ↑/↓ move, Enter runs, Escape closes (focus goes back to what opened it).
 //
-//   <PaletaComandos open={open} onClose={…} comandos={[{ id: "nueva", grupo: "Acciones", etiqueta: "Nueva consulta", icono: PlusIcon, ejecutar: … }]} />
+//   <PaletaComandos open={open} onClose={…} comandos={[{ id: "nueva", grupo: "Acciones", etiqueta: "Nueva conversación", icono: PlusIcon, ejecutar: … }]} />
 
 import { SearchIcon } from "@primer/octicons-react";
 import { Dialog, TextInput } from "@primer/react";
@@ -48,7 +48,7 @@ function Paleta({ onClose, comandos, returnFocusRef }: Omit<PaletaComandosProps,
 
   return (
     <Dialog
-      title="Buscar o ejecutar un comando"
+      title="Buscar o ir a…"
       onClose={onClose}
       width="xlarge"
       align="top"
@@ -61,7 +61,7 @@ function Paleta({ onClose, comandos, returnFocusRef }: Omit<PaletaComandosProps,
               ref={campo}
               block
               leadingVisual={SearchIcon}
-              placeholder="Escribe para filtrar: avisos, simulador, nueva consulta…"
+              placeholder="Escribe para filtrar: hoy, simular la renta, nueva conversación…"
               value={consulta}
               onChange={(e) => {
                 setConsulta(e.target.value);

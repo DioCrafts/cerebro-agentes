@@ -90,9 +90,10 @@ export function cifras(r) {
     add("UX", `Guardar un dato en el expediente: clics + campos (${vp})`, pasos("guardar-expediente"));
     add("UX", `Ver avisos y marcar uno: clics (${vp})`, f["ver-avisos"]?.clics ?? null);
     add("UX", `Ver avisos: el aviso queda marcado como leído (${vp})`, f["ver-avisos"] ? (f["ver-avisos"].marcadoComoLeido ? 1 : 0) : null, 1);
-    const abrir = Object.entries(f).filter(([k]) => k.startsWith("abrir-"));
+    const abrir = Object.entries(f).filter(([k, v]) => k.startsWith("abrir-") && !v.noSeOfrece);
     add("UX", `Clics medios para abrir un panel (${vp})`, abrir.length ? Math.round((abrir.reduce((s, [, v]) => s + v.clics, 0) / abrir.length) * 100) / 100 : null);
     add("UX", `Paneles escondidos tras «Más» (${vp})`, c.navegacion?.enMenu?.length ?? null);
+    add("UX", `Destinos fuera de la pantalla (${vp})`, c.navegacion?.destinosEnPantalla?.fallos?.length ?? null);
   }
   if (r.estados) {
     // Los formularios que no piden nada al abrirse (optimizador, planificar) no tienen carga ni error propios.
