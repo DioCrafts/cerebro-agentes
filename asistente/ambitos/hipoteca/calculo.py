@@ -18,7 +18,7 @@ Conventions (documented in docs/modulos/hipoteca.md; a bank may use others and d
 from __future__ import annotations
 
 from calendar import monthrange
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
@@ -326,10 +326,6 @@ def calcular_cuadro(p: Prestamo, serie: SerieIndices, supuestos: Supuestos) -> C
     if pendientes:
         avisos.append("Hay amortizaciones anticipadas posteriores al fin del préstamo; se han ignorado.")
     return Cuadro(prestamo=p, supuestos=supuestos, filas=filas, cambios=cambios, avisos=avisos)
-
-
-def resumen_anual(cuadro: Cuadro, anos: Iterable[int]) -> list[tuple[int, Decimal, Decimal]]:
-    return [(ano, *cuadro.pagos_del_ano(ano)) for ano in anos]
 
 
 def comparar_con_banco(cuadro: Cuadro) -> list[str]:

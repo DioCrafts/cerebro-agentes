@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 import json
@@ -28,6 +29,7 @@ from asistente.ambitos.luz.consumo import (
     FormatoNoReconocidoError,
     Lectura,
     Maximetro,
+    TotalesPeriodo,
     cargar_consumo,
     compactar,
     importar_csv,
@@ -38,6 +40,8 @@ from asistente.ambitos.luz.ofertas import Oferta, cargar_oferta, cargar_ofertas
 from asistente.ambitos.luz.periodos import ZONAS, Zona, describir_periodos
 from asistente.ambitos.numeros import importe
 from asistente.nucleo.agent.providers.base import ToolSpec
+from asistente.nucleo.calculo.esquemas import cerrar_esquema, esquema_herramienta
+from asistente.nucleo.calculo.herramientas import herramientas_de_modulo
 from asistente.nucleo.modulos.contrato import (
     CifraHerramienta,
     ContextoModulo,
@@ -691,18 +695,29 @@ def _resultado_cambio(
 
 # --- specs -------------------------------------------------------------------------------------------
 
-_OFERTA_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "description": (
-        "Tarifa: {nombre, tipo: 'fijo'|'pvpc', energia_eur_kwh: número o {p1,p2,p3}, potencia_eur_kw_dia: {p1,p2} "
-        "(o potencia_eur_kw_anio), incluye_peajes_cargos (por defecto true), descuento_energia_pct, "
-        "descuento_potencia_pct, bono_social_eur_dia, contador: monofasico|trifasico|propio, "
-        "alquiler_contador_eur_dia, servicios_eur_mes, precio_valido_hasta, permanencia_hasta, penalizacion_eur}."
-    ),
-}
+
+def _oferta_schema() -> dict[str, Any]:
+    """The offer's schema, generated from the model that validates it (``ofertas.Oferta``): a single energy price is
+    accepted as a number as well as {p1, p2, p3}, as the model's validator does."""
+    esquema = esquema_herramienta(Oferta)
+    energia = esquema["properties"]["energia_eur_kwh"]
+    esquema["properties"]["energia_eur_kwh"] = {
+        "anyOf": [{"type": ["number", "string"]}, energia],
+        "description": "Precio de la energía en €/kWh: uno solo o {p1, p2, p3}.",
+    }
+    esquema["description"] = "Tarifa de luz 2.0TD: precios en €/kWh y €/kW (día o año), descuentos en %."
+    return esquema
+
+
+_OFERTA_SCHEMA: dict[str, Any] = _oferta_schema()
 
 
 def herramientas() -> list[HerramientaModulo]:
+    """The module's tools; every schema is closed (an argument the tool does not know is refused, not ignored)."""
+    return [replace(h, spec=replace(h.spec, input_schema=cerrar_esquema(h.spec.input_schema))) for h in _herramientas()]
+
+
+def _herramientas() -> list[HerramientaModulo]:
     fecha = {"type": "string", "description": "Fecha AAAA-MM-DD."}
     return [
         HerramientaModulo(
@@ -782,12 +797,12 @@ def herramientas() -> list[HerramientaModulo]:
                         "totales": {
                             "type": "array",
                             "description": "Totales de factura: [{desde, hasta, p1, p2, p3}] en kWh.",
-                            "items": {"type": "object"},
+                            "items": esquema_herramienta(TotalesPeriodo),
                         },
                         "maximetro": {
                             "type": "array",
                             "description": "Potencias máximas: [{mes: 'AAAA-MM', p1_kw, p2_kw}].",
-                            "items": {"type": "object"},
+                            "items": esquema_herramienta(Maximetro),
                         },
                         "guardar": {"type": "boolean", "description": "false para solo leer."},
                     },
@@ -852,7 +867,7 @@ def herramientas() -> list[HerramientaModulo]:
                         "maximos": {
                             "type": "array",
                             "description": "Potencias máximas por mes: [{mes: 'AAAA-MM', p1_kw, p2_kw}].",
-                            "items": {"type": "object"},
+                            "items": esquema_herramienta(Maximetro),
                         },
                         "margen_pct": {"type": "number", "description": "Margen sobre el máximo (10 %)."},
                     },
@@ -862,4 +877,6 @@ def herramientas() -> list[HerramientaModulo]:
         ),
         # What the domain asks of the capabilities (browser, mail): see ``capacidades.py``.
         *herramientas_de_capacidades(),
+        # The audited calculator, to combine this module's results (a bill per month to a year, two offers…).
+        *herramientas_de_modulo("luz"),
     ]

@@ -31,6 +31,7 @@ PERFIL = {
 }
 ARGS = {
     "hipoteca_cuadro": {"cuotas": 3},
+    "hipoteca_base_deduccion": {"ejercicio": 2024},
     "hipoteca_revision": {},
     "hipoteca_amortizar": {"importe": 15000, "rentabilidad_alternativa_pct": 2.5},
     "hipoteca_cambiar_banco": {
@@ -47,11 +48,12 @@ def test_modulo_cumple_el_contrato():
     nombres = [x.spec.name for x in MODULO.herramientas]
     assert nombres == [
         "hipoteca_cuadro",
+        "hipoteca_base_deduccion",
         "hipoteca_revision",
         "hipoteca_amortizar",
         "hipoteca_cambiar_banco",
         # With the user's own figures (nucleo/calculo): no stored loan needed.
-        "hipoteca_calculo_importes",
+        "hipoteca_calculo_aritmetica",
         "hipoteca_calculo_prestamo",
     ]
     assert all(x.efecto == "lectura" for x in MODULO.herramientas)
@@ -79,13 +81,32 @@ def test_todas_las_herramientas_con_un_perfil_real():
         assert not r.es_error, (x.spec.name, r.contenido)
         assert r.resumen and r.contenido
         assert all(c.startswith("https://www.boe.es/") for c in r.citas)
-    cuadro = MODULO.herramientas[0].ejecutar(ARGS["hipoteca_cuadro"], contexto).contenido
+    por_nombre = {x.spec.name: x for x in MODULO.herramientas}
+    cuadro = por_nombre["hipoteca_cuadro"].ejecutar(ARGS["hipoteca_cuadro"], contexto).contenido
     assert "Comprobación con las cifras de tu banco" in cuadro
-    revision = MODULO.herramientas[1].ejecutar({}, contexto).contenido
+    revision = por_nombre["hipoteca_revision"].ejecutar({}, contexto).contenido
     # Review 20/09/2026 uses the Euríbor of July 2026, not published on 10/02/2026 -> an estimate.
     assert "todavía no está publicado" in revision
-    amortizar = MODULO.herramientas[2].ejecutar(ARGS["hipoteca_amortizar"], contexto).contenido
+    amortizar = por_nombre["hipoteca_amortizar"].ejecutar(ARGS["hipoteca_amortizar"], contexto).contenido
     assert "pasados 5 años desde la firma: la ley no permite comisión" in amortizar
+
+
+def test_la_base_de_la_deduccion_cuadra_con_el_cuadro_y_declara_sus_cifras():
+    from decimal import Decimal
+
+    from asistente.ambitos.hipoteca.herramientas import pagos_del_ejercicio
+
+    ctx = ContextoModulo(perfil=PERFIL, hoy=date(2026, 5, 5))
+    herramienta = next(h for h in MODULO.herramientas if h.spec.name == "hipoteca_base_deduccion")
+    resultado = herramienta.ejecutar({"ejercicio": 2024}, ctx)
+    assert not resultado.es_error, resultado.contenido
+    pagos = pagos_del_ejercicio(ctx, 2024)
+    assert pagos is not None and pagos["amortizaciones_anticipadas"] == Decimal(6000)
+    base = resultado.cifras[-1]
+    assert base.unidad == "EUR" and base.ejercicio == 2024
+    assert base.valor == sum(c.valor for c in resultado.cifras[:-1])
+    assert base.valor >= pagos["capital"] + pagos["intereses"] + Decimal(6000) - Decimal("0.01")
+    assert herramienta.ejecutar({"ejercicio": 2010}, ctx).es_error
 
 
 def test_avisos_del_modulo_deterministas():

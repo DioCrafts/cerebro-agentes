@@ -777,6 +777,43 @@ AYUDA_REGISTRAR_HECHOS = (
 
 
 # The order in which the central agent offers them (right after the corpus search).
+RETENCION_PROFESIONAL_TOOL = ToolSpec(
+    name="calcular_retencion_profesional",
+    description=(
+        "Da el porcentaje de retención del IRPF que un profesional pone en sus facturas a empresas y otros "
+        "profesionales (art. 95.1 RIRPF): el general, el reducido de inicio de actividad, los supuestos del cuarto "
+        "párrafo (recaudadores municipales, mediadores de seguros, delegados de loterías y actividades de la letra "
+        "d) con las cifras del año anterior) y la rebaja de Ceuta y Melilla. Devuelve el tipo en % y lo que no se "
+        "ha comprobado. Para la cuota retenida de una factura, aplica ese % con la calculadora."
+    ),
+    input_schema={
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "ejercicio": {"type": "integer"},
+            "inicio_actividad": {
+                "type": "boolean",
+                "description": "El usuario dice que le corresponde el tipo de inicio de actividad (año de inicio y "
+                "los dos siguientes, sin actividad profesional el año anterior, comunicado al pagador).",
+            },
+            "supuesto": {
+                "type": "string",
+                "enum": ["recaudador_municipal", "mediador_seguros", "delegado_loterias", "actividad_ingresos_reducidos"],
+                "description": "Uno de los supuestos del cuarto párrafo del art. 95.1 RIRPF.",
+            },
+            "ceuta_melilla": {"type": "boolean", "description": "Rendimientos con derecho a la deducción del art. 68.4 LIRPF."},
+            "integros_actividades_letra_d": {
+                **_NUM,
+                "description": "Rendimientos íntegros del AÑO ANTERIOR de las actividades de la letra d), en euros.",
+            },
+            "integros_actividades_y_trabajo": {
+                **_NUM,
+                "description": "Rendimientos íntegros del AÑO ANTERIOR de actividades económicas y del trabajo, en euros.",
+            },
+        },
+    },
+)  # fmt: skip
+
 ESPECIFICACIONES: tuple[ToolSpec, ...] = (
     CALCULATE_TOOL,
     JOINT_TOOL,
@@ -788,6 +825,7 @@ ESPECIFICACIONES: tuple[ToolSpec, ...] = (
     AUTONOMO_SOCIEDAD_TOOL,
     PATRIMONIO_TOOL,
     ISD_TOOL,
+    RETENCION_PROFESIONAL_TOOL,
     BENEFITS_TOOL,
     OPTIMIZE_TOOL,
     CALENDAR_TOOL,
@@ -795,6 +833,7 @@ ESPECIFICACIONES: tuple[ToolSpec, ...] = (
 )
 
 __all__ = [
+    "RETENCION_PROFESIONAL_TOOL",
     "ACTIVITY_TOOL",
     "AYUDA_REGISTRAR_HECHOS",
     "AUTONOMO_SOCIEDAD_TOOL",

@@ -70,7 +70,11 @@ def _herramienta(nombre: str) -> Any:
 def test_contract() -> None:
     assert isinstance(MODULO, Modulo)
     assert MODULO.clave == "ayudas"
-    assert {h.spec.name for h in MODULO.herramientas} == {"ayudas_comprobar", "ayudas_convocatorias"}
+    assert {h.spec.name for h in MODULO.herramientas} == {
+        "ayudas_comprobar",
+        "ayudas_convocatorias",
+        "ayudas_calculo_aritmetica",
+    }
     assert all(h.efecto == "lectura" for h in MODULO.herramientas)
     assert all(h.nombre.startswith("ayudas_") for h in MODULO.hechos)
     sensibles = {h.nombre for h in MODULO.hechos if h.sensible}
@@ -185,6 +189,8 @@ def test_automatic_review_is_opt_in(monkeypatch: pytest.MonkeyPatch, _aislado: P
 
 def test_a_profile_with_nothing_is_not_an_error() -> None:
     for herramienta in MODULO.herramientas:
+        if herramienta.spec.name == "ayudas_calculo_aritmetica":  # needs its steps: tests/calculo
+            continue
         res = herramienta.ejecutar({}, _ctx({}))
         assert not res.es_error, res.contenido
     assert MODULO.avisos(_ctx({})) == []

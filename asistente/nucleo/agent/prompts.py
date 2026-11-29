@@ -128,6 +128,17 @@ así que la ausencia de una obligación en su resultado no significa que no exis
 # The user's remembered decisions (asistente/nucleo/memoria/prompt.py): never re-propose what they rejected.
 CASE_TOOLS_ADDENDUM += MEMORIA_ADDENDUM
 
+# Appended to the brain's system prompt with its calculator (``cerebro/herramientas.py``). The tool's own description
+# says how to use it; this says only WHEN, which a description cannot: every time a figure is not already written.
+CALCULO_ADDENDUM = """
+## Cuentas
+
+No hagas ninguna cuenta de cabeza, por pequeña que sea (una suma, una resta, pasar de mes a año, un porcentaje, la \
+diferencia entre dos escenarios). Si la respuesta necesita una cifra que no está ya en un informe, en el resultado \
+de una herramienta o en las palabras del usuario, obtenla con `calculo_aritmetica` usando los ids de la tabla de \
+cifras (C#) o los datos del usuario, y cita su `[F#]`. Si ni así se puede calcular, dilo en lugar de dar la cifra.
+"""
+
 # Appended only when ``planificar_hogar`` is offered (a case and household modules on: agent/tools.py), so the
 # agent is never told about a tool it does not have. Not a registered role of the prompt registry (like the
 # case addendum); the paragraph used to be part of AGENT_SYSTEM_PROMPT (agente@2).

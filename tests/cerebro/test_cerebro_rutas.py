@@ -477,6 +477,29 @@ def test_a_spent_budget_at_the_synthesis_shows_the_reports_as_they_are() -> None
     assert any("límite de uso" in w for w in resultado.warnings)
 
 
+def test_a_report_shown_as_it_is_still_passes_the_figures_gate() -> None:
+    """When the synthesis fails, each report goes out as it is: a figure a specialist wrote without any tool behind
+    it (here «1.500,00 € en cinco años», the model's own ×5) is retired, said and recorded in the turn's report."""
+
+    class Caido(Grabador):
+        def start(self, **kwargs: Any):  # type: ignore[override]
+            raise ProviderError("caído")
+
+    hipoteca = _hipoteca(
+        texto="Amortizando 10.000 € ahorras 1.200,00 € al año en intereses, unos 6.000,00 € en cinco años."
+    )
+    intencion = Grabador([], [_plan(("hipoteca", "Ahorro", []), ("luz", "PVPC", []))])
+    resultado = cerebro(sintesis=Caido(), intencion=intencion, especialistas={"hipoteca": hipoteca, "luz": _luz()}).run(
+        "¿Me compensa más amortizar la hipoteca o cambiar la tarifa de luz?", modulos=modulos(HIPOTECA, LUZ)
+    )
+    assert "**Hipoteca**" in resultado.answer and "1.200,00 € al año" in resultado.answer
+    assert "6.000,00" not in resultado.answer and MARCA_RETIRADA in resultado.answer
+    assert any("He retirado 1 cifra de los informes" in w and "6.000,00" in w for w in resultado.warnings)
+    assert resultado.mode is AgentMode.PARTIALLY_VERIFIED
+    puerta = resultado.cerebro.puerta if resultado.cerebro else None
+    assert puerta is not None and [v.literal for v in puerta.violaciones] == ["6.000,00 €"]
+
+
 def test_a_budget_spent_before_any_report_is_the_budget_error() -> None:
     agotado = PresupuestoAgotadoError("Has alcanzado tu límite.", limite="diario_por_usuario")
     hipoteca, luz = _hipoteca(error=agotado), _luz(error=agotado)
