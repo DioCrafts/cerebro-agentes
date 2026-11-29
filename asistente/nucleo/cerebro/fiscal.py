@@ -51,7 +51,7 @@ from asistente.nucleo.cerebro.contrato import (
     Unidad,
 )
 from asistente.nucleo.decision.schemas import CaseState
-from asistente.nucleo.modulos.contrato import Modulo
+from asistente.nucleo.modulos.contrato import CifraHerramienta, Modulo
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +74,16 @@ class LedgerAnotado(EvidenceLedger):
         super().__init__()
         self._compartido = compartido
         self._propios: list[str] = []
+        self._declaradas: dict[str, list[CifraHerramienta]] = {}
+
+    def declarar_cifras(self, fragment_id: str, cifras: Sequence[CifraHerramienta]) -> None:
+        """``EvidenciaConCifras``: the figures a tax calculator declared for a fragment it registered here."""
+        with self._lock:
+            self._declaradas.setdefault(fragment_id, []).extend(cifras)
+
+    def declaradas(self, fragment_id: str) -> list[CifraHerramienta]:
+        with self._lock:
+            return list(self._declaradas.get(fragment_id, ()))
 
     def register(self, *, text: str, metadata: dict[str, Any]) -> Fragment:
         fragmento = self._compartido.register(text=text, metadata=metadata)
@@ -260,6 +270,7 @@ def cifras_de(texto: str, ledger: EvidenceLedger, *, especialista: str, propios:
     try:
         from asistente.nucleo.cerebro.colaboracion.cifras import extraer_cifras as de_herramienta
         from asistente.nucleo.cerebro.colaboracion.cifras import unicas
+        from asistente.nucleo.cerebro.colaboracion.modulos import cifra_de_herramienta
     except Exception:  # the runtime is not there: the local extractor
         logger.debug("collaboration figure extractor unavailable; using the tax specialist's own", exc_info=True)
         return extraer_cifras(texto, ledger, especialista=especialista, propios=propios)
@@ -271,18 +282,35 @@ def cifras_de(texto: str, ledger: EvidenceLedger, *, especialista: str, propios:
         if fragmento is None or fragmento.authority != "CALCULADORA":
             continue
         herramienta = (fragmento.title.split(" · ", 1)[-1] if " · " in fragmento.title else fragmento.title)[:80]
+        # What the calculator declared comes exactly (concept, unit, year); the text adds only what it did not
+        # declare (the effective rate…), never a second copy of a declared value.
+        declaradas = [
+            c
+            for n, d in enumerate(ledger.declaradas(fragment_id) if isinstance(ledger, LedgerAnotado) else ())
+            if (
+                c := cifra_de_herramienta(
+                    d,
+                    especialista=especialista,
+                    fragment_id=fragment_id,
+                    herramienta=herramienta,
+                    numero=len(cifras) + n + 1,
+                )
+            )
+            is not None
+        ]
         try:
-            nuevas = de_herramienta(
+            leidas = de_herramienta(
                 fragmento.text,
                 especialista=especialista,
                 fragment_id=fragmento.fragment_id,
                 herramienta=herramienta,
-                primera=len(cifras) + 1,
+                primera=len(cifras) + len(declaradas) + 1,
             )
         except Exception:
             logger.exception("figures of %s unreadable", fragmento.fragment_id)
-            continue
-        cifras = unicas([*cifras, *nuevas])
+            leidas = []
+        ya = {(abs(c.valor), c.unidad) for c in declaradas}
+        cifras = unicas([*cifras, *declaradas, *(c for c in leidas if (abs(c.valor), c.unidad) not in ya)])
         if len(cifras) >= MAX_CIFRAS_POR_INFORME:
             break
     cifras = cifras[:MAX_CIFRAS_POR_INFORME]
