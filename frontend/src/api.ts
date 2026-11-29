@@ -21,7 +21,9 @@ export type ClaimCheck = Esquemas["ClaimCheck"];
 export type ClaimVerdict = ClaimCheck["verdict"];
 export type SourceCheck = Esquemas["SourceCheck"];
 export type ToolTraceEntry = Esquemas["ToolTraceEntry"];
-export type AgentResponse = Respuesta<"/agent", "post">;
+// `tax_period`: older backends sent the case's year with the answer; the current one does not (the year is the
+// expediente's, `GET /cuenta`), so it is optional and the screens keep their own when it is missing.
+export type AgentResponse = Respuesta<"/agent", "post"> & { tax_period?: string | null };
 
 // What a chat turn keeps of the answer (lib/storage.ts): built by the client from an AgentResponse, so it has no
 // schema of its own.
@@ -79,10 +81,60 @@ export class ApiError extends Error {
 }
 
 export type ObligationCandidate = Esquemas["ObligationCandidate"];
-export type CaseStatus = Esquemas["CaseStatus"];
-export type Fact = Esquemas["Fact"];
+export type CaseStatus = Esquemas["EstadoExpediente"];
+// Each fiscal fact carries the tax year it was given for (`ejercicio`); household and module facts have none. The
+// API always sends it; it is optional here so a fact built on the client (an edit, a fixture) need not invent one.
+export type Fact = Omit<Esquemas["Fact"], "ejercicio"> & { ejercicio?: string | null };
 export type MissingFact = Esquemas["MissingFact"];
-export type CaseState = Respuesta<"/cases/{case_id}", "get">;
+/** The account's expediente as the API sends it (`GemeloDigital`): one per account, whatever the conversation. */
+export type Expediente = Respuesta<"/cases/{case_id}", "get">;
+
+/**
+ * The expediente in the shape the screens read (`case_id`, `tax_period`…), adapted from `GemeloDigital` by
+ * `caseStateDe`. Kept while the screens migrate; new code can read `Expediente` and `GET /cuenta` directly.
+ */
+export interface CaseState {
+  case_id: string;
+  user_id: string;
+  jurisdiction: string;
+  /** The year the expediente works on now (the `periodo_fiscal` fact). Each fiscal fact has its own `ejercicio`. */
+  tax_period: string;
+  status: CaseStatus;
+  facts: Fact[];
+  missing_facts: MissingFact[];
+  asked_facts: string[];
+  gave_up_facts: string[];
+  ask_counts: Record<string, number>;
+  obligation_candidates: ObligationCandidate[];
+  created_at: string;
+  updated_at: string;
+  version: number;
+  schema_version: string;
+}
+
+/** `GemeloDigital` -> the screens' `CaseState`. */
+export function caseStateDe(expediente: Expediente): CaseState {
+  const facts = expediente.facts ?? [];
+  const periodo = facts.find((f) => f.name === "periodo_fiscal")?.value;
+  const fiscal = expediente.metadatos_dominio?.fiscal?.ejercicio;
+  return {
+    case_id: expediente.gemelo_id,
+    user_id: expediente.user_id ?? "",
+    jurisdiction: "ES",
+    tax_period: typeof periodo === "string" ? periodo : typeof fiscal === "string" ? fiscal : String(new Date().getFullYear()),
+    status: expediente.status ?? "open",
+    facts,
+    missing_facts: expediente.missing_facts ?? [],
+    asked_facts: expediente.asked_facts ?? [],
+    gave_up_facts: expediente.gave_up_facts ?? [],
+    ask_counts: expediente.ask_counts ?? {},
+    obligation_candidates: expediente.obligation_candidates ?? [],
+    created_at: expediente.creado_el ?? "",
+    updated_at: expediente.actualizado_el ?? "",
+    version: expediente.version ?? 0,
+    schema_version: expediente.schema_version ?? "",
+  };
+}
 
 // The FastAPI default is http://127.0.0.1:8000; Vite proxies /api/* to
 // avoid CORS in dev. In production both should be served under the same
@@ -138,8 +190,8 @@ function isAgentResponse(value: unknown): value is AgentResponse {
   );
 }
 
-function isCaseState(value: unknown): value is CaseState {
-  return isRecord(value) && typeof value.case_id === "string";
+function isExpediente(value: unknown): value is Expediente {
+  return isRecord(value) && typeof value.gemelo_id === "string" && (value.facts === undefined || Array.isArray(value.facts));
 }
 
 export interface RequestOptions {
@@ -216,12 +268,11 @@ export function createCase(opts: {
   jurisdiction?: string;
   signal?: AbortSignal;
 }): Promise<CaseState> {
-  return request(
-    "/cases",
-    { user_id: opts.userId, tax_period: opts.taxPeriod, jurisdiction: opts.jurisdiction ?? "ES" },
-    isCaseState,
-    { signal: opts.signal },
-  );
+  // Idempotent: the account's expediente (created the first time). `taxPeriod` is only the provisional year of a
+  // NEW expediente. The backend has no `jurisdiction` field (Spain only), so it is not sent.
+  return request("/cases", { user_id: opts.userId, periodo_fiscal: opts.taxPeriod }, isExpediente, {
+    signal: opts.signal,
+  }).then(caseStateDe);
 }
 
 // The shape the backend accepts for a chat's id (AgentRequest.conversacion_id); anything else is not sent.
@@ -356,7 +407,10 @@ export async function abrirFlujo(path: string, ultimoId: string | null, signal: 
 
 /** The case as stored now. */
 export function getCase(opts: { caseId: string; signal?: AbortSignal }): Promise<CaseState> {
-  return request(`/cases/${encodeURIComponent(opts.caseId)}`, undefined, isCaseState, { signal: opts.signal, method: "GET" });
+  return request(`/cases/${encodeURIComponent(opts.caseId)}`, undefined, isExpediente, {
+    signal: opts.signal,
+    method: "GET",
+  }).then(caseStateDe);
 }
 
 /** Remove a fact the advisor recorded about the user; returns the updated case. */
@@ -364,9 +418,9 @@ export function deleteCaseFact(opts: { caseId: string; factName: string; signal?
   return request(
     `/cases/${encodeURIComponent(opts.caseId)}/facts/${encodeURIComponent(opts.factName)}`,
     undefined,
-    isCaseState,
+    isExpediente,
     { signal: opts.signal, method: "DELETE" },
-  );
+  ).then(caseStateDe);
 }
 
 /** Set a case fact to a value the user typed; returns the updated case. */
@@ -379,9 +433,9 @@ export function updateCaseFact(opts: {
   return request(
     `/cases/${encodeURIComponent(opts.caseId)}/facts/${encodeURIComponent(opts.factName)}`,
     { value: opts.value },
-    isCaseState,
+    isExpediente,
     { signal: opts.signal, method: "PUT" },
-  );
+  ).then(caseStateDe);
 }
 
 // ---- Step 4: simulator, calendar, documents --------------------------------

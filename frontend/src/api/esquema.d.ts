@@ -72,9 +72,8 @@ export interface paths {
         put?: never;
         /**
          * Post Agent
-         * @description One turn of the household brain: it understands the request, consults the specialists it needs (the tax one
-         *     searches the corpus and cites fragments) and writes one answer, whose claims are checked against the fragments
-         *     they cite before the response is labelled ``verified``.
+         * @description One turn of the household brain: it understands the request, consults the specialists it needs and writes
+         *     one verified answer.
          */
         post: operations["post_agent_agent_post"];
         delete?: never;
@@ -95,17 +94,6 @@ export interface paths {
         /**
          * Post Agent Stream
          * @description Same as ``/agent``, streamed as Server-Sent Events (``text/event-stream``) so the UI shows live progress.
-         *
-         *     Named events, each with an increasing ``id``: ``progress`` (``data``: the agent's event — searches issued,
-         *     verification, revision, text deltas) while it works; ``cola`` once if the turn waits for a free slot (the
-         *     process runs at most ``AGENT_MAX_TURNOS_SIMULTANEOS`` turns at once); ``: ping`` comments as keep-alives; then
-         *     exactly one terminal event — ``result`` (``data``: the ``AgentResponse``) or ``error`` (``data``:
-         *     ``{"status", "detail"}``). Request-level failures that happen before the run starts (404 case, 503 agent
-         *     unavailable, 401) are still plain HTTP errors.
-         *
-         *     The turn runs in its own thread, not on the event loop nor in the shared worker pool. When the client goes away
-         *     the turn's cancellation token is set: the agent stops before its next model call, so an answer nobody will read
-         *     stops spending.
          */
         post: operations["post_agent_stream_agent_stream_post"];
         delete?: never;
@@ -308,7 +296,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create Case */
+        /**
+         * Create Case
+         * @description The account's expediente, created the first time (docs/adr/0010-lo-personal-es-de-la-cuenta.md).
+         *
+         *     Idempotent per owner: every conversation gets the same case, so a new chat keeps the data, the notices, the
+         *     pending actions and the mail of the account. ``periodo_fiscal`` is only the provisional year of a NEW
+         *     expediente; an existing one keeps its own (``PUT /cases/{id}/facts/periodo_fiscal`` changes it).
+         */
         post: operations["create_case_cases_post"];
         delete?: never;
         options?: never;
@@ -323,8 +318,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Case */
-        get: operations["get_case_cases__case_id__get"];
+        /** Leer Expediente */
+        get: operations["leer_expediente_cases__case_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -572,14 +567,7 @@ export interface paths {
         put?: never;
         /**
          * Post Case Document
-         * @description Read one of the user's tax documents and PROPOSE profile facts from it.
-         *
-         *     Nothing is written to the case: the client shows the proposals and applies
-         *     the ones the user accepts through ``PUT /cases/{id}/facts/{name}``. The
-         *     document is processed in memory and not stored; its text is sent to the
-         *     configured LLM provider (the file itself when it is a scan or a photo,
-         *     which is then read twice). Only the file name and the proposed fact names are
-         *     audited.
+         * @description Read one of the user's tax documents in memory via single-pass layout-aware parsing and propose profile facts.
          */
         post: operations["post_case_document_cases__case_id__documents_post"];
         delete?: never;
@@ -598,19 +586,13 @@ export interface paths {
         get?: never;
         /**
          * Put Case Fact
-         * @description Set one fact of a case to a value the user typed — correcting what the
-         *     advisor recorded, or filling it in directly. The value is coerced to the
-         *     fact's type exactly like an extracted one; obligations are re-evaluated.
+         * @description Set one fact of a digital twin to a value the user typed.
          */
         put: operations["put_case_fact_cases__case_id__facts__fact_name__put"];
         post?: never;
         /**
          * Delete Case Fact
-         * @description Remove one fact from a case. Obligations are re-evaluated without it.
-         *
-         *     The value also leaves the case's audit trail (every structured place it was written to: edits, the
-         *     facts a recommendation rested on, the advisor's tool calls) and the year-end plan built from it is
-         *     dropped (the next run rebuilds it from what is left). The removal itself is recorded, without the value.
+         * @description Remove one fact from a digital twin and redact it from the audit trail.
          */
         delete: operations["delete_case_fact_cases__case_id__facts__fact_name__delete"];
         options?: never;
@@ -666,7 +648,7 @@ export interface paths {
         put?: never;
         /**
          * Post Case Proactive Run
-         * @description Run the deterministic proactive jobs (deadlines + year-end plan) for this case now. No LLM.
+         * @description Run the deterministic proactive jobs for this case now. No LLM.
          */
         post: operations["post_case_proactive_run_cases__case_id__proactive_run_post"];
         delete?: never;
@@ -936,6 +918,104 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cuenta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Cuenta
+         * @description The account's expediente (created the first time).
+         */
+        get: operations["get_cuenta_cuenta_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cuenta/bandeja": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Bandeja
+         * @description Everything that waits for the owner, for «Hoy». Read-only; the countdowns are computed now.
+         */
+        get: operations["get_bandeja_cuenta_bandeja_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cuenta/historial": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Historial
+         * @description What the merge of the old cases replaced or set aside (the most recent value won).
+         */
+        get: operations["get_historial_cuenta_historial_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cuenta/reglas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Reglas */
+        get: operations["get_reglas_cuenta_reglas_get"];
+        put?: never;
+        /**
+         * Post Regla
+         * @description «No volver a preguntar» for this kind of action and recipient. 409 for an action that cannot be undone.
+         */
+        post: operations["post_regla_cuenta_reglas_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cuenta/reglas/{regla_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Regla */
+        delete: operations["delete_regla_cuenta_reglas__regla_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/evaluacion/aprendizaje": {
         parameters: {
             query?: never;
@@ -1122,6 +1202,74 @@ export interface paths {
         get: operations["get_salud_eventos_salud_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/gemelo/{gemelo_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Gemelo */
+        get: operations["get_gemelo_gemelo__gemelo_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/gemelo/{gemelo_id}/entidades": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put Entidad */
+        put: operations["put_entidad_gemelo__gemelo_id__entidades_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/gemelo/{gemelo_id}/series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Serie */
+        post: operations["post_serie_gemelo__gemelo_id__series_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/gemelo/{gemelo_id}/turno": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Turno */
+        post: operations["post_turno_gemelo__gemelo_id__turno_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1580,10 +1728,6 @@ export interface paths {
         /**
          * Post Optimize
          * @description Deterministic tax optimiser — no LLM: the best combination of the household's levers.
-         *
-         *     Returns the current and optimal results with their traces, every lever of the plan with its
-         *     marginal and standalone saving, what could not be used and why, citations and a Spanish
-         *     explanation. Same ownership rules as /simulate; 422 with a readable message on bad data.
          */
         post: operations["post_optimize_optimize_post"];
         delete?: never;
@@ -1806,9 +1950,6 @@ export interface paths {
         /**
          * Post Simulate
          * @description Deterministic IRPF simulation — no LLM involved, so it is instant and free.
-         *
-         *     Returns the base scenario, each alternative with its saving versus the
-         *     base, and the tax-benefit catalogue checked against the profile.
          */
         post: operations["post_simulate_simulate_post"];
         delete?: never;
@@ -2074,13 +2215,19 @@ export interface components {
             };
             /** Case Id */
             case_id: string;
+            /** Conversacion Id */
+            conversacion_id: string | null;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /** Datos Que Salen */
+            datos_que_salen: components["schemas"]["DatoQueSale"][];
             /** Decided At */
             decided_at: string | null;
+            /** Destinatario */
+            destinatario: string | null;
             /**
              * Es Error
              * @default false
@@ -2100,10 +2247,23 @@ export interface components {
             iniciada_at: string | null;
             /** Modulo */
             modulo: string;
+            /**
+             * Origen
+             * @default especialista
+             * @enum {string}
+             */
+            origen: "especialista" | "tarea" | "cliente_mcp" | "navegador" | "correo" | "usuario";
+            /** Regla Id */
+            regla_id: string | null;
             /** Resultado */
             resultado: string | null;
             /** Resumen */
             resumen: string;
+            /**
+             * Reversible
+             * @default false
+             */
+            reversible: boolean;
         };
         /** AccionesResponse */
         AccionesResponse: {
@@ -2329,8 +2489,6 @@ export interface components {
              * @default 0
              */
             steps: number;
-            /** Tax Period */
-            tax_period: string | null;
             team: components["schemas"]["TeamReport"] | null;
             /** Tool Trace */
             tool_trace: components["schemas"]["ToolTraceEntry"][];
@@ -2482,6 +2640,32 @@ export interface components {
         BajaRequest: {
             /** Endpoint */
             endpoint: string;
+        };
+        /** Bandeja */
+        Bandeja: {
+            /** Case Id */
+            case_id: string;
+            contadores: components["schemas"]["Contadores"];
+            /** En Marcha */
+            en_marcha: components["schemas"]["EnMarcha"][];
+            /** Fuentes Con Error */
+            fuentes_con_error: string[];
+            /**
+             * Generada El
+             * Format: date-time
+             */
+            generada_el: string;
+            /**
+             * Hoy
+             * Format: date
+             */
+            hoy: string;
+            /** Novedades */
+            novedades: components["schemas"]["Novedad"][];
+            /** Plazos */
+            plazos: components["schemas"]["Plazo"][];
+            /** Visto Bueno */
+            visto_bueno: components["schemas"]["PendienteVistoBueno"][];
         };
         /** Beneficio */
         Beneficio: {
@@ -2740,58 +2924,6 @@ export interface components {
             /** Png Base64 */
             png_base64: string;
         };
-        /** CaseState */
-        CaseState: {
-            /** Ask Counts */
-            ask_counts: {
-                [key: string]: number;
-            };
-            /** Asked Facts */
-            asked_facts: string[];
-            /** Case Id */
-            case_id: string;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Facts */
-            facts: components["schemas"]["Fact"][];
-            /** Gave Up Facts */
-            gave_up_facts: string[];
-            /** Jurisdiction */
-            jurisdiction: string;
-            /** Missing Facts */
-            missing_facts: components["schemas"]["MissingFact"][];
-            /** Obligation Candidates */
-            obligation_candidates: components["schemas"]["ObligationCandidate"][];
-            /**
-             * Schema Version
-             * @default 1.0.0
-             */
-            schema_version: string;
-            /** @default open */
-            status: components["schemas"]["CaseStatus"];
-            /** Tax Period */
-            tax_period: string;
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            updated_at: string;
-            /** User Id */
-            user_id: string;
-            /**
-             * Version
-             * @default 0
-             */
-            version: number;
-        };
-        /**
-         * CaseStatus
-         * @enum {string}
-         */
-        CaseStatus: "open" | "in_review" | "closed";
         /** CasoRequest */
         CasoRequest: {
             /** Case Id */
@@ -2834,7 +2966,7 @@ export interface components {
              */
             literal: string;
             /** Unidad */
-            unidad: ("EUR" | "EUR/mes" | "EUR/año" | "%" | "kWh" | "kW" | "dias" | "meses" | "años" | "unidades") | null;
+            unidad: ("EUR" | "EUR/mes" | "EUR/año" | "EUR/m2" | "EUR/kWh" | "EUR/kW·año" | "%" | "kWh" | "kW" | "m2" | "km" | "min" | "dias" | "meses" | "años" | "unidades" | "mg/dL" | "mmol/L" | "ng/mL" | "nmol/L" | "UI/L" | "mUI/L" | "pg/mL" | "g/dL" | "umol/L") | null;
             /** Valor */
             valor: string;
         };
@@ -3043,6 +3175,19 @@ export interface components {
             /** Contactos */
             contactos: string[];
         };
+        /** Contadores */
+        Contadores: {
+            /** En Marcha */
+            en_marcha: number;
+            /** Novedades Sin Leer */
+            novedades_sin_leer: number;
+            /** Plazos Esta Semana */
+            plazos_esta_semana: number;
+            /** Plazos Vencidos */
+            plazos_vencidos: number;
+            /** Visto Bueno */
+            visto_bueno: number;
+        };
         /**
          * ContenidoCandidato
          * @description What the reviewer reads: the turn, masked (amounts kept), and what the brain did.
@@ -3245,13 +3390,8 @@ export interface components {
         };
         /** CreateCaseRequest */
         CreateCaseRequest: {
-            /**
-             * Jurisdiction
-             * @default ES
-             */
-            jurisdiction?: string;
-            /** Tax Period */
-            tax_period: string;
+            /** Periodo Fiscal */
+            periodo_fiscal?: string | null;
             /** User Id */
             user_id: string;
         };
@@ -3269,6 +3409,25 @@ export interface components {
             fortalezas: string[];
             puntuacion: components["schemas"]["PuntuacionRubrica"];
         };
+        /** CuentaInfo */
+        CuentaInfo: {
+            /** Case Id */
+            case_id: string;
+            /**
+             * Casos Fusionados
+             * @default 0
+             */
+            casos_fusionados: number;
+            /**
+             * Creada El
+             * Format: date-time
+             */
+            creada_el: string;
+            /** Ejercicio */
+            ejercicio: string | null;
+            /** Owner Id */
+            owner_id: string;
+        };
         /**
          * DatoQueFalta
          * @description A fact the answer depends on and nobody gave.
@@ -3283,6 +3442,16 @@ export interface components {
              * @enum {string}
              */
             tipo: "si_no" | "importe" | "numero";
+        };
+        /**
+         * DatoQueSale
+         * @description One piece of data the action would send out, with a label a person reads (never an argument's name).
+         */
+        DatoQueSale: {
+            /** Etiqueta */
+            etiqueta: string;
+            /** Valor */
+            valor: string;
         };
         /** DecisionCreate */
         DecisionCreate: {
@@ -3560,6 +3729,29 @@ export interface components {
             /** Ejercicios */
             ejercicios: number[];
         };
+        /** EnMarcha */
+        EnMarcha: {
+            /** Actualizada El */
+            actualizada_el: string | null;
+            /**
+             * Detalle
+             * @default
+             */
+            detalle: string;
+            /** Estado */
+            estado: string;
+            /**
+             * Fuente
+             * @enum {string}
+             */
+            fuente: "tarea" | "consejo" | "navegador";
+            /** Id */
+            id: string;
+            /** Referencia */
+            referencia: string;
+            /** Titulo */
+            titulo: string;
+        };
         /**
          * Encargo
          * @description One sub-question for one specialist.
@@ -3578,6 +3770,100 @@ export interface components {
             motivo: string;
             /** Pregunta */
             pregunta: string;
+        };
+        /**
+         * EntidadGemelo
+         * @description One node in the Personal Digital Twin's entity graph.
+         */
+        EntidadGemelo: {
+            /** Actualizado El */
+            actualizado_el?: string | null;
+            /** Atributos */
+            atributos?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Confidencialidad
+             * @default privado_hogar
+             * @enum {string}
+             */
+            confidencialidad?: "publico" | "privado_hogar" | "sensible_salud" | "secreto";
+            /**
+             * Dominio
+             * @default general
+             * @enum {string}
+             */
+            dominio?: "general" | "fiscal" | "energia" | "inmobiliario" | "hipoteca" | "salud" | "trabajo" | "comunicaciones" | "sistema_operativo" | "ayudas" | "suscripciones" | "caducidades";
+            /** Etiqueta */
+            etiqueta: string;
+            /**
+             * Fuente
+             * @default usuario
+             */
+            fuente?: string;
+            /** Id */
+            id: string;
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "persona" | "hogar" | "suministro" | "inmueble_candidato" | "cuenta" | "documento" | "objetivo" | "contrato" | "vehiculo";
+        };
+        /** EntidadGemeloPayload */
+        EntidadGemeloPayload: {
+            /** Atributos */
+            atributos?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Confidencialidad
+             * @default privado_hogar
+             * @enum {string}
+             */
+            confidencialidad?: "publico" | "privado_hogar" | "sensible_salud" | "secreto";
+            /**
+             * Dominio
+             * @default general
+             * @enum {string}
+             */
+            dominio?: "general" | "fiscal" | "energia" | "inmobiliario" | "hipoteca" | "salud" | "trabajo" | "comunicaciones" | "sistema_operativo" | "ayudas" | "suscripciones" | "caducidades";
+            /** Etiqueta */
+            etiqueta: string;
+            /**
+             * Fuente
+             * @default usuario
+             */
+            fuente?: string;
+            /** Id */
+            id: string;
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "persona" | "hogar" | "suministro" | "inmueble_candidato" | "cuenta" | "documento" | "objetivo" | "contrato" | "vehiculo";
+        };
+        /** EntradaFusion */
+        EntradaFusion: {
+            /** Caso Origen */
+            caso_origen: string;
+            /**
+             * Clave
+             * @default
+             */
+            clave: string;
+            /** Datos */
+            datos: {
+                [key: string]: unknown;
+            };
+            /**
+             * Momento
+             * Format: date-time
+             */
+            momento: string;
+            /** Motivo */
+            motivo: string;
+            /** Tabla */
+            tabla: string;
         };
         /**
          * EntradaHistorial
@@ -3754,6 +4040,11 @@ export interface components {
             /** Ventana Dias */
             ventana_dias: number;
         };
+        /**
+         * EstadoExpediente
+         * @enum {string}
+         */
+        EstadoExpediente: "open" | "in_review" | "closed";
         /** EstadoInvestigacion */
         EstadoInvestigacion: {
             /** Dominios Bloqueados */
@@ -3885,7 +4176,7 @@ export interface components {
             retrieved_at: string;
             /**
              * Schema Version
-             * @default 1.0.0
+             * @default 2.0.0
              */
             schema_version: string;
             /** Section */
@@ -3935,6 +4226,8 @@ export interface components {
         Fact: {
             /** Confidence */
             confidence: number;
+            /** Ejercicio */
+            ejercicio: string | null;
             /** Fact Id */
             fact_id: string;
             /** Name */
@@ -4077,6 +4370,101 @@ export interface components {
             /** Url */
             url: string | null;
         };
+        /**
+         * GemeloDigital
+         * @description Domain-agnostic Personal Digital Twin of a person/household.
+         */
+        GemeloDigital: {
+            /**
+             * Actualizado El
+             * Format: date-time
+             */
+            actualizado_el?: string;
+            /** Ask Counts */
+            ask_counts?: {
+                [key: string]: number;
+            };
+            /** Asked Facts */
+            asked_facts?: string[];
+            /**
+             * Creado El
+             * Format: date-time
+             */
+            creado_el?: string;
+            /** Entidades */
+            entidades?: {
+                [key: string]: components["schemas"]["EntidadGemelo"];
+            };
+            /** Facts */
+            facts?: components["schemas"]["Fact"][];
+            /** Gave Up Facts */
+            gave_up_facts?: string[];
+            /** Gemelo Id */
+            gemelo_id: string;
+            /** Metadatos Dominio */
+            metadatos_dominio?: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            /** Missing Facts */
+            missing_facts?: components["schemas"]["MissingFact"][];
+            /** Obligation Candidates */
+            obligation_candidates?: components["schemas"]["ObligationCandidate"][];
+            /** Relaciones */
+            relaciones?: components["schemas"]["RelacionGemelo"][];
+            /**
+             * Schema Version
+             * @default 2.0.0
+             */
+            schema_version?: string;
+            /** Series */
+            series?: {
+                [key: string]: components["schemas"]["SerieTemporalGemelo"];
+            };
+            /** @default open */
+            status?: components["schemas"]["EstadoExpediente"];
+            /** User Id */
+            user_id?: string | null;
+            /**
+             * Version
+             * @default 0
+             */
+            version?: number;
+        };
+        /** GemeloResponse */
+        GemeloResponse: {
+            /** Actualizado El */
+            actualizado_el: string;
+            /** Entidades */
+            entidades: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            /** Gemelo Id */
+            gemelo_id: string;
+            /** Metadatos Dominio */
+            metadatos_dominio: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            /** Relaciones */
+            relaciones: {
+                [key: string]: unknown;
+            }[];
+            /** Series */
+            series: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            /** User Id */
+            user_id: string | null;
+            /** Version */
+            version: number;
+        };
         /** GrupoResumen */
         GrupoResumen: {
             /** Categoria Sugerida */
@@ -4197,6 +4585,13 @@ export interface components {
             /** Nombre */
             nombre: string;
         };
+        /** HistorialResponse */
+        HistorialResponse: {
+            /** Case Id */
+            case_id: string;
+            /** Entradas */
+            entradas: components["schemas"]["EntradaFusion"][];
+        };
         /** IRPFResult */
         IRPFResult: {
             /** Avisos */
@@ -4300,6 +4695,10 @@ export interface components {
          * @description What the brain did on one turn: attached to the result, shown in the UI, captured by the evaluation.
          */
         InformeCerebro: {
+            /** Artefactos */
+            artefactos: components["schemas"]["ReferenciaArtefacto"][];
+            /** Avisos Puertas Dominio */
+            avisos_puertas_dominio: string[];
             /** Conversacion Id */
             conversacion_id: string | null;
             /**
@@ -4307,6 +4706,8 @@ export interface components {
              * @default 0
              */
             duracion_ms: number;
+            /** Expediente Consejo Id */
+            expediente_consejo_id: string | null;
             /** Informes */
             informes: components["schemas"]["ResumenInforme"][];
             intencion: components["schemas"]["Intencion"];
@@ -4325,6 +4726,11 @@ export interface components {
              * @enum {string}
              */
             ruta: "directa" | "paso_directo" | "sintesis";
+            /**
+             * Sugiere Consejo
+             * @default false
+             */
+            sugiere_consejo: boolean;
         };
         /** InicioRequest */
         InicioRequest: {
@@ -4747,8 +5153,61 @@ export interface components {
             /** Unread */
             unread: number;
         };
+        /** Novedad */
+        Novedad: {
+            /**
+             * Detalle
+             * @default
+             */
+            detalle: string;
+            /**
+             * Es Error
+             * @default false
+             */
+            es_error: boolean;
+            /**
+             * Fuente
+             * @enum {string}
+             */
+            fuente: "aviso" | "accion" | "tarea" | "consejo";
+            /** Id */
+            id: string;
+            /**
+             * Leida
+             * @default false
+             */
+            leida: boolean;
+            /**
+             * Momento
+             * Format: date-time
+             */
+            momento: string;
+            /**
+             * Por Regla
+             * @default false
+             */
+            por_regla: boolean;
+            /** Referencia */
+            referencia: string;
+            /** Titulo */
+            titulo: string;
+        };
+        /** NuevaRegla */
+        NuevaRegla: {
+            /** Destinatario */
+            destinatario?: string | null;
+            /** Herramienta */
+            herramienta: string;
+            /** Modulo */
+            modulo: string;
+        };
         /** ObligationCandidate */
         ObligationCandidate: {
+            /**
+             * Ambito Territorial
+             * @default ES
+             */
+            ambito_territorial: string;
             /** Blocking Missing Facts */
             blocking_missing_facts: string[];
             /** Confidence */
@@ -4766,20 +5225,18 @@ export interface components {
             due_date_note: string | null;
             /** Evidence Refs */
             evidence_refs: components["schemas"]["EvidenceRef"][];
-            /** Jurisdiction */
-            jurisdiction: string;
             /** Obligation Id */
             obligation_id: string;
+            /** Periodo Referencia */
+            periodo_referencia: string;
             risk_level: components["schemas"]["RiskLevel"];
             /**
              * Schema Version
-             * @default 1.0.0
+             * @default 2.0.0
              */
             schema_version: string;
             /** @default candidate */
             status: components["schemas"]["ObligationStatus"];
-            /** Tax Period */
-            tax_period: string;
             /** Title */
             title: string;
             /** Trigger Facts */
@@ -4998,7 +5455,7 @@ export interface components {
                 [key: string]: unknown;
             };
             /** Capacidad */
-            capacidad: ("correo" | "navegador" | "documentos" | "investigacion") | null;
+            capacidad: ("correo" | "navegador" | "documentos" | "investigacion" | "sandbox_codigo" | "ordenador_local") | null;
             /** Depende De */
             depende_de: string[];
             /**
@@ -5088,6 +5545,58 @@ export interface components {
              * @enum {string}
              */
             tipo: "fase" | "miembro" | "aviso";
+        };
+        /** PendienteVistoBueno */
+        PendienteVistoBueno: {
+            /**
+             * Admite Regla
+             * @default false
+             */
+            admite_regla: boolean;
+            confirmar: components["schemas"]["Respuesta"];
+            /** Conversacion Id */
+            conversacion_id: string | null;
+            /** Coste Estimado Usd */
+            coste_estimado_usd: string | null;
+            /**
+             * Creada El
+             * Format: date-time
+             */
+            creada_el: string;
+            /** Datos Que Salen */
+            datos_que_salen: components["schemas"]["DatoQueSale"][];
+            /** Destinatario */
+            destinatario: string | null;
+            /**
+             * Detalle
+             * @default
+             */
+            detalle: string;
+            /**
+             * Fuente
+             * @enum {string}
+             */
+            fuente: "accion" | "paso_tarea" | "tarea_propuesta" | "correo" | "consejo";
+            /** Herramienta */
+            herramienta: string | null;
+            /** Id */
+            id: string;
+            /** Modulo */
+            modulo: string | null;
+            /** Origen */
+            origen: ("especialista" | "tarea" | "cliente_mcp" | "navegador" | "correo" | "usuario") | null;
+            rechazar: components["schemas"]["Respuesta"] | null;
+            /**
+             * Reversible
+             * @default false
+             */
+            reversible: boolean;
+            /** Titulo */
+            titulo: string;
+            /** Tope Usd */
+            tope_usd: string | null;
+            /** Vence */
+            vence: string | null;
         };
         /**
          * PeticionDato
@@ -5341,6 +5850,39 @@ export interface components {
                 [key: string]: unknown;
             }[];
         };
+        /** Plazo */
+        Plazo: {
+            /**
+             * Detalle
+             * @default
+             */
+            detalle: string;
+            /** Dias Restantes */
+            dias_restantes: number;
+            /**
+             * Fecha
+             * Format: date
+             */
+            fecha: string;
+            /**
+             * Fuente
+             * @enum {string}
+             */
+            fuente: "aviso" | "tarea" | "correo";
+            /** Id */
+            id: string;
+            /** Importe */
+            importe: string | null;
+            /** Referencia */
+            referencia: string;
+            /** Titulo */
+            titulo: string;
+            /**
+             * Urgencia
+             * @enum {string}
+             */
+            urgencia: "vencido" | "hoy" | "pronto" | "mas_adelante";
+        };
         /**
          * PosicionLatente
          * @description A latent loss (or gain) the user could realise by selling before 31 December.
@@ -5461,6 +6003,66 @@ export interface components {
             /** Vence */
             vence: string | null;
         };
+        /** PuntoSerieGemeloPayload */
+        PuntoSerieGemeloPayload: {
+            /** Clave */
+            clave: string;
+            /** Codigo Estandar */
+            codigo_estandar?: string | null;
+            /** Confidencialidad */
+            confidencialidad?: ("publico" | "privado_hogar" | "sensible_salud" | "secreto") | null;
+            /**
+             * Dominio
+             * @default general
+             * @enum {string}
+             */
+            dominio?: "general" | "fiscal" | "energia" | "inmobiliario" | "hipoteca" | "salud" | "trabajo" | "comunicaciones" | "sistema_operativo" | "ayudas" | "suscripciones" | "caducidades";
+            /**
+             * Fecha
+             * Format: date
+             */
+            fecha: string;
+            /** Laboratorio O Origen */
+            laboratorio_o_origen?: string | null;
+            /** Nombre */
+            nombre: string;
+            /** Rango Max */
+            rango_max?: string | number | null;
+            /** Rango Min */
+            rango_min?: string | number | null;
+            /** Unidad */
+            unidad: string;
+            /** Valor */
+            valor: string | number;
+        };
+        /**
+         * PuntoSerieTemporal
+         * @description One timestamped observation of a clinical, energetic or economic metric.
+         */
+        PuntoSerieTemporal: {
+            /**
+             * Fecha
+             * Format: date
+             */
+            fecha: string;
+            /**
+             * Fuente
+             * @default documento
+             */
+            fuente?: string;
+            /** Laboratorio O Origen */
+            laboratorio_o_origen?: string | null;
+            /** Notas */
+            notas?: string | null;
+            /** Rango Max */
+            rango_max?: string | null;
+            /** Rango Min */
+            rango_min?: string | null;
+            /** Unidad */
+            unidad: string;
+            /** Valor */
+            valor: string;
+        };
         /**
          * PuntuacionRubrica
          * @description 1–5 on each axis (the rubric is fixed so scores are comparable across reviewers).
@@ -5537,6 +6139,34 @@ export interface components {
             /** Sin Cuenta */
             sin_cuenta: boolean;
         };
+        /**
+         * ReferenciaArtefacto
+         * @description Lightweight handle to a typed, versioned artifact stored on the turn's Blackboard (``Pizarra``).
+         */
+        ReferenciaArtefacto: {
+            /** Clave Logica */
+            clave_logica: string;
+            /** Esquema */
+            esquema: string;
+            /** Id */
+            id: string;
+            /** Productor */
+            productor: string;
+            /**
+             * Resumen
+             * @default
+             */
+            resumen: string;
+            /** Titulo */
+            titulo: string;
+            /**
+             * Version
+             * @default 1
+             */
+            version: number;
+            /** Visibilidad */
+            visibilidad: string[] | null;
+        };
         /** RegisterRequest */
         RegisterRequest: {
             consents: components["schemas"]["ConsentChoices"];
@@ -5571,6 +6201,52 @@ export interface components {
             /** Referencia */
             referencia: string;
         };
+        /** ReglaNoPreguntar */
+        ReglaNoPreguntar: {
+            /** Case Id */
+            case_id: string;
+            /**
+             * Creada El
+             * Format: date-time
+             */
+            creada_el: string;
+            /**
+             * Descripcion
+             * @default
+             */
+            descripcion: string;
+            /** Destinatario */
+            destinatario: string | null;
+            /** Herramienta */
+            herramienta: string;
+            /** Id */
+            id: string;
+            /** Modulo */
+            modulo: string;
+        };
+        /** ReglasResponse */
+        ReglasResponse: {
+            /** Case Id */
+            case_id: string;
+            /** Reglas */
+            reglas: components["schemas"]["ReglaNoPreguntar"][];
+        };
+        /**
+         * RelacionGemelo
+         * @description Directed edge ``origen_id --[tipo]--> destino_id`` between two entities.
+         */
+        RelacionGemelo: {
+            /** Destino Id */
+            destino_id: string;
+            /** Metadatos */
+            metadatos?: {
+                [key: string]: unknown;
+            };
+            /** Origen Id */
+            origen_id: string;
+            /** Tipo */
+            tipo: string;
+        };
         /** RepasoInfo */
         RepasoInfo: {
             /**
@@ -5601,6 +6277,18 @@ export interface components {
         /** RepasoResponse */
         RepasoResponse: {
             repaso: components["schemas"]["RepasoInfo"];
+        };
+        /**
+         * Respuesta
+         * @description How the UI answers an item: ``POST`` to ``ruta`` with ``cuerpo`` (``{}`` when None).
+         */
+        Respuesta: {
+            /** Cuerpo */
+            cuerpo: {
+                [key: string]: unknown;
+            } | null;
+            /** Ruta */
+            ruta: string;
         };
         /** RespuestaAviso */
         RespuestaAviso: {
@@ -6040,6 +6728,36 @@ export interface components {
             nombre: string;
             /** Proposito */
             proposito: string;
+        };
+        /**
+         * SerieTemporalGemelo
+         * @description Longitudinal series keyed by standardized code (e.g. LOINC ``1989-3`` or ``luz_consumo_mensual``).
+         */
+        SerieTemporalGemelo: {
+            /** Clave */
+            clave: string;
+            /** Codigo Estandar */
+            codigo_estandar?: string | null;
+            /**
+             * Confidencialidad
+             * @default privado_hogar
+             * @enum {string}
+             */
+            confidencialidad?: "publico" | "privado_hogar" | "sensible_salud" | "secreto";
+            /**
+             * Dominio
+             * @enum {string}
+             */
+            dominio: "general" | "fiscal" | "energia" | "inmobiliario" | "hipoteca" | "salud" | "trabajo" | "comunicaciones" | "sistema_operativo" | "ayudas" | "suscripciones" | "caducidades";
+            /** Nombre */
+            nombre: string;
+            /**
+             * Puntos
+             * @default []
+             */
+            puntos?: components["schemas"]["PuntoSerieTemporal"][];
+            /** Unidad Canonica */
+            unidad_canonica: string;
         };
         /** SesionVista */
         SesionVista: {
@@ -6532,6 +7250,35 @@ export interface components {
             next_questions: string[];
             /** Obligations */
             obligations: components["schemas"]["ObligationCandidate"][];
+        };
+        /** TurnoGemeloRequest */
+        TurnoGemeloRequest: {
+            /** Consulta */
+            consulta: string;
+            /** Conversacion Id */
+            conversacion_id?: string | null;
+            /** Historial */
+            historial?: {
+                [key: string]: unknown;
+            }[];
+        };
+        /** TurnoGemeloResponse */
+        TurnoGemeloResponse: {
+            /**
+             * Acciones Propuestas
+             * @default 0
+             */
+            acciones_propuestas: number;
+            /** Avisos */
+            avisos: string[];
+            /** Gemelo Id */
+            gemelo_id: string;
+            /** Modo */
+            modo: string;
+            /** Respuesta */
+            respuesta: string;
+            /** Version Gemelo */
+            version_gemelo: number;
         };
         /** UsageResponse */
         UsageResponse: {
@@ -7397,7 +8144,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CaseState"];
+                    "application/json": components["schemas"]["GemeloDigital"];
                 };
             };
             /** @description Validation Error */
@@ -7411,7 +8158,7 @@ export interface operations {
             };
         };
     };
-    get_case_cases__case_id__get: {
+    leer_expediente_cases__case_id__get: {
         parameters: {
             query?: never;
             header?: {
@@ -7433,7 +8180,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CaseState"];
+                    "application/json": components["schemas"]["GemeloDigital"];
                 };
             };
             /** @description Validation Error */
@@ -8157,7 +8904,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CaseState"];
+                    "application/json": components["schemas"]["GemeloDigital"];
                 };
             };
             /** @description Validation Error */
@@ -8194,7 +8941,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CaseState"];
+                    "application/json": components["schemas"]["GemeloDigital"];
                 };
             };
             /** @description Validation Error */
@@ -8993,6 +9740,232 @@ export interface operations {
             };
         };
     };
+    get_cuenta_cuenta_get: {
+        parameters: {
+            query?: {
+                /** @description Sin cuentas de usuario: quién es (el user_id de POST /cases). */
+                user_id?: string | null;
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                "__Host-sesion"?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CuentaInfo"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_bandeja_cuenta_bandeja_get: {
+        parameters: {
+            query?: {
+                /** @description Sin cuentas de usuario: quién es (el user_id de POST /cases). */
+                user_id?: string | null;
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                "__Host-sesion"?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bandeja"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_historial_cuenta_historial_get: {
+        parameters: {
+            query?: {
+                /** @description Sin cuentas de usuario: quién es (el user_id de POST /cases). */
+                user_id?: string | null;
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                "__Host-sesion"?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistorialResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_reglas_cuenta_reglas_get: {
+        parameters: {
+            query?: {
+                /** @description Sin cuentas de usuario: quién es (el user_id de POST /cases). */
+                user_id?: string | null;
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                "__Host-sesion"?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReglasResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_regla_cuenta_reglas_post: {
+        parameters: {
+            query?: {
+                /** @description Sin cuentas de usuario: quién es (el user_id de POST /cases). */
+                user_id?: string | null;
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                "__Host-sesion"?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NuevaRegla"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReglaNoPreguntar"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_regla_cuenta_reglas__regla_id__delete: {
+        parameters: {
+            query?: {
+                /** @description Sin cuentas de usuario: quién es (el user_id de POST /cases). */
+                user_id?: string | null;
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+                authorization?: string | null;
+            };
+            path: {
+                regla_id: string;
+            };
+            cookie?: {
+                "__Host-sesion"?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_aprendizaje_evaluacion_aprendizaje_get: {
         parameters: {
             query: {
@@ -9459,6 +10432,162 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_gemelo_gemelo__gemelo_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+                authorization?: string | null;
+            };
+            path: {
+                gemelo_id: string;
+            };
+            cookie?: {
+                "__Host-sesion"?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GemeloResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_entidad_gemelo__gemelo_id__entidades_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+                authorization?: string | null;
+            };
+            path: {
+                gemelo_id: string;
+            };
+            cookie?: {
+                "__Host-sesion"?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntidadGemeloPayload"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GemeloResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_serie_gemelo__gemelo_id__series_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+                authorization?: string | null;
+            };
+            path: {
+                gemelo_id: string;
+            };
+            cookie?: {
+                "__Host-sesion"?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PuntoSerieGemeloPayload"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GemeloResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_turno_gemelo__gemelo_id__turno_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+                authorization?: string | null;
+            };
+            path: {
+                gemelo_id: string;
+            };
+            cookie?: {
+                "__Host-sesion"?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TurnoGemeloRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TurnoGemeloResponse"];
                 };
             };
             /** @description Validation Error */
