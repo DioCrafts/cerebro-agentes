@@ -85,13 +85,28 @@ _SUFIJO_UNIDAD: dict[str, str] = {
     "EUR": " €",
     "EUR/mes": " €/mes",
     "EUR/año": " €/año",
+    "EUR/m2": " €/m²",
+    "EUR/kWh": " €/kWh",
+    "EUR/kW·año": " €/kW·año",
     "%": " %",
     "kWh": " kWh",
     "kW": " kW",
+    "m2": " m²",
+    "km": " km",
+    "min": " min",
     "dias": " días",
     "meses": " meses",
     "años": " años",
     "unidades": " unidades",
+    "mg/dL": " mg/dL",
+    "mmol/L": " mmol/L",
+    "ng/mL": " ng/mL",
+    "nmol/L": " nmol/L",
+    "UI/L": " UI/L",
+    "mUI/L": " mUI/L",
+    "pg/mL": " pg/mL",
+    "g/dL": " g/dL",
+    "umol/L": " µmol/L",
 }
 MAX_LITERAL = 80
 MAX_CONCEPTO = 200
@@ -145,7 +160,7 @@ def formatear_valor(valor: Decimal, unidad: str | None = None) -> str:
     """``valor`` written the Spanish way with the decimals it carries (1234.5 → «1.234,5»), plus its unit."""
     try:
         texto = format(valor, "f")
-    except ValueError, InvalidOperation:  # pragma: no cover - a Decimal always formats
+    except (ValueError, InvalidOperation):  # pragma: no cover - a Decimal always formats
         texto = str(valor)
     signo = ""
     if texto.startswith("-"):
@@ -208,8 +223,9 @@ _MES_NUM = r"(?:0?[1-9]|1[0-2])"
 _ANIO = r"(?:19|20)\d{2}"
 # A unit right after a number: whatever carries it is a figure, never a reference.
 _TRAS_UNIDAD = (
-    r"(?!\s*(?:€|eur\b|euros?\b|%|por\s+ciento|kwh\b|kw\b|d[ií]as?\b|mes(?:es)?\b|a[ñn]os?\b|"
-    r"mil\b|millones\b|mill[oó]n\b))"
+    r"(?!\s*(?:€|eur\b|euros?\b|%|por\s+ciento|kwh\b|kw\b|m2\b|m²|km\b|min(?:utos?)?\b|"
+    r"mg/dl\b|mmol/l\b|ng/ml\b|nmol/l\b|mui/l\b|ui/l\b|pg/ml\b|g/dl\b|[uµμ]mol/l\b|"
+    r"d[ií]as?\b|mes(?:es)?\b|a[ñn]os?\b|mil\b|millones\b|mill[oó]n\b))"
 )
 # A reference number (68, 68.1, 4.ª, 7 bis, 7 h)), atomic so that a failing unit check never backtracks into it.
 _REF = rf"(?>\d+(?:\.\d+)*)(?:\s?\.?[ºª°])?(?:\s?(?:bis|ter|quater|quinquies|sexies)\b)?(?:\s?[a-z]\))?{_TRAS_UNIDAD}"
@@ -307,8 +323,12 @@ _ESCALA_RE = re.compile(
     _I,
 )
 _UNIDAD_RE = re.compile(
-    r"[   ]?(?P<u>€|eur(?:os?)?\b|euros?\b|%|por\s?ciento\b|por\s+cien\b|puntos?\s+porcentuales\b|"
-    r"kwh\b|kw\b|d[íi]as?\b|mes(?:es)?\b|a[ñn]os?\b|unidad(?:es)?\b)",
+    r"[   ]?(?P<u>"
+    r"(?:€|eur(?:os?)?)\s*/\s*(?:m2\b|m²|kwh\b|kw\s*[·/]\s*a[ñn]o\b)"
+    r"|€|eur(?:os?)?\b|euros?\b|%|por\s?ciento\b|por\s+cien\b|puntos?\s+porcentuales\b"
+    r"|mg/dl\b|mmol/l\b|ng/ml\b|nmol/l\b|mui/l\b|ui/l\b|pg/ml\b|g/dl\b|[uµμ]mol/l\b"
+    r"|kwh\b|kw\b|m²|m2\b|metros?\s+cuadrados?\b|km\b|kil[oó]metros?\b|min(?:utos?)?\b"
+    r"|d[íi]as?\b|mes(?:es)?\b|a[ñn]os?\b|unidad(?:es)?\b)",
     _I,
 )
 _PERIODO_RE = re.compile(
@@ -325,14 +345,46 @@ _ESCALAS = {"mil millones": Decimal(10) ** 9, "millones": Decimal(10) ** 6, "mil
 
 def _unidad_de(token: str) -> Unidad | None:
     t = plano(token).replace(" ", "")
+    if "/" in t and (t.startswith("€/") or t.startswith("eur") or t.startswith("euro")):
+        _, _, denom = t.partition("/")
+        if denom in ("m2", "m²"):
+            return "EUR/m2"
+        if denom == "kwh":
+            return "EUR/kWh"
+        if denom.startswith("kw"):
+            return "EUR/kW·año"
     if t in ("€", "eur", "euro", "euros"):
         return "EUR"
     if t in ("%", "porciento", "porcien") or t.startswith("punto"):
         return "%"
+    if t == "mg/dl":
+        return "mg/dL"
+    if t == "mmol/l":
+        return "mmol/L"
+    if t == "ng/ml":
+        return "ng/mL"
+    if t == "nmol/l":
+        return "nmol/L"
+    if t == "mui/l":
+        return "mUI/L"
+    if t == "ui/l":
+        return "UI/L"
+    if t == "pg/ml":
+        return "pg/mL"
+    if t == "g/dl":
+        return "g/dL"
+    if t in ("umol/l", "µmol/l", "μmol/l"):
+        return "umol/L"
     if t == "kwh":
         return "kWh"
     if t == "kw":
         return "kW"
+    if t in ("m2", "m²") or t.startswith("metroscuadrado") or t.startswith("metrocuadrado"):
+        return "m2"
+    if t == "km" or t.startswith("kilometro"):
+        return "km"
+    if t == "min" or t.startswith("minuto"):
+        return "min"
     if t.startswith("dia"):
         return "dias"
     if t.startswith("mes"):

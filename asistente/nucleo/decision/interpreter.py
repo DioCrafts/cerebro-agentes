@@ -14,10 +14,10 @@ from asistente.nucleo.decision.taxonomy import SupportedIntent, blocking_facts_f
 
 
 class Intent(str, Enum):
-    DECLARACION_IRPF = "declaracion_irpf"
-    IVA = "iva"
-    AUTONOMO = "autonomo"
-    GENERIC_TRIBUTARY = "generic_tributary"
+    CONSULTA_GENERAL = "consulta_general"
+    PLANIFICACION = "planificacion"
+    INVESTIGACION = "investigacion"
+    ACCION = "accion"
     UNKNOWN = "unknown"
 
 
@@ -44,11 +44,6 @@ class InterpretationResult(BaseModel):
 
     intent: Intent
     confidence: float = Field(ge=0.0, le=1.0)
-    # `extracted_facts`: facts pulled from THIS turn's user input only.
-    # `all_facts`: those merged with the facts already on the case (the
-    # accumulated view). Kept distinct on purpose — persistence and the audit
-    # trail need the accumulated set, while the per-turn explainer ("Hechos
-    # detectados … en este turno") must show only this turn's.
     extracted_facts: list[Fact] = Field(default_factory=list)
     all_facts: list[Fact] = Field(default_factory=list)
     uncertainties: list[Uncertainty] = Field(default_factory=list)
@@ -65,59 +60,28 @@ class InterpretationResult(BaseModel):
         return self
 
 
-# Question templates used when an extractor surfaces a missing fact. The
-# QuestionPolicy may reformulate them based on how many times the fact has
-# already been asked.
 _QUESTION_TEMPLATES: dict[str, tuple[str, str]] = {
-    "tipo_renta": (
-        "q_tipo_renta",
-        "¿Qué tipo de ingresos has tenido (trabajo, actividad económica, capital u otros)?",
+    "comunidad_autonoma": (
+        "q_comunidad_autonoma",
+        "¿En qué comunidad autónoma resides habitualmente?",
     ),
-    "residencia_fiscal": (
-        "q_residencia",
-        "¿Cuál es tu residencia fiscal actual?",
+    "estado_civil": (
+        "q_estado_civil",
+        "¿Cuál es tu situación familiar o estado civil actual?",
     ),
-    "periodo_fiscal": (
-        "q_periodo",
-        "¿A qué ejercicio fiscal (año) se refiere tu consulta?",
+    "edad": (
+        "q_edad",
+        "¿Qué edad tienes?",
     ),
-    "alta_actividad_economica": (
-        "q_alta_actividad",
-        "¿Estás dado de alta en una actividad económica (censo de empresarios, modelo 036/037)?",
-    ),
-    "periodicidad_iva": (
-        "q_periodicidad_iva",
-        "¿Presentas el IVA con periodicidad trimestral o mensual?",
-    ),
-    "fecha_inicio_actividad": (
-        "q_fecha_inicio_actividad",
-        "¿En qué fecha iniciaste la actividad económica?",
-    ),
-    "regimen_cotizacion": (
-        "q_regimen_cotizacion",
-        "¿En qué régimen de la Seguridad Social cotizas (autónomos/RETA, régimen general u otro)?",
-    ),
-    "importe_renta_aproximado": (
-        "q_importe_renta",
-        "¿Cuál es el importe aproximado de tus ingresos anuales?",
-    ),
-    "tema_tributario": (
-        "q_tema_tributario",
-        "¿Sobre qué impuesto o trámite concreto es tu consulta?",
+    "num_descendientes": (
+        "q_num_descendientes",
+        "¿Tienes personas o hijos a cargo en tu unidad familiar?",
     ),
 }
 
-# Facts whose question logic is hand-written in `_build_missing_and_questions`.
-_SPECIAL_CASED_FACTS = frozenset({"tipo_renta", "residencia_fiscal", "periodo_fiscal"})
-
 
 def _merge_facts(new_facts: list[Fact], current: CaseState | None) -> list[Fact]:
-    """Merge facts coming from this turn with those already on the case.
-
-    New facts win when they target the same logical name (same `fact_id` or
-    same `name`). Anything not overridden is preserved.
-    """
-
+    """Merge facts coming from this turn with those already on the case."""
     merged: dict[str, Fact] = {}
     if current is not None:
         for fact in current.facts:
@@ -128,8 +92,6 @@ def _merge_facts(new_facts: list[Fact], current: CaseState | None) -> list[Fact]
     for fact in new_facts:
         prior = by_name.get(fact.name)
         if prior is not None and prior.fact_id != fact.fact_id:
-            # Replace the previous entry that used a different id but represents
-            # the same logical fact.
             merged.pop(prior.fact_id, None)
         merged[fact.fact_id] = fact
         by_name[fact.name] = fact
@@ -144,88 +106,14 @@ def _build_missing_and_questions(
     missing_facts: list[MissingFact] = []
     next_questions: list[QuestionPrompt] = []
 
-    # `tipo_renta` handling, fixing two coupled defects:
-    #  1) It is a DISTINCT fact from `menciona_ingresos` (which only signals
-    #     that income was mentioned, not how it is classified). Gating the
-    #     question on `menciona_ingresos` deadlocked IRPF cases — the IRPF rule
-    #     requires `tipo_renta`, but the dialog stopped asking for it once the
-    #     user mentioned income, leaving the rule blocked on a fact nobody asked.
-    #  2) It is only relevant where the intent's taxonomy actually requires it
-    #     (today: IRPF). Asking it for IVA/autónomo was noise. So: ask whenever
-    #     the intent requires it and the classification itself is still missing.
-    try:
-        intent_required_facts = set(required_facts_for_intent(SupportedIntent(intent.value)))
-    except ValueError:
-        intent_required_facts = set()
-    if "tipo_renta" in intent_required_facts and "tipo_renta" not in fact_names:
-        missing_facts.append(
-            MissingFact(
-                fact_name="tipo_renta",
-                reason="falta_clasificacion_de_ingresos",
-                priority=RiskLevel.HIGH,
-            )
-        )
-        qid, text = _QUESTION_TEMPLATES["tipo_renta"]
-        next_questions.append(
-            QuestionPrompt(
-                question_id=qid,
-                question_text=text,
-                target_fact="tipo_renta",
-                reason="requerido_para_analisis_fiscal",
-                priority=RiskLevel.HIGH,
-            )
-        )
-
-    if "residencia_fiscal" not in fact_names:
-        missing_facts.append(
-            MissingFact(
-                fact_name="residencia_fiscal",
-                reason="necesaria_para_contexto_jurisdiccional",
-                priority=RiskLevel.HIGH,
-            )
-        )
-        qid, text = _QUESTION_TEMPLATES["residencia_fiscal"]
-        next_questions.append(
-            QuestionPrompt(
-                question_id=qid,
-                question_text=text,
-                target_fact="residencia_fiscal",
-                reason="requerido_para_determinar_jurisdiccion",
-                priority=RiskLevel.HIGH,
-            )
-        )
-
-    if intent is not Intent.UNKNOWN and "periodo_fiscal" not in fact_names:
-        # Soft missing: we won't always block on this, but signal it so the
-        # policy can choose to ask after the higher-priority facts.
-        missing_facts.append(
-            MissingFact(
-                fact_name="periodo_fiscal",
-                reason="periodo_fiscal_no_identificado",
-                priority=RiskLevel.MEDIUM,
-            )
-        )
-        qid, text = _QUESTION_TEMPLATES["periodo_fiscal"]
-        next_questions.append(
-            QuestionPrompt(
-                question_id=qid,
-                question_text=text,
-                target_fact="periodo_fiscal",
-                reason="necesario_para_contextualizar_normativa",
-                priority=RiskLevel.MEDIUM,
-            )
-        )
-
-    # Every other fact the intent's taxonomy requires. Without this the rules
-    # engine could block on a fact nobody ever asked for (e.g. the IVA rule
-    # requires `periodicidad_iva`, which had no question at all).
     try:
         blocking = set(blocking_facts_for_intent(SupportedIntent(intent.value)))
         ordered_required = required_facts_for_intent(SupportedIntent(intent.value))
     except ValueError:
         blocking, ordered_required = set(), ()
+
     for fact_name in ordered_required:
-        if fact_name in _SPECIAL_CASED_FACTS or fact_name in fact_names or fact_name not in _QUESTION_TEMPLATES:
+        if fact_name in fact_names or fact_name not in _QUESTION_TEMPLATES:
             continue
         priority = RiskLevel.HIGH if fact_name in blocking else RiskLevel.MEDIUM
         missing_facts.append(
@@ -237,7 +125,7 @@ def _build_missing_and_questions(
                 question_id=qid,
                 question_text=text,
                 target_fact=fact_name,
-                reason="requerido_para_evaluar_obligaciones",
+                reason="necesario_para_personalizar_planificacion",
                 priority=priority,
             )
         )
@@ -251,14 +139,7 @@ def interpret_turn(
     current_case_state: CaseState | None,
     extractor: FactExtractor | None = None,
 ) -> InterpretationResult:
-    """Interpret user turn into structured intent/facts/uncertainties/questions.
-
-    The actual fact extraction is delegated to a `FactExtractor`. When no
-    extractor is provided we fall back to the deterministic regex extractor so
-    that existing tests and offline development keep working without
-    contacting the LLM.
-    """
-
+    """Interpret user turn into domain-agnostic structured intent, shared facts, and questions."""
     active_extractor = extractor or RegexFactExtractor()
     payload = active_extractor.extract(user_input, chat_history, current_case_state)
 
@@ -282,17 +163,8 @@ def interpret_turn(
         uncertainties.append(
             Uncertainty(
                 code="intent_ambiguous",
-                message="No se pudo identificar con suficiente claridad la intención fiscal principal.",
+                message="No se pudo identificar con suficiente claridad la intención principal del turno.",
                 severity=RiskLevel.MEDIUM,
-            )
-        )
-
-    if "periodo_fiscal" not in fact_names:
-        uncertainties.append(
-            Uncertainty(
-                code="tax_period_missing",
-                message="No se identificó el período fiscal explícito en el turno.",
-                severity=RiskLevel.LOW,
             )
         )
 

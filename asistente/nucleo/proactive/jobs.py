@@ -20,13 +20,6 @@ from asistente.nucleo.decision.schemas import CaseState, CaseStatus
 from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
 from asistente.nucleo.proactive.store import NotificationStore
 
-if TYPE_CHECKING:  # the re-exported tax jobs, for type checkers (at run time ``__getattr__`` serves them)
-    from asistente.ambitos.fiscal.avisos import _CIERRE_EJERCICIO_ID as _CIERRE_EJERCICIO_ID
-    from asistente.ambitos.fiscal.avisos import ejecutar_para_caso as ejecutar_para_caso
-    from asistente.ambitos.fiscal.avisos import facts_de as facts_de
-    from asistente.ambitos.fiscal.avisos import plan_fin_de_ejercicio as plan_fin_de_ejercicio
-    from asistente.ambitos.fiscal.avisos import recordatorios_de_plazos as recordatorios_de_plazos
-
 logger = logging.getLogger(__name__)
 
 
@@ -123,23 +116,9 @@ def ejecutar_para_todos(
     return summary
 
 
-def __getattr__(name: str) -> Any:
-    """The tax jobs' old names (they moved to :mod:`asistente.ambitos.fiscal.avisos`)."""
-    if not name.startswith("__"):
-        from asistente.ambitos.fiscal import avisos
-
-        if hasattr(avisos, name):
-            return getattr(avisos, name)
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
-
 __all__ = [
     "con_bandeja_propia",
     "ejecutar_bandejas_propias",
-    "ejecutar_para_caso",
     "ejecutar_para_todos",
-    "facts_de",
     "hoy_en_espana",
-    "plan_fin_de_ejercicio",
-    "recordatorios_de_plazos",
 ]

@@ -89,8 +89,8 @@ from asistente.ambitos.fiscal.profile import (
     build_input_con_actividad,
     normalizar_datos_conyuge,
 )
+from asistente.ambitos.fiscal.vocabulario import FISCAL_FACT_TYPES
 from asistente.nucleo.agent.evidence import EvidenceLedger
-from asistente.nucleo.decision.fact_extractor import EXPECTED_FACT_TYPE
 from asistente.nucleo.decision.schemas import CaseState, Fact, parse_fiscal_year
 from asistente.nucleo.modulos.contrato import (
     CifraHerramienta,
@@ -511,8 +511,7 @@ class EjecucionFiscal:
         restricciones = {k: arguments[k] for k in _RESTRICCIONES if arguments.get(k) is not None}
         try:
             year, facts, datos = self._scenario_base(arguments)
-            # With a case, the user's rejections and restrictions in force are constraints (asistente/nucleo/memoria).
-            from asistente.nucleo.memoria.optimizador import optimizar_con_memoria
+            from asistente.ambitos.fiscal.memoria_optimizador import optimizar_con_memoria
 
             plan = optimizar_con_memoria(
                 case_id=self.case.case_id if self.case is not None else None,
@@ -645,7 +644,7 @@ def caso_desde_perfil(perfil: Mapping[str, Any], *, hoy: date, case_id: str | No
     """A transient case with the tax facts of the profile (JSON facts back to their canonical text)."""
     facts: list[Fact] = []
     for nombre, valor in perfil.items():
-        tipo = EXPECTED_FACT_TYPE.get(nombre)
+        tipo = FISCAL_FACT_TYPES.get(nombre)
         if tipo is None:
             continue  # another module's fact
         if nombre in DETALLE_FACT_TYPES and not isinstance(valor, str):

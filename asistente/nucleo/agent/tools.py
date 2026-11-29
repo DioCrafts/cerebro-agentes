@@ -27,11 +27,12 @@ from asistente.nucleo.agent.lectura_completa import LEER_NORMA_TOOL, leer_norma
 from asistente.nucleo.agent.procedencia import AVISO_SIN_RESPALDO, sin_respaldo
 from asistente.nucleo.agent.providers.base import ToolCall, ToolSpec
 from asistente.nucleo.agent.search import CorpusSearcher, SearchFilters, normalize_date
-from asistente.nucleo.decision.fact_extractor import EXPECTED_FACT_TYPE, KNOWN_FACT_NAMES, _coerce_value
+from asistente.nucleo.decision.fact_extractor import KNOWN_FACT_NAMES, SHARED_HOUSEHOLD_FACTS, _coerce_value
 from asistente.nucleo.decision.interpreter import _merge_facts
 from asistente.nucleo.decision.rules_engine import evaluate_rules
 from asistente.nucleo.decision.schemas import CaseState, Fact
 from asistente.nucleo.modulos.contrato import ContextoModulo, ResultadoHerramienta
+from asistente.nucleo.modulos.perfil import tipo_esperado
 from asistente.nucleo.proactive.jobs import hoy_en_espana
 
 if TYPE_CHECKING:
@@ -194,7 +195,7 @@ RECORD_FACTS_TOOL = ToolSpec(
                     "type": "object",
                     "additionalProperties": False,
                     "properties": {
-                        "nombre": {"type": "string", "enum": list(KNOWN_FACT_NAMES)},
+                        "nombre": {"type": "string", "minLength": 1},
                         "valor": {"type": ["string", "number", "boolean"]},
                         "cita_del_usuario": {"type": "string"},
                     },
@@ -784,7 +785,7 @@ class Toolbox:
         for item in raw_facts:
             name = item.get("nombre") if isinstance(item, dict) else None
             value = item.get("valor") if isinstance(item, dict) else None
-            expected = EXPECTED_FACT_TYPE.get(name) if isinstance(name, str) else None
+            expected = (SHARED_HOUSEHOLD_FACTS.get(name) or tipo_esperado(name)) if isinstance(name, str) else None
             if not isinstance(name, str) or expected is None:
                 rejected.append(f"{name!r}: nombre de hecho desconocido")
                 continue

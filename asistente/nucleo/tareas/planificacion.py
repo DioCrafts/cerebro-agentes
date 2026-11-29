@@ -43,7 +43,7 @@ Cada paso: {{"id": "minusculas_con_guiones_bajos", "titulo": "...", "descripcion
 {tipos}, "depende_de": [ids de pasos ANTERIORES], "opcional": true|false}} y, según el tipo:
 - calculo: "herramienta" (una de las de LECTURA o PREPARA de abajo) y "argumentos" válidos para su esquema;
 - accion: "herramienta" (una de ACTUA de abajo) y "argumentos": quedará pendiente de que el usuario la confirme;
-- consulta: "modulo" (de los de abajo, no «fiscal») y "pregunta";
+- consulta: "modulo" (cualquiera de los ámbitos de abajo) y "pregunta";
 - capacidad: "capacidad" y "operacion" de las de abajo, con "parametros" válidos;
 - espera: "espera" con UNO de {{"dias": n}}, {{"fecha": "AAAA-MM-DD"}}, {{"evento": uno de {eventos}, \
 "hecho": "nombre_del_dato", "max_dias": n}};
@@ -89,6 +89,7 @@ def proponer_con_modelo(
     modulos: Sequence[Modulo],
     reg: Any = None,
     capacidades: Mapping[str, Capacidad] | None = None,
+    resumen_gemelo: Sequence[str] = (),
     intentos: int = 2,
 ) -> tuple[str, list[Paso], list[str]]:
     """(title, validated steps, notes) of a plan the model proposed and the gate accepted.
@@ -104,7 +105,12 @@ def proponer_con_modelo(
         herramientas=_catalogo_herramientas(modulos),
         capacidades=_catalogo_capacidades(capacidades),
     )
-    usuario = f"<objetivo_del_usuario>\n{objetivo.strip()[:1000]}\n</objetivo_del_usuario>"
+    bloque_gemelo = ""
+    if resumen_gemelo:
+        lineas_limpias = [" ".join(str(x).split())[:200] for x in resumen_gemelo[:10] if str(x).strip()]
+        if lineas_limpias:
+            bloque_gemelo = "<contexto_gemelo>\n" + "\n".join(lineas_limpias) + "\n</contexto_gemelo>\n\n"
+    usuario = f"{bloque_gemelo}<objetivo_del_usuario>\n{objetivo.strip()[:1000]}\n</objetivo_del_usuario>"
     errores: list[str] = []
     for _ in range(max(1, intentos)):
         mensaje = usuario

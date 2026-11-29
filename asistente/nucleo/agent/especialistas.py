@@ -104,10 +104,19 @@ class ModuleToolbox:
             return _error(f"Herramienta no disponible: {call.name}.")
         if herramienta.efecto == "actua":
             return self._coordinador.proponer_accion(self._modulo, herramienta, call.arguments)
-        # A read whose arguments leave this machine waits for the owner once the turn has read third-party text
-        # (same gate as colaboracion/modulos.py).
+        # CaMeL privilege separation: allow safe public outbound reads without confidential case/PII secrets;
+        # escalate to pending user confirmation if secrets or injection patterns are detected (same as modulos.py).
         if herramienta.sale_del_equipo and self._coordinador.leyo_no_confiable:
-            return self._coordinador.proponer_accion(self._modulo, herramienta, call.arguments)
+            guardian = self._coordinador.obtener_guardian_camel()
+            if guardian is None:
+                return self._coordinador.proponer_accion(self._modulo, herramienta, call.arguments)
+            decision = guardian.evaluar_salida_externa(
+                call.name,
+                call.arguments,
+                leyo_no_confiable=True,
+            )
+            if not decision.permitido or decision.requiere_confirmacion:
+                return self._coordinador.proponer_accion(self._modulo, herramienta, call.arguments)
         # After third-party data a draft's writes are captured and wait for the user (see colaboracion/modulos.py).
         retenidos: list[Mapping[str, Any]] = []
         contexto = self._coordinador.contexto(self._modulo)
@@ -164,6 +173,7 @@ class Coordinador:
     acciones: list[AccionPendiente] = field(default_factory=list)
     # True once a specialist of this run read third-party data (see ModuleToolbox.execute).
     leyo_no_confiable: bool = False
+    guardian_camel: Any | None = None
     _toolbox: CajaExpediente | None = None
 
     @classmethod
@@ -181,6 +191,18 @@ class Coordinador:
     def vincular(self, toolbox: CajaExpediente) -> None:
         """The box whose case is the household profile the specialists read and write."""
         self._toolbox = toolbox
+
+    def obtener_guardian_camel(self) -> Any | None:
+        if self.guardian_camel is not None:
+            return self.guardian_camel
+        try:
+            from asistente.capacidades.camel import GuardianFlujoCaMeL
+
+            case = self._toolbox.case if self._toolbox is not None else None
+            self.guardian_camel = GuardianFlujoCaMeL.desde_expediente(case=case)
+        except Exception:
+            logger.exception("could not build GuardianFlujoCaMeL for task specialist coordinator")
+        return self.guardian_camel
 
     # ------------------------------------------------------------------ #
 

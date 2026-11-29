@@ -8,9 +8,9 @@ that is what lets the suite grow before the code lands, and the same suite run a
 
 What each requirement needs (the only coupling, in one table, :data:`REQUISITOS`):
 
-* ``cerebro`` — ``asistente.nucleo.cerebro.cerebro.Cerebro`` (built with the evaluation's provider, searcher and
-  verifier: ``asesor``, ``proveedor``, ``verificador``, ``memoria``, ``fabrica``) and
-  ``asistente.nucleo.cerebro.construir.especialistas_del_hogar`` (the household specialists of the case's
+* ``cerebro`` — ``asistente.nucleo.cerebro.cerebro.Cerebro`` (built with the evaluation's provider and
+  verifier: ``proveedor``, ``verificador``, ``memoria``, ``fabrica``) and
+  ``asistente.nucleo.cerebro.construir.especialistas_del_hogar`` (the domain specialists of the case's
   modules). Its ``run(query, chat_history=…, case=…, modulos=…, conversacion_id=…, user_id=…)`` returns an ``AgentResult``
   whose ``cerebro`` is the turn's :class:`~asistente.nucleo.cerebro.contrato.InformeCerebro`. The case's memory
   is :class:`MemoriaDeCaso` (the case's ``memoria`` items, each answered only to its own user).
@@ -169,12 +169,11 @@ def conversacion_de(caso: CasoEvaluacion) -> str:
     return caso_de_usuario(caso, "c").ljust(8, "_")[:64]
 
 
-def construir_cerebro(*, asesor: Any, proveedor: Any, verificador: Any, memoria: ProveedorMemoria) -> Any:
+def construir_cerebro(*, proveedor: Any, verificador: Any, memoria: ProveedorMemoria) -> Any:
     """The brain with the evaluation's pieces (only the keyword arguments its constructor takes)."""
     cerebro_cls = _resolver("asistente.nucleo.cerebro.cerebro", "Cerebro")
     fabrica = _resolver("asistente.nucleo.cerebro.construir", "especialistas_del_hogar")
     disponibles = {
-        "asesor": asesor,
         "proveedor": proveedor,
         "verificador": verificador,
         "memoria": memoria,
@@ -187,7 +186,6 @@ def construir_cerebro(*, asesor: Any, proveedor: Any, verificador: Any, memoria:
 def ejecutar_cerebro(
     caso: CasoEvaluacion,
     *,
-    asesor: Any,
     proveedor: Any,
     verificador: Any,
     modulos: Sequence[Any],
@@ -195,7 +193,7 @@ def ejecutar_cerebro(
     memoria: ProveedorMemoria,
 ) -> Any:
     """One turn of the brain on the case: the ``AgentResult`` (with ``cerebro``)."""
-    cerebro = construir_cerebro(asesor=asesor, proveedor=proveedor, verificador=verificador, memoria=memoria)
+    cerebro = construir_cerebro(proveedor=proveedor, verificador=verificador, memoria=memoria)
     argumentos: dict[str, Any] = {
         "chat_history": list(caso.historial),
         "case": case,

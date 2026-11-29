@@ -84,7 +84,6 @@ def salida_de_informe(informe: Any, *, latencia_s: float = 0.0) -> Salida:
 def ejecutor_cerebro(*, max_llamadas_por_caso: int = 60) -> Any:
     """The brain as the evaluation runner builds it (``runner.ejecutar_caso``), with every household module on
     (``modulos_activos_para(None, None)`` under ``MODULOS_ACTIVOS_POR_DEFECTO=todos``)."""
-    from asistente.nucleo.agent.agent import TeamAgent
     from asistente.nucleo.agent.providers import create_provider
     from asistente.nucleo.agent.verifier import Verifier
     from asistente.nucleo.evaluacion.ejecutores import ejecutar_cerebro, memoria_para
@@ -93,16 +92,13 @@ def ejecutor_cerebro(*, max_llamadas_por_caso: int = 60) -> Any:
         PROPOSITO_AGENTE,
         PROPOSITO_VERIFICADOR,
         _consumo_de,
-        buscador_por_defecto,
     )
     from asistente.nucleo.modulos.preferencias import modulos_activos_para
     from asistente.nucleo.modulos.registro import registro
-    from asistente.plataforma import settings
     from asistente.plataforma.ops.consumo import ConsumoStore, MeteredProvider, Presupuesto, contexto_consumo
 
     consumo = ConsumoStore(str(Path(tempfile.mkdtemp(prefix="bateria-")) / "consumo.sqlite3"))
     limites = Presupuesto(store=consumo, max_llamadas_por_pregunta=max_llamadas_por_caso)
-    buscador, _aviso = buscador_por_defecto()
     reg = registro()
 
     def actua(nombre: str) -> bool:
@@ -115,12 +111,7 @@ def ejecutor_cerebro(*, max_llamadas_por_caso: int = 60) -> Any:
         provider = MeteredProvider(
             create_provider(), consumo, purpose=PROPOSITO_AGENTE, presupuesto=limites, compartido=True
         )
-        agente = TeamAgent(
-            provider=provider,
-            searcher=buscador,
-            verifier=Verifier(provider.con_proposito(PROPOSITO_VERIFICADOR)),
-            mode=settings.AGENT_TEAM_MODE,
-        )
+        verificador = Verifier(provider.con_proposito(PROPOSITO_VERIFICADOR))
         # CasoEvaluacion needs an expectation; the battery checks the output itself, so a placeholder rubric.
         evaluacion = CasoEvaluacion(
             id=caso.id,
@@ -135,9 +126,8 @@ def ejecutor_cerebro(*, max_llamadas_por_caso: int = 60) -> Any:
             try:
                 result = ejecutar_cerebro(
                     evaluacion,
-                    asesor=agente,
                     proveedor=provider,
-                    verificador=agente._verifier,
+                    verificador=verificador,
                     modulos=modulos_activos_para(None, None),
                     case=None,
                     memoria=memoria_para(evaluacion),

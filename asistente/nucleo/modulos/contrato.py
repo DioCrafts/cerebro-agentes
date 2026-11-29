@@ -35,7 +35,33 @@ TipoHecho = Literal["string", "number", "boolean", "json"]
 Gravedad = Literal["info", "aviso", "urgente"]
 # The same values as ``asistente.nucleo.cerebro.contrato.Unidad`` (a test keeps them equal; repeated here so this
 # contract does not import the brain's).
-UnidadCifra = Literal["EUR", "EUR/mes", "EUR/año", "%", "kWh", "kW", "dias", "meses", "años", "unidades"]
+UnidadCifra = Literal[
+    "EUR",
+    "EUR/mes",
+    "EUR/año",
+    "EUR/m2",
+    "EUR/kWh",
+    "EUR/kW·año",
+    "%",
+    "kWh",
+    "kW",
+    "m2",
+    "km",
+    "min",
+    "dias",
+    "meses",
+    "años",
+    "unidades",
+    "mg/dL",
+    "mmol/L",
+    "ng/mL",
+    "nmol/L",
+    "UI/L",
+    "mUI/L",
+    "pg/mL",
+    "g/dL",
+    "umol/L",
+]
 
 
 @dataclass(frozen=True)

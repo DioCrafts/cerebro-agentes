@@ -32,7 +32,7 @@ import time
 from typing import Any, Literal
 from uuid import uuid4
 
-from asistente.nucleo.agent.agent import AgentResult, TeamAgent
+from asistente.nucleo.agent.agent import AgentResult
 from asistente.nucleo.agent.providers.base import LLMProvider
 from asistente.nucleo.agent.search import CorpusSearcher
 from asistente.nucleo.agent.verifier import Verifier
@@ -129,17 +129,6 @@ PROPOSITO_AGENTE = "agente"
 PROPOSITO_VERIFICADOR = "verificador"
 PROPOSITO_JUEZ = "evaluacion-juez"
 PROPOSITO_REPASO = "cerebro:repaso"
-
-
-def _con_modulo_fiscal(modulos: list[Any]) -> list[Any]:
-    """The case's modules plus the tax module, which production always switches on (``obligatorio``): the brain
-    needs it to recognise a tax question, whatever modules the case names."""
-    from asistente.nucleo.modulos.registro import FISCAL, registro
-
-    if any(getattr(m, "clave", None) == FISCAL for m in modulos):
-        return modulos
-    fiscal = registro().get(FISCAL)
-    return [fiscal, *modulos] if fiscal is not None else modulos
 
 
 def motor_de(caso: CasoEvaluacion, entorno: Entorno) -> str:
@@ -247,17 +236,8 @@ def ejecutar_caso(
         provider = _metered(entorno.proveedor(variante, caso, esperadas.cifras), entorno, PROPOSITO_AGENTE)
         if entorno.identidad is None:
             entorno.identidad = (provider.name, provider.model)
-        buscador: CorpusSearcher = entorno.buscador
-        if caso.ocultar_fuente:
-            buscador = ExcludingSearcher(buscador, caso.ocultar_fuente)
-        # The brain's tax specialist, as production builds it, on the run's provider and searcher.
-        asesor = TeamAgent(
-            provider=provider,
-            searcher=buscador,
-            verifier=Verifier(provider.con_proposito(PROPOSITO_VERIFICADOR)),
-            mode=entorno.equipo or ("never" if entorno.modo == "reproduccion" else settings.AGENT_TEAM_MODE),
-        )
-        modulos = _con_modulo_fiscal(modulos_de(caso))
+        verificador = Verifier(provider.con_proposito(PROPOSITO_VERIFICADOR))
+        modulos = modulos_de(caso)
         motor = motor_de(caso, entorno)
         with usar_variante(variante), contexto_consumo(case_id=clave_consumo):
             # A case with a memory belongs to someone even without facts: the brain asks the memory for that user.
@@ -282,9 +262,8 @@ def ejecutar_caso(
             else:
                 result = ejecutar_cerebro(
                     caso,
-                    asesor=asesor,
                     proveedor=provider,
-                    verificador=asesor._verifier,
+                    verificador=verificador,
                     modulos=modulos,
                     case=caso_estado,
                     memoria=memoria_para(caso),

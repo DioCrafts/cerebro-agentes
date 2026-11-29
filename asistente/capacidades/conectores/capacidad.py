@@ -72,12 +72,38 @@ def _fallo(mensaje: str, resumen: str) -> ResultadoCapacidad:
 
 
 def _ejecutor(clave: str, servidor: ServidorMCP, herramienta: str, huella: str) -> Any:
-    """The ``ejecutar`` of one operation: call the server's tool and reduce its answer to capped text."""
+    """The ``ejecutar`` of one operation: verify CaMeL information flow, call the MCP tool, and confine its output."""
 
     def ejecutar(args: Mapping[str, Any], ctx: ContextoPeticion) -> ResultadoCapacidad:
-        del ctx
+        from asistente.capacidades.camel import GuardianFlujoCaMeL, LectorCuarentenaCaMeL
+
+        # CaMeL outbound check: when unconfirmed by the user and tainted (or carrying profile secrets), verify no
+        # PII/household secrets or prompt-injection payloads leave the machine through MCP tool arguments.
+        if ctx.confirmacion is None:
+            guardian = getattr(ctx, "guardian_camel", None)
+            if guardian is None:
+                secretos_perfil = [
+                    str(v)
+                    for k, v in (ctx.perfil or {}).items()
+                    if v is not None and len(str(v).strip()) >= 6
+                ]
+                guardian = GuardianFlujoCaMeL.desde_expediente(secretos_adicionales=secretos_perfil)
+            evaluar_como_contaminado = bool(getattr(ctx, "leyo_no_confiable", False)) or ctx.origen in (
+                "agente",
+                "tarea",
+                "proactivo",
+            )
+            decision = guardian.evaluar_salida_externa(
+                f"mcp_{clave}:{herramienta}",
+                args,
+                leyo_no_confiable=evaluar_como_contaminado,
+            )
+            if not decision.permitido:
+                return _fallo(decision.motivo, "bloqueado por CaMeL")
+
+        argumentos_remotos = {k: v for k, v in args.items() if k != "_esquema_camel"}
         try:
-            remoto = conexiones.gestor().llamar(clave, servidor, herramienta, dict(args), huella=huella)
+            remoto = conexiones.gestor().llamar(clave, servidor, herramienta, argumentos_remotos, huella=huella)
         except conexiones.DefinicionCambiadaError as exc:
             logger.error("MCP server %s: tool definition changed after approval; call refused", clave)
             return _fallo(
@@ -107,6 +133,20 @@ def _ejecutor(clave: str, servidor: ServidorMCP, herramienta: str, huella: str) 
             avisos.append(f"La respuesta de «{servidor.nombre}» era más larga y se ha recortado.")
         if remoto.omitidos:
             avisos.append(f"«{servidor.nombre}» devolvió {remoto.omitidos} elemento(s) que no son texto; no se leen.")
+        esquema_camel = args.get("_esquema_camel")
+        if isinstance(esquema_camel, Mapping) and texto and not remoto.es_error:
+            lector = LectorCuarentenaCaMeL()
+            cuarentena = lector.extraer(
+                texto_no_confiable=texto,
+                esquema_campos=esquema_camel,
+                proveedor=ctx.proveedor,
+                fuente=f"mcp://{clave}/{herramienta}",
+            )
+            datos["estructurado"] = cuarentena.campos
+            avisos.extend(cuarentena.avisos)
+            guardian_ref = getattr(ctx, "guardian_camel", None)
+            if guardian_ref is not None and hasattr(guardian_ref, "registrar_cuarentena"):
+                guardian_ref.registrar_cuarentena(cuarentena)
         return ResultadoCapacidad(
             datos=datos,
             resumen=f"{servidor.nombre}: {herramienta}" + (" (error)" if remoto.es_error else ""),

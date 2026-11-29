@@ -70,7 +70,6 @@ from asistente.nucleo.agent.verifier import (
 )
 from asistente.nucleo.cerebro.contrato import (
     CLAVE_CEREBRO,
-    CLAVE_FISCAL,
     EVENTO_ESPECIALISTA,
     EVENTO_PLAN,
     EVENTO_PUERTA,
@@ -95,7 +94,6 @@ from asistente.nucleo.cerebro.contrato import (
     RutaRespuesta,
     Violacion,
 )
-from asistente.nucleo.cerebro.fiscal import NOMBRE_FISCAL, PROPOSITO_FISCAL, EspecialistaFiscal
 from asistente.nucleo.cerebro.herramientas import (
     CONSULTAR,
     encargos_de_llamada,
@@ -448,10 +446,11 @@ class Cerebro:
     def __init__(
         self,
         *,
-        asesor: TaxAgent,
         proveedor: LLMProvider,
         verificador: Verifier | None = None,
         memoria: ProveedorMemoria | None = None,
+        memoria_unificada: Any | None = None,
+        almacen_gemelo: Any | None = None,
         fabrica: FabricaEspecialistas | None = None,
         proveedores: Mapping[str, LLMProvider] | None = None,
         max_pasos: int | None = None,
@@ -462,11 +461,12 @@ class Cerebro:
         modelo_intencion: bool | None = None,
         hoy: Callable[[], date] | None = None,
     ) -> None:
-        self._asesor = asesor
         self._proveedor = proveedor
         self._proveedores = dict(proveedores or {})
         self._verificador = verificador or Verifier(self._para("verificador"))
         self._memoria: ProveedorMemoria = memoria or MemoriaNula()
+        self._memoria_unificada = memoria_unificada
+        self._almacen_gemelo = almacen_gemelo
         self._fabrica = fabrica
         self._max_pasos = max_pasos if max_pasos is not None else int(getattr(settings, "CEREBRO_MAX_PASOS", 6))
         self._max_revisiones = (
@@ -487,22 +487,40 @@ class Cerebro:
         self._hoy = hoy
 
     @property
-    def asesor(self) -> TaxAgent:
-        return self._asesor
-
-    @property
     def memoria(self) -> ProveedorMemoria:
         """The conversation memory service (the API hands it each finished turn: ``registrar_turno``)."""
         return self._memoria
 
-    def modelos_del_turno(self, resultado: AgentResult) -> dict[str, str]:
-        """The model serving each purpose this turn used (for the audit trail and the evaluation), read from the
-        brain's own providers (the same routing the turn just ran on; an escalation retry is not reflected).
+    def _obtener_memoria_unificada(self) -> Any | None:
+        if self._memoria_unificada is not None:
+            return self._memoria_unificada
+        ruta = getattr(settings, "DECISION_STATE_DB_PATH", None)
+        if not ruta or str(ruta) == ":memory:":
+            return None
+        try:
+            from asistente.nucleo.memoria.unificada import MemoriaUnificada
 
-        Purposes: ``cerebro:intencion`` when the small model wrote the plan, ``cerebro`` when the brain wrote with a
-        model, ``agente`` + ``verificador`` when the tax specialist ran, ``especialista:<clave>`` per household
-        report, and ``verificador`` when the final answer was verified.
-        """
+            self._memoria_unificada = MemoriaUnificada(ruta)
+        except Exception:
+            logger.exception("unified memory store unavailable")
+        return self._memoria_unificada
+
+    def _obtener_almacen_gemelo(self) -> Any | None:
+        if self._almacen_gemelo is not None:
+            return self._almacen_gemelo
+        ruta = getattr(settings, "DECISION_STATE_DB_PATH", None)
+        if not ruta or str(ruta) == ":memory:":
+            return None
+        try:
+            from asistente.nucleo.gemelo.almacen import AlmacenGemelo
+
+            self._almacen_gemelo = AlmacenGemelo(ruta)
+        except Exception:
+            logger.exception("digital twin store unavailable")
+        return self._almacen_gemelo
+
+    def modelos_del_turno(self, resultado: AgentResult) -> dict[str, str]:
+        """The model serving each purpose this turn used (for the audit trail and the evaluation)."""
         informe = resultado.cerebro
         if informe is None:
             return {}
@@ -512,22 +530,17 @@ class Cerebro:
         if informe.ruta != "paso_directo" and resultado.steps > 0:
             propositos.append("cerebro")
         claves = list(dict.fromkeys(i.especialista for i in informe.informes))
-        if CLAVE_FISCAL in claves:
-            propositos.append(PROPOSITO_FISCAL)
-        propositos += [f"especialista:{c}" for c in claves if c not in (CLAVE_FISCAL, CLAVE_CEREBRO)]
+        propositos += [f"especialista:{c}" for c in claves if c != CLAVE_CEREBRO]
         modelos: dict[str, str] = {}
         for proposito in propositos:
             try:
                 modelo = getattr(self._para(proposito), "model", None)
-            except Exception:  # a broken routing setting: the audit simply lacks this line
+            except Exception:
                 continue
             if isinstance(modelo, str) and modelo:
                 modelos[proposito] = modelo
-        verificadores = [self._asesor._verifier] if CLAVE_FISCAL in claves else []
         if informe.ruta != "paso_directo" and resultado.claims:
-            verificadores.append(self._verificador)
-        for verificador in verificadores:
-            modelo = getattr(getattr(verificador, "_provider", None), "model", None)
+            modelo = getattr(getattr(self._verificador, "_provider", None), "model", None)
             if isinstance(modelo, str) and modelo:
                 modelos.setdefault("verificador", modelo)
         return modelos
@@ -538,9 +551,6 @@ class Cerebro:
         """The provider of one purpose: an explicit one (tests, a pinned model) or the metered base re-purposed."""
         if proposito in self._proveedores:
             return self._proveedores[proposito]
-        if proposito == PROPOSITO_FISCAL:
-            # The tax specialist runs on the advisor's own provider (its model, its metering purpose, its routing).
-            return self._asesor._provider
         for patron, explicito in self._proveedores.items():
             if patron.endswith("*") and proposito.startswith(patron[:-1]):
                 return explicito
@@ -555,6 +565,7 @@ class Cerebro:
         *,
         chat_history: list[dict[str, Any]] | None = None,
         case: CaseState | None = None,
+        gemelo: Any | None = None,
         on_event: Callable[[dict[str, Any]], None] | None = None,
         modulos: Sequence[Modulo] | None = None,
         conversacion_id: str | None = None,
@@ -576,9 +587,28 @@ class Cerebro:
 
         inicio = time.monotonic()
         historial = [m for m in chat_history or [] if isinstance(m, dict)]
-        memoria = self._recuperar(case, query, conversacion_id, user_id)
+        if gemelo is None and case is not None:
+            almacen_g = self._obtener_almacen_gemelo()
+            if almacen_g is not None:
+                try:
+                    gemelo = almacen_g.obtener(case.case_id)
+                except Exception:
+                    logger.exception("could not load stored digital twin for case")
+        if case is None and gemelo is not None:
+            try:
+                case = gemelo.a_case_state()
+            except Exception:
+                case = None
+        expediente = ExpedienteCompartido(case, gemelo=gemelo)
+        memoria = self._recuperar(case, query, conversacion_id, user_id, gemelo=expediente.gemelo)
+        try:
+            from asistente.capacidades.camel import GuardianFlujoCaMeL
+
+            guardian = GuardianFlujoCaMeL.desde_expediente(case=case, gemelo=expediente.gemelo)
+        except Exception:
+            guardian = None
         contexto = ContextoTurno(
-            expediente=ExpedienteCompartido(case),
+            expediente=expediente,
             ledger=EvidenceLedger(),
             hoy=self._hoy() if self._hoy is not None else _hoy(),
             emit=emit,
@@ -587,6 +617,7 @@ class Cerebro:
             memoria=memoria,
             acciones=AccionesDelTurno(),
             chat_history=historial,
+            guardian_camel=guardian,
         )
         lista_modulos = list(modulos or [])
         especialistas, por_modulo = self._especialistas(query, historial, lista_modulos)
@@ -616,7 +647,10 @@ class Cerebro:
             return self._directa(turno, intencion.aclaracion, AgentMode.CLARIFICATION)
         if intencion.tipo == "fuera_de_ambito":
             return self._directa(turno, self._fuera_de_ambito(turno), AgentMode.ABSTAINED)
-        if es_paso_directo(intencion) and CLAVE_FISCAL in especialistas:
+        if es_paso_directo(
+            intencion,
+            admite_directo=lambda clave: callable(getattr(especialistas.get(clave), "resolver", None)),
+        ):
             return self._paso_directo(turno)
         if intencion.encargos:
             turno.despachador = _despachador(especialistas, max_paralelo=self._max_paralelo, emit=emit)
@@ -627,7 +661,13 @@ class Cerebro:
     # -- pieces ------------------------------------------------------------------------------------------------
 
     def _recuperar(
-        self, case: CaseState | None, consulta: str, conversacion_id: str | None, user_id: str | None = None
+        self,
+        case: CaseState | None,
+        consulta: str,
+        conversacion_id: str | None,
+        user_id: str | None = None,
+        *,
+        gemelo: Any | None = None,
     ) -> BloqueMemoria:
         try:
             bloque = self._memoria.recuperar(
@@ -637,40 +677,60 @@ class Cerebro:
                 conversacion_id=conversacion_id,
                 limite=int(getattr(settings, "CEREBRO_MEMORIA_LIMITE", 8)),
             )
+            if not isinstance(bloque, BloqueMemoria):
+                bloque = BloqueMemoria()
         except Exception:  # the memory is optional: never fails the turn
             logger.exception("conversation memory unavailable this turn")
-            return BloqueMemoria()
-        return bloque if isinstance(bloque, BloqueMemoria) else BloqueMemoria()
+            bloque = BloqueMemoria()
+
+        target_id = case.case_id if case is not None else (getattr(gemelo, "gemelo_id", None) if gemelo is not None else None)
+        mem_unif = self._obtener_memoria_unificada()
+        if target_id and mem_unif is not None:
+            try:
+                from asistente.nucleo.cerebro.contrato import OrigenRecuerdo, RecuerdoMemoria
+
+                vigentes = mem_unif.consultar_vigentes(str(target_id))
+                existentes = {r.id for r in bloque.recuerdos}
+                nuevos = list(bloque.recuerdos)
+                for entrada in vigentes[:10]:
+                    if entrada.id in existentes or len(nuevos) >= 30:
+                        continue
+                    tipo_rec = "hecho" if entrada.origen in ("dicho_por_usuario", "hecho_documento") else "observacion"
+                    texto_rec = f"[{entrada.origen} · {entrada.ambito}] {entrada.clave}: {entrada.valor}"[:600]
+                    nuevos.append(
+                        RecuerdoMemoria(
+                            id=entrada.id,
+                            tipo=tipo_rec,
+                            texto=texto_rec,
+                            origen=OrigenRecuerdo(fecha=entrada.creado_en.date()),
+                        )
+                    )
+                if nuevos != bloque.recuerdos:
+                    bloque = BloqueMemoria(recuerdos=nuevos, vacio_por=None)
+            except Exception:
+                logger.exception("unified memory read failed this turn")
+        return bloque
 
     def _especialistas(
-        self, consulta: str, historial: list[dict[str, Any]], modulos: list[Modulo]
+        self, _consulta: str, _historial: list[dict[str, Any]], modulos: list[Modulo]
     ) -> tuple[dict[str, Especialista], dict[str, Modulo]]:
-        """This turn's specialists: the tax advisor always, plus one per active household module with a specialist."""
+        """This turn's specialists: every active peer domain module declaring ``tiene_especialista``."""
         from asistente.nucleo.modulos.ganchos import tiene_especialista
 
         por_modulo = {m.clave: m for m in modulos}
-        hogar = [m for m in modulos if m.clave != CLAVE_FISCAL and tiene_especialista(m)]
-        de_hogar: dict[str, Especialista] = {}
-        if hogar:
+        modulos_con_especialista = [m for m in modulos if tiene_especialista(m)]
+        de_modulos: dict[str, Especialista] = {}
+        if modulos_con_especialista:
             fabrica = self._fabrica
             if fabrica is None:
                 from asistente.nucleo.cerebro.construir import especialistas_del_hogar
 
                 fabrica = especialistas_del_hogar
             try:
-                de_hogar = {c: e for c, e in fabrica(hogar).items() if c != CLAVE_FISCAL}
+                de_modulos = dict(fabrica(modulos_con_especialista))
             except Exception:
-                logger.exception("household specialists unavailable this turn")
-        fiscal_modulo = por_modulo.get(CLAVE_FISCAL)
-        fiscal = EspecialistaFiscal(
-            self._asesor,
-            consulta=consulta,
-            chat_history=historial,
-            modulos=modulos or None,
-            otros={c: e.nombre for c, e in de_hogar.items()},
-            nombre=str(getattr(fiscal_modulo, "nombre", NOMBRE_FISCAL) or NOMBRE_FISCAL),
-        )
-        return {CLAVE_FISCAL: fiscal, **de_hogar}, por_modulo
+                logger.exception("domain specialists unavailable this turn")
+        return de_modulos, por_modulo
 
     @staticmethod
     def _sin_presupuesto(informes: Sequence[InformeEspecialista], error: Exception | None = None) -> None:
@@ -693,20 +753,55 @@ class Cerebro:
         puerta: ResultadoPuerta | None = None,
         revisiones: int = 0,
         recuerdos: Sequence[str] = (),
+        avisos_puertas_dominio: Sequence[str] = (),
     ) -> InformeCerebro:
         peticiones: dict[str, PeticionDato] = {}
+        artefactos: dict[str, Any] = {}
+        artefactos_completos = list(getattr(turno.despachador, "artefactos", None) or [])
         for informe in turno.informes:
             for peticion in informe.peticiones:
                 peticiones.setdefault(peticion.id, peticion)
+            for ref in getattr(informe, "artefactos", ()):
+                artefactos.setdefault(ref.id, ref)
         for peticion in getattr(turno.despachador, "peticiones", None) or []:
             if isinstance(peticion, PeticionDato):
                 peticiones.setdefault(peticion.id, peticion)
+        for art_o_ref in artefactos_completos:
+            ref_obj = art_o_ref.referencia() if hasattr(art_o_ref, "referencia") else art_o_ref
+            artefactos.setdefault(ref_obj.id, ref_obj)
+
+        sugiere_consejo = False
+        expediente_consejo_id: str | None = None
+        if turno.informes:
+            try:
+                from asistente.nucleo.consejo.puente_cerebro import (
+                    construir_expediente_desde_informes,
+                    requiere_deliberacion_consejo,
+                )
+
+                if requiere_deliberacion_consejo(turno.consulta, turno.informes):
+                    sugiere_consejo = True
+                    exp_cons = construir_expediente_desde_informes(
+                        turno.consulta,
+                        turno.informes,
+                        gemelo=turno.contexto.expediente.gemelo,
+                        artefactos=[a for a in artefactos_completos if hasattr(a, "clave_logica")],
+                        incluir_salud=False,
+                    )
+                    expediente_consejo_id = exp_cons.id
+            except Exception:
+                logger.debug("could not evaluate council escalation bridge", exc_info=True)
+
         return InformeCerebro(
             intencion=turno.intencion,
             ruta=ruta,
             informes=[_resumen(i) for i in turno.informes],
             peticiones=list(peticiones.values()),
+            artefactos=list(artefactos.values()),
             puerta=puerta,
+            avisos_puertas_dominio=list(avisos_puertas_dominio),
+            sugiere_consejo=sugiere_consejo,
+            expediente_consejo_id=expediente_consejo_id,
             recuerdos_usados=list(recuerdos),
             conversacion_id=turno.conversacion_id,
             revisiones_sintesis=revisiones,
@@ -738,24 +833,41 @@ class Cerebro:
         resumen = turno.intencion.resumen
         if "no está activado" in resumen:
             return f"{resumen}. Puedes activarlo en «Módulos» y volver a preguntármelo."
+        lista_nombres = (
+            ", ".join(nombres[:-1]) + " y " + nombres[-1]
+            if len(nombres) > 1
+            else (nombres[0] if nombres else "los módulos activos")
+        )
         return (
-            "Eso queda fuera de lo que llevo: soy el asistente de los papeles y el dinero de tu casa. "
-            f"Puedo ayudarte con {', '.join(nombres[:-1]) + ' y ' + nombres[-1] if len(nombres) > 1 else nombres[0]}."
+            "Eso queda fuera de los ámbitos activos en este momento. "
+            f"Puedo ayudarte con {lista_nombres}."
         )
 
     def _paso_directo(self, turno: _Turno) -> AgentResult:
-        """The tax advisor's own verified answer IS the answer (mode, citations, claims unchanged)."""
-        fiscal = turno.especialistas[CLAVE_FISCAL]
-        assert isinstance(fiscal, EspecialistaFiscal)
+        """Direct verified pass for any single specialist implementing ``resolver(contexto, directo=True)``."""
         encargo = turno.intencion.encargos[0]
+        especialista = turno.especialistas[encargo.especialista]
+        resolver = getattr(especialista, "resolver", None)
+        assert callable(resolver)
         emit = turno.contexto.emit
-        emit(EVENTO_ESPECIALISTA, clave=CLAVE_FISCAL, nombre=fiscal.nombre, encargo_id=encargo.id, estado="start")
+        emit(
+            EVENTO_ESPECIALISTA,
+            clave=encargo.especialista,
+            nombre=especialista.nombre,
+            encargo_id=encargo.id,
+            estado="start",
+        )
         contexto = ContextoEncargo(turno=turno.contexto, encargo=encargo, pizarra=_PizarraLocal())
-        resultado, informe = fiscal.resolver(contexto, directo=True)
-        emit(EVENTO_ESPECIALISTA, clave=CLAVE_FISCAL, nombre=fiscal.nombre, encargo_id=encargo.id, estado="done")
+        resultado, informe = resolver(contexto, directo=True)
+        emit(
+            EVENTO_ESPECIALISTA,
+            clave=encargo.especialista,
+            nombre=especialista.nombre,
+            encargo_id=encargo.id,
+            estado="done",
+        )
         assert resultado is not None  # directo: a failure propagated
         turno.informes = [informe]
-        # Informational only (never changes the advisor's answer): which figure came from where, for the UI.
         puerta = puerta_de_cifras(
             resultado.answer,
             turno.informes,
@@ -765,6 +877,7 @@ class Cerebro:
         resultado.cerebro = self._informe_cerebro(
             turno, "paso_directo", puerta=puerta, recuerdos=self._recuerdos_usados(turno, resultado.answer)
         )
+        self._persistir_cierre_turno(turno, resultado)
         return resultado
 
     # -- synthesis ---------------------------------------------------------------------------------------------
@@ -810,8 +923,18 @@ class Cerebro:
         return spec, consultar
 
     def _sistema(self, turno: _Turno, addendum: str) -> str:
+        from asistente.nucleo.cerebro.skills import CATALOGO_POR_DEFECTO
+
+        usados = [i.especialista for i in turno.informes] + turno.intencion.especialistas()
+        todos = list(turno.especialistas.values())
+        filtrados = CATALOGO_POR_DEFECTO.filtrar_especialistas(
+            turno.consulta,
+            todos,
+            max_especialistas=int(getattr(settings, "CEREBRO_MAX_ESPECIALISTAS_PROMPT", 8)),
+            siempre_incluir=usados,
+        )
         lista = "\n".join(
-            f"- {e.nombre} (`{c}`): {' '.join(e.descripcion.split())[:300]}" for c, e in turno.especialistas.items()
+            f"- {e.nombre} (`{e.clave}`): {' '.join(e.descripcion.split())[:300]}" for e in filtrados
         )
         sistema = prompt("cerebro", CEREBRO_SYSTEM_PROMPT).replace("{especialistas}", lista)
         tipo = turno.intencion.tipo
@@ -826,10 +949,11 @@ class Cerebro:
         return sistema + addendum
 
     def _mensaje(self, turno: _Turno, contexto_herramientas: str) -> str:
-        case = turno.contexto.expediente.case
+        gemelo = turno.contexto.expediente.gemelo
         lineas = [f"Fecha de hoy: {turno.contexto.hoy.isoformat()}"]
-        if case is not None:
-            lineas.append(f"Ejercicio del expediente: {case.tax_period}")
+        dominios_turno = set(turno.intencion.especialistas()) | {i.especialista for i in turno.informes}
+        if gemelo is not None:
+            lineas.extend(gemelo.resumen_para_cerebro(dominios_turno))
         partes = ["<contexto>\n" + "\n".join(lineas) + "\n</contexto>"]
         memoria = turno.contexto.memoria.como_contexto()
         if memoria:
@@ -962,11 +1086,24 @@ class Cerebro:
             emit(EVENTO_PUERTA, violaciones=len(violaciones))
             citados = extract_cited_ids(respuesta)
             invalidos = [i for i in citados if contexto.ledger.get(i) is None]
-            if (violaciones or invalidos) and revisiones < self._max_revisiones:
+
+            # Gate 1b: polymorphic domain gates (clinical safety in salud, hard search constraints in inmobiliario…)
+            fallos_dominio: list[str] = []
+            try:
+                from asistente.nucleo.cerebro.colaboracion.puertas_dominio import evaluar_puertas_dominio
+
+                for ambito_activo in dict.fromkeys(i.especialista for i in turno.informes if i.estado == "ok"):
+                    for vered in evaluar_puertas_dominio(ambito_activo, respuesta):
+                        if not vered.aprobado:
+                            fallos_dominio.extend(f"[{vered.puerta}] {p}" for p in vered.errores)
+            except Exception:
+                logger.debug("polymorphic domain gates unavailable", exc_info=True)
+
+            if (violaciones or invalidos or fallos_dominio) and revisiones < self._max_revisiones:
                 revisiones += 1
-                emit("revising", problems=len(violaciones) + len(invalidos))
+                emit("revising", problems=len(violaciones) + len(invalidos) + len(fallos_dominio))
                 presupuesto = pasos + _PASOS_POR_REVISION
-                conversacion.add_user_message(_revision(puerta, invalidos, [], []))
+                conversacion.add_user_message(_revision(puerta, invalidos, [], fallos_dominio))
                 continue
             # Gate 2: every claim citing a fragment, by the independent verifier.
             fragmentos = [f for f in (contexto.ledger.get(i) for i in citados) if f is not None]
@@ -994,7 +1131,17 @@ class Cerebro:
                 conversacion.add_user_message(_revision(puerta, invalidos, problemas, doctrina))
                 continue
             return self._veredicto(
-                turno, ruta, respuesta, proveedor, pasos, revisiones, puerta, informe_verificador, fragmentos, invalidos
+                turno,
+                ruta,
+                respuesta,
+                proveedor,
+                pasos,
+                revisiones,
+                puerta,
+                informe_verificador,
+                fragmentos,
+                invalidos,
+                avisos_puertas_dominio=fallos_dominio,
             )
 
     def _veredicto(
@@ -1009,8 +1156,10 @@ class Cerebro:
         informe: VerificationReport | None,
         fragmentos: list[Any],
         invalidos: list[str],
+        *,
+        avisos_puertas_dominio: Sequence[str] = (),
     ) -> AgentResult:
-        avisos: list[str] = []
+        avisos: list[str] = list(avisos_puertas_dominio)
         violaciones = list(puerta.violaciones) if puerta is not None else []
         if informe is not None:
             # Still failing after the revisions: the claims that do not stand are cut from the text (spans of the
@@ -1063,7 +1212,7 @@ class Cerebro:
         modo: AgentMode = campos.pop("mode")
         texto: str = campos.pop("answer")
         todos_los_avisos = [*avisos, *campos.pop("warnings", [])]
-        if violaciones:
+        if violaciones or avisos_puertas_dominio:
             modo = _peor(modo, AgentMode.PARTIALLY_VERIFIED)
         if puerta is None and turno.informes and modo not in (AgentMode.CLARIFICATION, AgentMode.ABSTAINED):
             # The figures gate did not run (unavailable or crashed): it never fails open.
@@ -1073,7 +1222,17 @@ class Cerebro:
             modo = _peor(modo, AgentMode.PARTIALLY_VERIFIED)
             todos_los_avisos.append(TRUNCATED_WARNING)
         return self._final(
-            turno, ruta, texto, modo, proveedor, pasos, revisiones, puerta, avisos=todos_los_avisos, **campos
+            turno,
+            ruta,
+            texto,
+            modo,
+            proveedor,
+            pasos,
+            revisiones,
+            puerta,
+            avisos=todos_los_avisos,
+            avisos_puertas_dominio=avisos_puertas_dominio,
+            **campos,
         )
 
     def _avisos_de_informes(self, turno: _Turno) -> list[str]:
@@ -1104,6 +1263,7 @@ class Cerebro:
         puerta: ResultadoPuerta | None,
         *,
         avisos: Sequence[str] = (),
+        avisos_puertas_dominio: Sequence[str] = (),
         **campos: Any,
     ) -> AgentResult:
         tope = tope_de_informes(turno.informes)
@@ -1114,18 +1274,11 @@ class Cerebro:
             _sumar(uso, informe.uso)
         acciones = turno.contexto.acciones.todas()
         expediente = turno.contexto.expediente
-        equipo = None
-        fiscal = turno.especialistas.get(CLAVE_FISCAL)
-        if isinstance(fiscal, EspecialistaFiscal):
-            for informe in turno.informes:
-                resultado = fiscal.resultado(informe.encargo_id) if informe.especialista == CLAVE_FISCAL else None
-                if resultado is not None and resultado.team is not None:
-                    equipo = resultado.team
-        return AgentResult(
+        resultado = AgentResult(
             answer=respuesta,
             mode=modo,
             warnings=list(dict.fromkeys([*avisos, *self._avisos_de_informes(turno)])),
-            team=equipo,
+            team=None,
             tool_trace=[*turno.traza, *_traza(turno.informes)],
             steps=pasos,
             revisions=revisiones,
@@ -1133,12 +1286,60 @@ class Cerebro:
             model=proveedor.model,
             usage=uso,
             updated_case=expediente.case if expediente.cambiado else None,
+            updated_gemelo=expediente.gemelo if expediente.cambiado else None,
             acciones_propuestas=list(acciones),
             cerebro=self._informe_cerebro(
-                turno, ruta, puerta=puerta, revisiones=revisiones, recuerdos=self._recuerdos_usados(turno, respuesta)
+                turno,
+                ruta,
+                puerta=puerta,
+                revisiones=revisiones,
+                recuerdos=self._recuerdos_usados(turno, respuesta),
+                avisos_puertas_dominio=avisos_puertas_dominio,
             ),
             **campos,
         )
+        self._persistir_cierre_turno(turno, resultado)
+        return resultado
+
+    def _persistir_cierre_turno(self, turno: _Turno, resultado: AgentResult) -> None:
+        """Persist verified non-health specialist conclusions into ``MemoriaUnificada`` and sync ``GemeloDigital``."""
+        expediente = turno.contexto.expediente
+        case = expediente.case
+        gemelo = expediente.gemelo
+        target_id = (
+            case.case_id
+            if case is not None
+            else (getattr(gemelo, "gemelo_id", None) if gemelo is not None else None)
+        )
+        mem_unif = self._obtener_memoria_unificada()
+        if target_id and mem_unif is not None and resultado.mode not in (AgentMode.ABSTAINED, AgentMode.CLARIFICATION):
+            for informe in turno.informes:
+                if informe.estado != "ok" or not informe.texto.strip():
+                    continue
+                # Clinical data strictly stays inside BovedaSalud, never in general MemoriaUnificada.
+                if informe.especialista == "salud":
+                    continue
+                try:
+                    mem_unif.registrar(
+                        str(target_id),
+                        ambito=informe.especialista,
+                        clave=f"conclusion_{informe.especialista}",
+                        valor=informe.texto.strip()[:1200],
+                        origen="conclusion_agente",
+                        fuente_ref=",".join(informe.fragment_ids[:10]) or informe.encargo_id,
+                    )
+                except Exception:
+                    logger.exception("could not persist specialist conclusion in MemoriaUnificada")
+
+        if expediente.cambiado and gemelo is not None:
+            resultado.updated_gemelo = gemelo
+            almacen_g = self._obtener_almacen_gemelo()
+            if almacen_g is not None:
+                try:
+                    sincronizar = getattr(almacen_g, "sincronizar", almacen_g.guardar)
+                    resultado.updated_gemelo = sincronizar(gemelo)
+                except Exception:
+                    logger.exception("could not persist updated GemeloDigital")
 
     def _por_partes(
         self,
@@ -1209,12 +1410,6 @@ class Cerebro:
         fragmentos = [f for f in (turno.contexto.ledger.get(i) for i in citados) if f is not None]
         citas = TaxAgent._verdict(respuesta, VerificationReport(), fragmentos, [])["citations"] if fragmentos else []
         claims: list[ClaimCheck] = []
-        fiscal = turno.especialistas.get(CLAVE_FISCAL)
-        if isinstance(fiscal, EspecialistaFiscal):
-            for informe in utiles:
-                resultado = fiscal.resultado(informe.encargo_id) if informe.especialista == CLAVE_FISCAL else None
-                if resultado is not None:
-                    claims += resultado.claims
         return self._final(
             turno,
             ruta,

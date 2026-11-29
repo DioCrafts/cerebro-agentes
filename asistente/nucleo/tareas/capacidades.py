@@ -143,8 +143,15 @@ class CapacidadPorPedir:
 
 class CapacidadCorreo(CapacidadPorPedir):
     clave = "correo"
-    nombre = "Correo (solo lectura)"
-    expuestas = ("resumen",)
+    nombre = "Correo y calendario"
+    expuestas = (
+        "resumen",
+        "facturas_de_emisor",
+        "buscar_hilos",
+        "leer_hilo_camel",
+        "preparar_borrador",
+        "preparar_evento",
+    )
     sin_consentimiento = (
         "El módulo de correo no está activado: no se ha leído ningún correo. Si quieres que se use, "
         "actívalo en «Módulos»; si no, aporta tú los datos."
@@ -155,6 +162,22 @@ class CapacidadNavegador(CapacidadPorPedir):
     clave = "navegador"
     nombre = "Agente con navegador"
     expuestas = ("consumo_datadis",)
+
+
+class CapacidadSandboxCodigo(CapacidadPorPedir):
+    clave = "sandbox_codigo"
+    nombre = "Sandbox aislado de cálculo Python"
+    expuestas = ("ejecutar_calculo",)
+
+
+class CapacidadOrdenadorLocal(CapacidadPorPedir):
+    clave = "ordenador_local"
+    nombre = "Ordenador local confinado"
+    expuestas = ("listar_directorio", "leer_fichero", "preparar_edicion")
+    sin_consentimiento = (
+        "La capacidad de ordenador local no está activada para este expediente: actívala en «Módulos» "
+        "para inspeccionar o preparar cambios en tus carpetas autorizadas."
+    )
 
 
 ORIGENES_LISTA = tramites.ORIGENES_LISTA
@@ -256,6 +279,8 @@ def capacidades_por_defecto(buscador: Buscador | None = None) -> dict[str, Capac
         "navegador": CapacidadNavegador(),
         "documentos": CapacidadDocumentos(),
         "investigacion": CapacidadInvestigacionTareas(buscador),
+        "sandbox_codigo": CapacidadSandboxCodigo(),
+        "ordenador_local": CapacidadOrdenadorLocal(),
     }
 
 
@@ -269,6 +294,8 @@ __all__ = [
     "CapacidadDocumentos",
     "CapacidadInvestigacion",
     "CapacidadNavegador",
+    "CapacidadOrdenadorLocal",
+    "CapacidadSandboxCodigo",
     "ContextoCapacidad",
     "Operacion",
     "ResultadoCapacidad",

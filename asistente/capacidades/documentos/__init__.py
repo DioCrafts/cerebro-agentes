@@ -19,9 +19,12 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Mapping
+import hashlib
+import threading
 from typing import Any
 
 from asistente.capacidades.contrato import CapacidadBase, ContextoPeticion, OperacionCapacidad, ResultadoCapacidad
+from asistente.conocimiento.arbol_documental import ArbolDocumental
 from asistente.capacidades.documentos import lectura, tramites
 from asistente.capacidades.documentos.lectura import (
     MAX_SCAN_PAGES,
@@ -149,6 +152,137 @@ def _leer_campos(args: Mapping[str, Any], ctx: ContextoPeticion) -> ResultadoCap
     return ResultadoCapacidad(datos=leido, resumen=f"{len(leido['lecturas'])} lectura(s) de {leido['lectura']}")
 
 
+_ARBOLES_LOCK = threading.Lock()
+_ARBOLES_CACHE: dict[str, ArbolDocumental] = {}
+_MAX_ARBOLES_CACHE = 64
+
+ENTRADA_INDEXAR_ARBOL: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "texto": {"type": "string"},
+        "nombre_fichero": {"type": "string", "minLength": 1, "maxLength": 255},
+        "contenido_base64": {"type": "string", "minLength": 1},
+        "titulo": {"type": "string", "maxLength": 200},
+        "documento_id": {"type": "string", "maxLength": 64},
+    },
+}
+
+SALIDA_INDEXAR_ARBOL: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "documento_id": {"type": "string"},
+        "titulo": {"type": "string"},
+        "total_secciones": {"type": "integer", "minimum": 0},
+        "tabla_contenidos": {"type": "array", "items": {"type": "object"}},
+    },
+    "required": ["documento_id", "titulo", "total_secciones", "tabla_contenidos"],
+}
+
+ENTRADA_NAVEGAR_ARBOL: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "documento_id": {"type": "string", "maxLength": 64},
+        "texto": {"type": "string"},
+        "nombre_fichero": {"type": "string", "minLength": 1, "maxLength": 255},
+        "contenido_base64": {"type": "string", "minLength": 1},
+        "seccion_id": {"type": "string", "maxLength": 32},
+        "consulta": {"type": "string", "maxLength": 300},
+        "limite": {"type": "integer", "minimum": 1, "maximum": 20},
+    },
+}
+
+SALIDA_NAVEGAR_ARBOL: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "documento_id": {"type": "string"},
+        "secciones": {"type": "array", "items": {"type": "object"}},
+    },
+    "required": ["documento_id", "secciones"],
+}
+
+
+def _resolver_texto_arbol(args: Mapping[str, Any]) -> tuple[str, str]:
+    texto_directo = args.get("texto")
+    if isinstance(texto_directo, str) and texto_directo.strip():
+        return texto_directo, str(args.get("titulo") or args.get("nombre_fichero") or "Documento")
+    if args.get("contenido_base64") and args.get("nombre_fichero"):
+        data = decode_upload(str(args["contenido_base64"]))
+        nombre = str(args["nombre_fichero"])
+        texto, _paginas = extract_text(data, nombre)
+        return texto, str(args.get("titulo") or nombre)
+    raise DocumentoNoLegibleError(
+        "Debes proporcionar 'texto' o el par ('nombre_fichero', 'contenido_base64') para indexar el árbol documental."
+    )
+
+
+def _guardar_arbol(arbol: ArbolDocumental) -> None:
+    with _ARBOLES_LOCK:
+        if len(_ARBOLES_CACHE) >= _MAX_ARBOLES_CACHE and arbol.documento_id not in _ARBOLES_CACHE:
+            primero = next(iter(_ARBOLES_CACHE))
+            _ARBOLES_CACHE.pop(primero, None)
+        _ARBOLES_CACHE[arbol.documento_id] = arbol
+
+
+def _indexar_arbol(args: Mapping[str, Any], _ctx: ContextoPeticion) -> ResultadoCapacidad:
+    texto, titulo = _resolver_texto_arbol(args)
+    doc_id = str(args.get("documento_id") or "").strip() or (
+        "doc_" + hashlib.sha256(texto.encode("utf-8")).hexdigest()[:16]
+    )
+    arbol = ArbolDocumental.desde_texto(texto, documento_id=doc_id, titulo=titulo)
+    _guardar_arbol(arbol)
+    toc = arbol.tabla_contenidos()
+    return ResultadoCapacidad(
+        datos={
+            "documento_id": arbol.documento_id,
+            "titulo": arbol.titulo,
+            "total_secciones": len(arbol.secciones),
+            "tabla_contenidos": toc,
+        },
+        resumen=f"árbol documental {arbol.documento_id}: {len(arbol.secciones)} secciones",
+    )
+
+
+def _navegar_arbol(args: Mapping[str, Any], _ctx: ContextoPeticion) -> ResultadoCapacidad:
+    doc_id = str(args.get("documento_id") or "").strip()
+    arbol: ArbolDocumental | None = None
+    if doc_id:
+        with _ARBOLES_LOCK:
+            arbol = _ARBOLES_CACHE.get(doc_id)
+    if arbol is None:
+        texto, titulo = _resolver_texto_arbol(args)
+        doc_id = doc_id or ("doc_" + hashlib.sha256(texto.encode("utf-8")).hexdigest()[:16])
+        arbol = ArbolDocumental.desde_texto(texto, documento_id=doc_id, titulo=titulo)
+        _guardar_arbol(arbol)
+
+    seccion_id = str(args.get("seccion_id") or "").strip()
+    if seccion_id:
+        nodo = arbol.leer_seccion(seccion_id)
+        nodos = [nodo] if nodo is not None else []
+    else:
+        limite = int(args.get("limite", 5))
+        nodos = arbol.localizar_secciones(str(args.get("consulta") or ""), limite=limite)
+
+    secciones = [
+        {
+            "seccion_id": s.seccion_id,
+            "nivel": s.nivel,
+            "titulo": s.titulo,
+            "contenido": s.contenido,
+            "linea_inicio": s.linea_inicio,
+            "linea_fin": s.linea_fin,
+        }
+        for s in nodos
+    ]
+    return ResultadoCapacidad(
+        datos={"documento_id": arbol.documento_id, "secciones": secciones},
+        resumen=f"{len(secciones)} sección(es) recuperada(s) de {arbol.documento_id}",
+    )
+
+
 OPERACIONES = (
     OperacionCapacidad(
         clave="extraer_texto",
@@ -167,6 +301,27 @@ OPERACIONES = (
         salida=SALIDA_LEER,
         ejecutar=_leer_campos,
         proposito=PROPOSITO,
+    ),
+    OperacionCapacidad(
+        clave="indexar_arbol",
+        descripcion=(
+            "Construye el índice jerárquico (ArbolDocumental) de un contrato, escritura, normativa o informe largo "
+            "sin partir cláusulas a mitad de frase."
+        ),
+        entrada=ENTRADA_INDEXAR_ARBOL,
+        salida=SALIDA_INDEXAR_ARBOL,
+        ejecutar=_indexar_arbol,
+        datos_de_terceros=True,
+    ),
+    OperacionCapacidad(
+        clave="navegar_arbol",
+        descripcion=(
+            "Recupera secciones o cláusulas íntegras de un documento largo por `seccion_id` o consulta estructural."
+        ),
+        entrada=ENTRADA_NAVEGAR_ARBOL,
+        salida=SALIDA_NAVEGAR_ARBOL,
+        ejecutar=_navegar_arbol,
+        datos_de_terceros=True,
     ),
     OperacionCapacidad(
         clave="lista_de_comprobacion",
@@ -199,8 +354,8 @@ CAPACIDAD = CapacidadBase(
     clave="documentos",
     nombre="Documentos",
     descripcion=(
-        "Lee los documentos que subes (PDF, fotos, escaneos) para el ámbito que los necesita, que comprueba cada "
-        "dato contra el texto del documento antes de proponértelo; y prepara listas de papeles y borradores."
+        "Lee los documentos que subes (PDF, fotos, escaneos), construye árboles jerárquicos de contratos y escritos "
+        "largos sin fragmentar cláusulas, y prepara listas de papeles y borradores."
     ),
     consentimiento="ninguno",
     operaciones=OPERACIONES,

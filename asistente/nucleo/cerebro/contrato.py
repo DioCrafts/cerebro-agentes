@@ -37,6 +37,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only (keeps this module free of i
     from asistente.nucleo.agent.evidence import EvidenceLedger
     from asistente.nucleo.agent.providers.base import LLMProvider
     from asistente.nucleo.decision.schemas import CaseState
+    from asistente.nucleo.gemelo.modelo import GemeloDigital
     from asistente.nucleo.modulos.acciones import AccionPendiente
 
 # --------------------------------------------------------------------------------------------------------------
@@ -48,7 +49,6 @@ MAX_PROFUNDIDAD_PETICIONES = 2  # a request may trigger a request, not more
 MAX_PETICIONES_POR_TURNO = 8
 MAX_CIFRAS_POR_INFORME = 60
 
-CLAVE_FISCAL = "fiscal"  # the tax specialist's key (the tax module's ``clave``)
 CLAVE_CEREBRO = "cerebro"  # the brain itself, when it answers without specialists
 
 _CLAVE_RE = r"^[a-z][a-z0-9_]{1,30}$"
@@ -64,7 +64,33 @@ TipoIntencion = Literal[
 ]
 OrigenIntencion = Literal["reglas", "modelo", "mixto", "respaldo"]
 EstadoInforme = Literal["ok", "sin_respuesta", "error", "denegado", "presupuesto"]
-Unidad = Literal["EUR", "EUR/mes", "EUR/año", "%", "kWh", "kW", "dias", "meses", "años", "unidades"]
+Unidad = Literal[
+    "EUR",
+    "EUR/mes",
+    "EUR/año",
+    "EUR/m2",
+    "EUR/kWh",
+    "EUR/kW·año",
+    "%",
+    "kWh",
+    "kW",
+    "m2",
+    "km",
+    "min",
+    "dias",
+    "meses",
+    "años",
+    "unidades",
+    "mg/dL",
+    "mmol/L",
+    "ng/mL",
+    "nmol/L",
+    "UI/L",
+    "mUI/L",
+    "pg/mL",
+    "g/dL",
+    "umol/L",
+]
 RutaRespuesta = Literal["directa", "paso_directo", "sintesis"]
 
 
@@ -182,6 +208,48 @@ class RespuestaPeticion(_Modelo):
     reutilizada: bool = False
 
 
+class ReferenciaArtefacto(_Modelo):
+    """Lightweight handle to a typed, versioned artifact stored on the turn's Blackboard (``Pizarra``)."""
+
+    id: str = Field(pattern=r"^art_[0-9]{1,4}$")
+    clave_logica: str = Field(min_length=1, max_length=80)
+    version: int = Field(default=1, ge=1)
+    productor: str = Field(pattern=_CLAVE_RE)
+    esquema: str = Field(min_length=1, max_length=80)
+    titulo: str = Field(min_length=1, max_length=200)
+    resumen: str = Field(default="", max_length=600)
+    visibilidad: list[str] | None = None
+
+
+class ArtefactoPizarra(_Modelo):
+    """Typed, versioned structured artifact published on ``Pizarra`` and passed by ``id`` without truncation."""
+
+    id: str = Field(pattern=r"^art_[0-9]{1,4}$")
+    clave_logica: str = Field(min_length=1, max_length=80)
+    version: int = Field(default=1, ge=1)
+    productor: str = Field(pattern=_CLAVE_RE)
+    esquema: str = Field(min_length=1, max_length=80)  # «ranking_inmuebles», «serie_biomarcadores», «curva_horaria»…
+    titulo: str = Field(min_length=1, max_length=200)
+    resumen: str = Field(default="", max_length=600)
+    datos: dict[str, Any] = Field(default_factory=dict)
+    cifras: list[Cifra] = Field(default_factory=list)
+    fragment_ids: list[str] = Field(default_factory=list)
+    # None = readable by any active specialist except segregated vaults; explicit list = strict domain ACL.
+    visibilidad: list[str] | None = None
+
+    def referencia(self) -> ReferenciaArtefacto:
+        return ReferenciaArtefacto(
+            id=self.id,
+            clave_logica=self.clave_logica,
+            version=self.version,
+            productor=self.productor,
+            esquema=self.esquema,
+            titulo=self.titulo,
+            resumen=self.resumen,
+            visibilidad=list(self.visibilidad) if self.visibilidad is not None else None,
+        )
+
+
 class InformeEspecialista(_Modelo):
     """One specialist's report on one encargo."""
 
@@ -193,9 +261,10 @@ class InformeEspecialista(_Modelo):
     cifras: list[Cifra] = Field(default_factory=list, max_length=MAX_CIFRAS_POR_INFORME)
     fragment_ids: list[str] = Field(default_factory=list)
     peticiones: list[PeticionDato] = Field(default_factory=list)
+    artefactos: list[ReferenciaArtefacto] = Field(default_factory=list)
     # Ids of the pending actions this specialist proposed (never executed: they wait for the user).
     acciones: list[str] = Field(default_factory=list)
-    # The tax specialist's verdict, when it ran its verifier: "verified" | "partially_verified" | … (AgentMode).
+    # The specialist's verification verdict, when it ran its domain verifier: "verified" | "partially_verified" | …
     modo: str | None = None
     avisos: list[str] = Field(default_factory=list)
     uso: dict[str, int] = Field(default_factory=dict)
@@ -324,11 +393,19 @@ class MemoriaNula:
 
 
 class ExpedienteCompartido:
-    """The user's case behind a lock: specialists running in parallel read and write it through here."""
+    """The user's Personal Digital Twin (``GemeloDigital``) and legacy ``CaseState`` behind a lock."""
 
-    def __init__(self, case: CaseState | None) -> None:
+    def __init__(self, case: CaseState | None, *, gemelo: GemeloDigital | None = None) -> None:
         self._lock = RLock()
         self._case = case
+        if gemelo is not None:
+            self._gemelo: GemeloDigital | None = gemelo
+        elif case is not None:
+            from asistente.nucleo.gemelo.modelo import GemeloDigital as _Gemelo
+
+            self._gemelo = _Gemelo.desde_case_state(case)
+        else:
+            self._gemelo = None
         self.cambiado = False
 
     @property
@@ -336,14 +413,40 @@ class ExpedienteCompartido:
         with self._lock:
             return self._case
 
+    @property
+    def gemelo(self) -> GemeloDigital | None:
+        with self._lock:
+            return self._gemelo
+
     def actualizar(self, funcion: Callable[[CaseState], CaseState]) -> CaseState:
-        """Apply ``funcion`` to the current case atomically (raises if there is no case)."""
+        """Apply ``funcion`` to the current case atomically and sync ``gemelo`` (raises if there is no case)."""
         with self._lock:
             if self._case is None:
                 raise ValueError("No hay expediente en esta conversación.")
             self._case = funcion(self._case)
+            from asistente.nucleo.gemelo.modelo import GemeloDigital as _Gemelo
+
+            nuevo_gemelo = _Gemelo.desde_case_state(self._case)
+            if self._gemelo is not None:
+                nuevo_gemelo.version = self._gemelo.version
+                for k, v in self._gemelo.entidades.items():
+                    nuevo_gemelo.entidades.setdefault(k, v)
+                for s_k, s_v in self._gemelo.series.items():
+                    nuevo_gemelo.series.setdefault(s_k, s_v)
+            self._gemelo = nuevo_gemelo
             self.cambiado = True
             return self._case
+
+    def actualizar_gemelo(self, funcion: Callable[[GemeloDigital], None]) -> GemeloDigital:
+        """Mutate ``gemelo`` atomically under the shared lock."""
+        with self._lock:
+            if self._gemelo is None:
+                from asistente.nucleo.gemelo.modelo import GemeloDigital as _Gemelo
+
+                self._gemelo = _Gemelo(gemelo_id="gemelo_conversacion")
+            funcion(self._gemelo)
+            self.cambiado = True
+            return self._gemelo
 
 
 class AccionesDelTurno:
@@ -388,6 +491,9 @@ class ContextoTurno:
     # to an external server. ``replace`` copies the Event by reference, so every copy of the turn shares it.
     # Read and set it through ``leyo_no_confiable``.
     marca_terceros: Event = field(default_factory=Event, repr=False, compare=False)
+    # CaMeL provenance guardian shared by reference across encargo copies: allows safe outbound calls with
+    # quarantined public fields (e.g. a street address for routing) while blocking exfiltration of secrets/PII.
+    guardian_camel: Any | None = field(default=None, repr=False, compare=False)
 
     @property
     def leyo_no_confiable(self) -> bool:
@@ -496,7 +602,11 @@ class InformeCerebro(_Modelo):
     ruta: RutaRespuesta
     informes: list[ResumenInforme] = Field(default_factory=list)
     peticiones: list[PeticionDato] = Field(default_factory=list)
+    artefactos: list[ReferenciaArtefacto] = Field(default_factory=list)
     puerta: ResultadoPuerta | None = None
+    avisos_puertas_dominio: list[str] = Field(default_factory=list)
+    sugiere_consejo: bool = False
+    expediente_consejo_id: str | None = None
     recuerdos_usados: list[str] = Field(default_factory=list)
     conversacion_id: str | None = None
     revisiones_sintesis: int = 0
@@ -512,7 +622,6 @@ EVENTO_PUERTA = "puerta"  # data: {"violaciones": n}
 
 __all__ = [
     "CLAVE_CEREBRO",
-    "CLAVE_FISCAL",
     "EVENTO_ESPECIALISTA",
     "EVENTO_PETICION",
     "EVENTO_PLAN",
@@ -523,6 +632,7 @@ __all__ = [
     "MAX_PETICIONES_POR_TURNO",
     "MAX_PROFUNDIDAD_PETICIONES",
     "AccionesDelTurno",
+    "ArtefactoPizarra",
     "AtribucionCifra",
     "BloqueMemoria",
     "Cifra",
@@ -543,6 +653,7 @@ __all__ = [
     "Pizarra",
     "ProveedorMemoria",
     "RecuerdoMemoria",
+    "ReferenciaArtefacto",
     "RespuestaPeticion",
     "ResultadoPuerta",
     "ResumenInforme",

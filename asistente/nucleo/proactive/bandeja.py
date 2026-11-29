@@ -120,9 +120,7 @@ def avisos_de_modulos(
 
 
 # Daily preparation a module needs before its per-case notices (e.g. reading the day's BOE for new calls
-# for aid): ``Ganchos.tarea_diaria`` (contract v2). For v1 modules the adapter also looks up the entry points
-# below by name in their package (kept for callers: ``modulos.ganchos.TAREAS_DIARIAS_V1``).
-TAREAS_DIARIAS: dict[str, str] = {"ayudas": "actualizar_convocatorias"}
+# for aid): declared via ``Ganchos.tarea_diaria``.
 
 
 def tarea_diaria_de(modulo: Modulo) -> Callable[[date], Any] | None:
@@ -158,7 +156,7 @@ def avisos_de_modulos_para_todos(
     """The module notices over every open case: ``{"modulos": {clave: creados}, "errores_modulos": n}``.
 
     With ``preparar`` (the daily runner), the daily task of every module that is on for at least one case
-    runs once first (see :data:`TAREAS_DIARIAS`); its outcome is under ``tareas_modulos``.
+    runs once first (via ``Ganchos.tarea_diaria``); its outcome is under ``tareas_modulos``.
     """
     from asistente.nucleo.modulos.ganchos import escribe_su_bandeja
 

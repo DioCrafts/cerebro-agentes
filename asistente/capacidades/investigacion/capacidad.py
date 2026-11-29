@@ -177,6 +177,88 @@ def _investigar(args: Any, contexto: ContextoPeticion) -> ResultadoCapacidad:
     )
 
 
+ENTRADA_ITERATIVA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "pregunta": {"type": "string", "minLength": 5, "maxLength": 1000},
+        "aspectos_objetivo": {
+            "type": "array",
+            "maxItems": 6,
+            "items": {"type": "string", "minLength": 3, "maxLength": 200},
+        },
+        "max_rondas": {"type": "integer", "minimum": 1, "maximum": 4},
+    },
+    "required": ["pregunta"],
+}
+
+SALIDA_ITERATIVA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "pregunta_anonimizada": {"type": "string"},
+        "rondas": {"type": "array"},
+        "fuentes_totales": {"type": "array"},
+        "encaje_local_gemelo": {"type": "object"},
+        "avisos": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["pregunta_anonimizada", "rondas", "fuentes_totales", "encaje_local_gemelo"],
+}
+
+
+def _investigar_iterativo(args: Any, contexto: ContextoPeticion) -> ResultadoCapacidad:
+    from asistente.capacidades.investigacion.iterativa import ejecutar_investigacion_iterativa
+
+    datos_args = dict(args or {})
+    pregunta = str(datos_args["pregunta"])
+    aspectos = list(datos_args.get("aspectos_objetivo") or [pregunta])
+    max_rondas = int(datos_args.get("max_rondas") or 2)
+
+    def _buscar_ronda(consultas: Any) -> list[dict[str, Any]]:
+        halladas: list[dict[str, Any]] = []
+        inv = investigador_por_defecto()
+        for q in consultas:
+            pet = PeticionInvestigacion(pregunta=str(q), profundidad="normal")
+            inf = inv.investigar(pet, proveedor=contexto.proveedor, user_id=usuario_del_contexto(contexto))
+            for f in inf.fuentes:
+                halladas.append(
+                    {
+                        "url": str(f.url or f.referencia or f.id),
+                        "titulo": str(f.titulo or f.id),
+                        "texto": str(inf.respuesta or ""),
+                    }
+                )
+        return halladas
+
+    res = ejecutar_investigacion_iterativa(
+        pregunta,
+        aspectos_objetivo=aspectos,
+        buscador_ronda=_buscar_ronda,
+        max_rondas=max_rondas,
+        restricciones_locales_gemelo=dict(contexto.perfil or {}),
+    )
+    payload = {
+        "pregunta_anonimizada": res.pregunta_anonimizada,
+        "rondas": [
+            {
+                "ronda": r.ronda,
+                "consultas_emitidas": list(r.consultas_emitidas),
+                "fuentes_nuevas": r.fuentes_nuevas,
+                "lagunas_detectadas": list(r.lagunas_detectadas),
+            }
+            for r in res.rondas
+        ],
+        "fuentes_totales": list(res.fuentes_totales),
+        "encaje_local_gemelo": dict(res.encaje_local_gemelo),
+        "avisos": list(res.avisos),
+    }
+    return ResultadoCapacidad(
+        datos=payload,
+        resumen=f"Investigación iterativa: {len(res.rondas)} ronda(s), {len(res.fuentes_totales)} fuente(s)",
+        citas=tuple(str(f.get("url") or f.get("titulo") or "") for f in res.fuentes_totales[:10]),
+        avisos=res.avisos,
+    )
+
+
 CAPACIDAD = CapacidadBase(
     clave=CLAVE,
     nombre="Investigar con fuentes",
@@ -196,6 +278,19 @@ CAPACIDAD = CapacidadBase(
             entrada=ENTRADA,
             salida=SALIDA,
             ejecutar=_investigar,
+            efecto="lectura",
+            proposito=PROPOSITO_SINTESIS,
+            datos_de_terceros=True,
+        ),
+        OperacionCapacidad(
+            clave="investigar_iterativo",
+            descripcion=(
+                "Ejecuta investigación profunda multi-salto anonimizando las consultas salientes, detectando lagunas "
+                "entre rondas y contrastando en local las restricciones privadas del Gemelo Digital."
+            ),
+            entrada=ENTRADA_ITERATIVA,
+            salida=SALIDA_ITERATIVA,
+            ejecutar=_investigar_iterativo,
             efecto="lectura",
             proposito=PROPOSITO_SINTESIS,
             datos_de_terceros=True,

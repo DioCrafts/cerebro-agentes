@@ -23,51 +23,28 @@ from asistente.nucleo.decision.schemas import CaseState, Fact, FactValueType
 logger = logging.getLogger(__name__)
 
 
-# Canonical fact vocabulary surfaced to the LLM, paired with the value type
-# we expect to receive. Anything the LLM emits in a non-matching slot is
-# either coerced when safe (e.g. "45000" → 45000.0) or dropped, so we never
-# persist a `categoria_contribuyente = True` style of nonsense fact.
-EXPECTED_FACT_TYPE: dict[str, FactValueType] = {
-    "residencia_fiscal": FactValueType.STRING,
-    "periodo_fiscal": FactValueType.STRING,
-    "tipo_renta": FactValueType.STRING,
-    "menciona_ingresos": FactValueType.BOOLEAN,
-    "importe_renta_aproximado": FactValueType.NUMBER,
-    "categoria_contribuyente": FactValueType.STRING,
-    "regimen_tributario": FactValueType.STRING,
-    "volumen_facturacion": FactValueType.NUMBER,
-    "actividad_economica": FactValueType.STRING,
-    "plantilla": FactValueType.NUMBER,
-    "alta_actividad_economica": FactValueType.BOOLEAN,
-    "fecha_inicio_actividad": FactValueType.STRING,
-    "regimen_cotizacion": FactValueType.STRING,
-    "periodicidad_iva": FactValueType.STRING,
-    "tema_tributario": FactValueType.STRING,
+# Domain-agnostic shared household/personal facts. Domain-specific facts (taxes, health,
+# real estate, energy, mortgage, benefits…) live in each `Modulo.hechos` declaration.
+SHARED_HOUSEHOLD_FACTS: dict[str, FactValueType] = {
+    "comunidad_autonoma": FactValueType.STRING,
+    "estado_civil": FactValueType.STRING,
+    "edad": FactValueType.NUMBER,
+    "grado_discapacidad": FactValueType.NUMBER,
+    "necesita_asistencia": FactValueType.BOOLEAN,
+    "num_descendientes": FactValueType.NUMBER,
+    "num_descendientes_menores_3": FactValueType.NUMBER,
+    "miembros_unidad_familiar": FactValueType.NUMBER,
 }
 
-# Fiscal-profile facts (family, income breakdown, deductions) that feed the IRPF
-# calculator. Declared next to the calculator input they map onto.
-from asistente.ambitos.fiscal.profile import ACTIVIDAD_FACT_TYPES, DETALLE_FACT_TYPES, PROFILE_FACT_TYPES  # noqa: E402
-
-EXPECTED_FACT_TYPE.update({name: FactValueType(kind) for name, kind in PROFILE_FACT_TYPES.items()})
-# Income and expenses of a self-employed activity (the profile bridge computes the net income from them).
-EXPECTED_FACT_TYPE.update({name: FactValueType(kind) for name, kind in ACTIVIDAD_FACT_TYPES.items()})
-
-# Structured facts (JSON text): accepted in the case, never asked from an extractor (see below).
-EXPECTED_FACT_TYPE.update({name: FactValueType(kind) for name, kind in DETALLE_FACT_TYPES.items()})
-
-KNOWN_FACT_NAMES: tuple[str, ...] = tuple(EXPECTED_FACT_TYPE.keys())
-# What the extractors may emit: every known fact except the structured ones, whose value is a
-# JSON document that free text from a model would not respect. Those are written by the
-# simulator and by the agent's ``registrar_hechos``, which validate them.
-EXTRACTOR_FACT_NAMES: tuple[str, ...] = tuple(name for name in KNOWN_FACT_NAMES if name not in DETALLE_FACT_TYPES)
+KNOWN_FACT_NAMES: tuple[str, ...] = tuple(SHARED_HOUSEHOLD_FACTS.keys())
+EXTRACTOR_FACT_NAMES: tuple[str, ...] = KNOWN_FACT_NAMES
 
 
 KNOWN_INTENTS = (
-    "declaracion_irpf",
-    "iva",
-    "autonomo",
-    "generic_tributary",
+    "consulta_general",
+    "planificacion",
+    "investigacion",
+    "accion",
     "unknown",
 )
 
@@ -96,7 +73,7 @@ class FactExtractor(Protocol):
 
 
 class RegexFactExtractor:
-    """Deterministic regex extractor; kept as a stable fallback."""
+    """Deterministic domain-agnostic regex extractor; kept as an offline fallback."""
 
     def extract(
         self,
@@ -104,7 +81,7 @@ class RegexFactExtractor:
         chat_history: list[dict[str, str]] | list[str],
         current_case_state: CaseState | None,
     ) -> ExtractionPayload:
-        del chat_history
+        del chat_history, current_case_state
         text = user_input.lower().strip()
         intent, confidence = self._detect_intent(text)
         facts = self._extract_facts(text)
@@ -112,285 +89,93 @@ class RegexFactExtractor:
 
     @staticmethod
     def _detect_intent(text: str) -> tuple[str, float]:
-        if re.search(r"\birpf\b|\brenta\b|declaraci[oó]n de la renta", text):
-            return "declaracion_irpf", 0.84
-        if re.search(r"\biva\b|modelo\s+303|modelo\s+390", text):
-            return "iva", 0.84
-        if re.search(r"aut[oó]nomo|autonoma|autónoma|alta en reta|cuota de autónomos", text):
-            return "autonomo", 0.81
-        if re.search(r"impuesto|hacienda|aeat|tribut", text):
-            return "generic_tributary", 0.62
+        if re.search(r"\bplanific|\bsimul|\boptimiz|\bcompar", text):
+            return "planificacion", 0.82
+        if re.search(r"\binvestig|\bbusca\b|\banaliza\b|\bestudia\b", text):
+            return "investigacion", 0.80
+        if re.search(r"\benv[ií]a|\bejecuta|\bredacta|\bprograma\b|\bagenda\b", text):
+            return "accion", 0.80
+        if len(text) >= 4:
+            return "consulta_general", 0.65
         return "unknown", 0.3
 
     @staticmethod
     def _extract_facts(text: str) -> list[Fact]:
         facts: list[Fact] = []
+        ccaa_map = {
+            "madrid": "Madrid",
+            "cataluña": "Cataluña",
+            "catalunya": "Cataluña",
+            "andalucía": "Andalucía",
+            "andalucia": "Andalucía",
+            "valencia": "Comunidad Valenciana",
+            "galicia": "Galicia",
+            "país vasco": "País Vasco",
+            "euskadi": "País Vasco",
+        }
+        for token, canonical in ccaa_map.items():
+            if token in text:
+                facts.append(
+                    Fact(
+                        fact_id="fact_comunidad_autonoma",
+                        name="comunidad_autonoma",
+                        value=canonical,
+                        value_type=FactValueType.STRING,
+                        source="user_input",
+                        confidence=0.85,
+                    )
+                )
+                break
 
-        if any(
-            token in text
-            for token in [
-                "residente en españa",
-                "residencia fiscal en españa",
-                "vivo en españa",
-            ]
-        ):
+        age_match = re.search(r"\btengo\s+(\d{2})\s+a[ñn]os\b", text)
+        if age_match:
             facts.append(
                 Fact(
-                    fact_id="fact_residencia_fiscal",
-                    name="residencia_fiscal",
-                    value="ES",
-                    value_type=FactValueType.STRING,
+                    fact_id="fact_edad",
+                    name="edad",
+                    value=float(age_match.group(1)),
+                    value_type=FactValueType.NUMBER,
                     source="user_input",
-                    confidence=0.82,
+                    confidence=0.85,
                 )
             )
-
-        year_match = re.search(r"\b(20\d{2})\b", text)
-        if year_match:
-            facts.append(
-                Fact(
-                    fact_id="fact_tax_year",
-                    name="periodo_fiscal",
-                    value=year_match.group(1),
-                    value_type=FactValueType.STRING,
-                    source="user_input",
-                    confidence=0.77,
-                )
-            )
-
-        if "ingres" in text or "rendimiento" in text:
-            facts.append(
-                Fact(
-                    fact_id="fact_income_mentioned",
-                    name="menciona_ingresos",
-                    value=True,
-                    value_type=FactValueType.BOOLEAN,
-                    source="user_input",
-                    confidence=0.75,
-                )
-            )
-
         return facts
 
 
 # --------------------------------------------------------------------------- #
-# OpenAI structured-output extractor (production default)
+# Structured-output extractor prompt (domain-agnostic shared household profile)
 # --------------------------------------------------------------------------- #
 
 
-_SYSTEM_PROMPT = """Eres un extractor de hechos fiscales para España (AEAT).
+_SYSTEM_PROMPT = """Eres el extractor de contexto personal y familiar compartido del Cerebro Central multi-agente.
 
-A partir del turno del usuario y del estado actual del caso, devuelves SIEMPRE
-un objeto JSON con dos partes:
+A partir del turno del usuario y del estado actual, devuelves SIEMPRE un objeto JSON con dos partes:
 
-1. `intent`: la intención fiscal principal del usuario en este turno
-   (declaracion_irpf | iva | autonomo | generic_tributary | unknown) y un
-   `intent_confidence` en [0, 1].
-2. `facts`: lista de hechos estructurados que el usuario menciona explícita
-   o inequívocamente. NUNCA inventes valores. Si dudas, NO incluyas el hecho.
+1. `intent`: la intención operativa principal del turno
+   (`consulta_general` | `planificacion` | `investigacion` | `accion` | `unknown`) y `intent_confidence` en [0, 1].
+2. `facts`: lista de hechos transversales del perfil personal/familiar que el usuario menciona explícitamente.
+   Los hechos específicos de cada dominio (salud, inmobiliario, energía, fiscalidad, sistema operativo, comunicaciones)
+   los gestionan sus propios especialistas y el Gemelo Digital Personal; aquí SOLO extraes el perfil transversal.
+   NUNCA inventes valores. Si dudas, NO incluyas el hecho.
 
-REGLA DE SLOT (crítica). Cada hecho tiene UN ÚNICO campo de valor permitido,
-y el resto deben ir a `null`. Si te equivocas de slot el hecho se descarta.
-
-  value_string  (texto/categoría/fecha):
-    residencia_fiscal           → "ES" | "OTHER" | código ISO ("PT", "DE"…)
-    periodo_fiscal              → año en 4 dígitos como texto, ej. "2024"
-    tipo_renta                  → "trabajo" | "actividad_economica" | "capital_mobiliario" | "capital_inmobiliario" | "ganancias_patrimoniales" | "otros"
-    categoria_contribuyente     → "autonomo" | "asalariado" | "sociedad" | "pensionista" | "estudiante" | "desempleado"
-    regimen_tributario          → "estimacion_directa_normal" | "estimacion_directa_simplificada" | "estimacion_objetiva" | "modulos"
-    actividad_economica         → texto libre breve ("consultoría informática", "bar de tapas"…)
-    fecha_inicio_actividad      → fecha ISO ("2024-01-15" si día explícito, "2024-01" si solo mes y año, "2024" si solo año)
-    regimen_cotizacion          → "RETA" | "general" | "asimilado" | etc.
-    periodicidad_iva            → "mensual" | "trimestral"
-    tema_tributario             → texto libre breve
-
-  value_number  (numérico):
-    importe_renta_aproximado    → euros, ej. 45000
-    volumen_facturacion         → euros anuales facturados
-    plantilla                   → número entero de empleados
-
-  value_boolean  (sí/no):
-    menciona_ingresos           → true si el usuario menciona ingresos/rendimientos
-    alta_actividad_economica    → true si el usuario está dado de alta en actividad económica
-
-PERFIL FISCAL (mismos slots; emítelos solo si el usuario da el dato):
+REGLA DE SLOT: cada hecho usa únicamente el slot de su tipo (`value_string`, `value_number` o `value_boolean`) y deja
+el resto en `null`:
 
   value_string:
-    comunidad_autonoma                  → nombre de la comunidad ("Madrid", "Cataluña", "Andalucía"…)
-    estado_civil                        → "soltero" | "casado" | "pareja_de_hecho" | "separado" | "divorciado" | "viudo"
+    comunidad_autonoma          → comunidad o región de residencia habitual ("Madrid", "Cataluña", "Andalucía"…)
+    estado_civil                → "soltero" | "casado" | "pareja_de_hecho" | "separado" | "divorciado" | "viudo"
 
-  value_number (importes anuales en euros; recuentos como enteros):
-    edad                                → años cumplidos
-    grado_discapacidad                  → porcentaje reconocido (33, 65…)
-    num_descendientes                   → hijos a cargo (0 si dice que no tiene)
-    num_descendientes_menores_3         → de ellos, menores de tres años
-    num_ascendientes_mayores_65         → padres/abuelos mayores de 65 que conviven y dependen de él
-    num_ascendientes_mayores_75         → de ellos, mayores de 75
-    num_descendientes_discapacidad      → hijos a cargo con discapacidad reconocida del 33 % o más (a cualquier edad)
-    num_descendientes_discapacidad_65   → de ellos, con discapacidad del 65 % o más o con incapacidad declarada judicialmente
-    num_descendientes_asistencia        → hijos con discapacidad del 33 % al 64 % que necesitan ayuda de terceras personas o tienen movilidad reducida
-    num_ascendientes_discapacidad       → padres/abuelos con discapacidad del 33 % o más que conviven y dependen de él (de cualquier edad)
-    num_ascendientes_discapacidad_65    → de ellos, con discapacidad del 65 % o más o con incapacidad declarada judicialmente
-    num_ascendientes_asistencia         → padres/abuelos con discapacidad del 33 % al 64 % que necesitan ayuda de terceras personas o tienen movilidad reducida
-    num_ascendientes_discapacidad_hasta_65 → de los padres/abuelos con discapacidad, los que tienen 65 años o menos
-    num_declaraciones_mismos_ascendientes → declaraciones (incluida la suya) que aplican el mínimo por los mismos padres/abuelos (p. ej. 2 si un hermano también convive con ellos)
-    rendimiento_trabajo_bruto           → salario bruto anual
-    cotizaciones_seguridad_social       → cotizaciones a la Seguridad Social pagadas por el trabajador
-    retenciones                         → IRPF retenido en el año
-    rendimiento_actividad_neto          → beneficio neto anual de la actividad económica
-    rendimiento_alquiler_neto           → rendimiento neto de inmuebles alquilados, YA con la reducción aplicada
-    rendimiento_alquiler_vivienda_sin_reducir → alquiler de vivienda cobrado menos gastos, ANTES de la reducción
-    arrendamiento_fecha_contrato        → fecha de firma del contrato de alquiler (AAAA-MM-DD)
-    arrendamiento_gran_tenedor          → el arrendador es gran tenedor
-    arrendamiento_primer_alquiler       → es la primera vez que alquila esa vivienda
-    arrendamiento_variacion_renta       → % de variación de la renta respecto del contrato anterior (-6 = la bajó un 6 %)
-    arrendamiento_mismo_inquilino       → nuevo contrato con el mismo inquilino al acabar el plazo
-    arrendamiento_renta_bajo_indice     → la renta queda por debajo del índice de precios de referencia
-    arrendamiento_zona_tensionada       → la vivienda está en zona de mercado residencial tensionado
-    arrendamiento_inquilino_joven       → el inquilino tiene entre 18 y 35 años
-    arrendamiento_alquiler_social       → alquilada a una Administración o entidad sin fines lucrativos para alquiler social, o con renta limitada
-    arrendamiento_vivienda_rehabilitada → rehabilitada en los dos años anteriores al contrato
-    arrendamiento_prorroga_tacita       → el contrato está en prórroga tácita
-    rendimiento_capital_mobiliario      → intereses y dividendos
-    rendimientos_negativos_pendientes   → rendimientos del ahorro negativos de años anteriores aún sin compensar
-    perdidas_patrimoniales_pendientes   → pérdidas patrimoniales de años anteriores aún sin compensar
-    ganancias_patrimoniales             → ganancias (o pérdidas, en negativo) por ventas de acciones, fondos, inmuebles…
-    aportacion_plan_pensiones           → aportado por él a planes de pensiones en el año
-    contribucion_empresa_plan_pensiones → aportado por su empresa
-    donativos                           → donado a ONG/fundaciones en el año
-    pagos_vivienda_habitual_pre2013     → pagado en el año por la hipoteca de una vivienda habitual comprada antes de 2013
-    gastos_guarderia                    → pagado a guarderías en el año
-
-    alquiler_vivienda_habitual          → alquiler pagado en el año por su vivienda habitual
-    gastos_escolaridad                  → pagado por escolaridad de los hijos (colegio privado no concertado, guardería)
-    gastos_ensenanza_idiomas            → pagado por clases de idiomas de los hijos
-    gastos_uniformes_escolares          → pagado por uniformes escolares
-    cotizaciones_empleada_hogar         → cotizaciones a la Seguridad Social pagadas por una empleada de hogar
-    hijos_nacidos_ultimos_3_ejercicios  → hijos nacidos o adoptados este año o en los dos anteriores
-    base_imponible_resto_unidad_familiar → base imponible (rentas netas) del cónyuge y demás miembros de la unidad familiar
-    miembros_unidad_familiar            → número de miembros de la unidad familiar
-    num_hijos_gastos_educativos         → hijos escolarizados por los que paga libros, clases o colegio
-    num_hijos_primer_ciclo_infantil     → hijos en el primer ciclo de educación infantil (0-3 años)
-    edad_conyuge                        → edad del cónyuge
-    grado_discapacidad_conyuge          → porcentaje de discapacidad reconocido al cónyuge
-    num_familiares_discapacidad_65_a_cargo → TOTAL de ascendientes y descendientes a su cargo con discapacidad del 65 % o más
-    num_personas_acogidas_mayores_o_discapacidad → mayores de 65 o personas con discapacidad, sin parentesco cercano, que acoge sin cobrar
-    habitantes_municipio                → número de habitantes del municipio donde vive
-    dias_alquiler_vivienda_habitual     → días del año con el contrato de alquiler de su vivienda en vigor
-    dias_acogimiento                    → días del año de convivencia con los menores acogidos
-    dias_desempleo                      → días del año inscrito como demandante de empleo
-    num_declaraciones_mismo_alquiler    → declaraciones (incluida la suya) con derecho a deducir por el mismo alquiler
-    num_declaraciones_misma_vivienda    → declaraciones (incluida la suya) con derecho a deducir por la compra u obras de la misma vivienda
-    ejercicio_viudedad                  → año en que enviudó
-    ejercicio_adquisicion_vivienda      → año en que compró su vivienda habitual
-    ejercicio_traslado_residencia       → año en que trasladó su residencia al municipio o a la comunidad
-    gastos_instalaciones_renovables     → de los gastos de eficiencia energética, lo pagado en instalaciones de energía renovable o autoconsumo
-    gastos_deporte                      → cuotas de gimnasio, clubes o federaciones deportivas
-    gastos_cultura                      → entradas, abonos o cuotas de actividades culturales
-    gastos_honorarios_sanitarios        → honorarios de médicos y otros profesionales sanitarios, SIN dentista ni salud mental
-    gastos_salud_bucodental             → dentista y ortodoncia
-    gastos_salud_mental                 → psicólogo o psiquiatra
-    gastos_optica                       → gafas graduadas, lentillas, prótesis y aparatos similares
-    gastos_enfermedades_raras           → gastos por una enfermedad rara
-    gastos_ela                          → gastos por esclerosis lateral amiotrófica (ELA)
-    pagos_adquisicion_vivienda          → pagado en el año por la compra de su vivienda habitual (capital y gastos, SIN intereses)
-    pagos_rehabilitacion_vivienda       → pagado en el año por rehabilitar su vivienda habitual (SIN intereses)
-    intereses_prestamo_vivienda         → intereses pagados en el año por el préstamo de su vivienda habitual
-    donativos_medio_ambiente            → donado a entidades de defensa del medio ambiente
-    donativos_cultura_patrimonio        → donado a cultura o patrimonio histórico
-    donativos_investigacion             → donado a investigación, desarrollo, innovación o universidades
-    donativos_cooperacion_fines_sociales → donado a cooperación al desarrollo, lucha contra la pobreza o discapacidad
-    donativos_lengua_propia             → donado al fomento de la lengua propia de la comunidad
-    donativos_fundaciones_autonomicas   → donado a fundaciones inscritas en el registro de la comunidad
-    gastos_veterinarios                 → gastos veterinarios de sus animales de compañía
-    adquisicion_vehiculo_electrico      → pagado en el año por comprar un vehículo eléctrico
-    inversion_economia_social           → invertido en cooperativas, sociedades laborales u otras entidades de economía social
-    actividad_ingresos_integros         → autónomos: ingresos anuales de la actividad, sin IVA
-    actividad_seguridad_social_autonomo → autónomos: cuotas de autónomos (RETA) pagadas en el año
-    actividad_suministros               → autónomos: gasto anual de la actividad en luz, agua, gas, teléfono e internet, sin IVA
-    actividad_alquileres                → autónomos: alquiler anual del local u oficina de la actividad, sin IVA
-    actividad_servicios_profesionales   → autónomos: pagado en el año a gestoría, asesoría y otros profesionales, sin IVA
-    actividad_otros_gastos              → autónomos: resto de gastos anuales de la actividad, sin IVA
-    actividad_amortizaciones            → autónomos: amortización anual de equipos, vehículos y otros bienes de la actividad
-    actividad_rendimientos_irregulares  → autónomos: parte del beneficio del año generada en más de dos años o por indemnización por cese, subvención de capital o premio (solo si el usuario lo dice así)
-    num_pagadores_trabajo               → número de pagadores de rendimientos del trabajo en el año
-    importe_segundo_y_restantes_pagadores → cobrado en bruto de todos los pagadores salvo el principal
+  value_number:
+    edad                        → años cumplidos
+    grado_discapacidad          → porcentaje reconocido (0, 33, 65…)
+    num_descendientes           → personas/hijos dependientes a cargo
+    num_descendientes_menores_3 → de ellos, menores de 3 años
+    miembros_unidad_familiar    → número total de miembros del hogar
 
   value_boolean:
-    necesita_asistencia                 → true si el usuario, con discapacidad reconocida, necesita ayuda de terceras personas o tiene movilidad reducida
-    necesita_asistencia_conyuge         → true si su cónyuge, con discapacidad reconocida, necesita ayuda de terceras personas o tiene movilidad reducida
-    familia_numerosa                    → true si tiene título de familia numerosa
-    familia_numerosa_especial           → true si el título es de categoría especial
-    familia_monoparental                → true si es familia monoparental
-    hijos_nacidos_en_el_ejercicio       → hijos nacidos o adoptados en el año
-    gastos_libros_texto                 → pagado en el año en libros de texto y material escolar
-    gastos_cuidado_familiares           → pagado a cuidadores, guarderías o centros por cuidar hijos, mayores o personas con discapacidad
-    num_familiares_discapacidad_a_cargo → TOTAL de ascendientes y descendientes con discapacidad que dependen de él; si dice cuáles son hijos y cuáles padres o abuelos, emite además num_descendientes_discapacidad y num_ascendientes_discapacidad
-    menores_acogidos                    → menores en acogimiento familiar
-    hijos_adoptados_en_el_ejercicio     → hijos adoptados en el año
-    donativos_autonomicos               → TOTAL donado en el año a las entidades que incentiva su comunidad autónoma
-    inversion_vivienda_habitual         → TOTAL pagado en el año por comprar o rehabilitar su vivienda habitual, intereses incluidos
-    inversion_empresas_nueva_creacion   → invertido en acciones o participaciones de empresas nuevas
-    gastos_eficiencia_energetica        → TOTAL pagado en obras de mejora energética de su vivienda habitual (aislamiento, ventanas, calderas, renovables…)
-    gastos_salud                        → TOTAL de gastos sanitarios no cubiertos por un seguro (honorarios médicos, dentista, gafas…); si detalla el tipo, emite además la parte (gastos_salud_bucodental, gastos_optica…)
-    gastos_deporte_cultura              → TOTAL de gastos de deporte y de cultura; si los distingue, emite además gastos_deporte o gastos_cultura
-    viudedad                            → true si es viudo o viuda
-    vivienda_en_municipio_rural         → true si la vivienda que compra está en un municipio rural o en riesgo de despoblación
-    municipio_rural_o_despoblacion      → true si vive en un municipio pequeño, rural o en riesgo de despoblación
-    progenitores_trabajan               → true si él y, si lo hay, el otro progenitor o cónyuge trabajan (por cuenta ajena o propia) de alta en la Seguridad Social o mutualidad
-    victima_violencia_genero            → true si tiene reconocida la condición de víctima de violencia de género
-    victima_terrorismo                  → true si tiene reconocida la condición de víctima del terrorismo
-    vivienda_protegida                  → true si su vivienda habitual es de protección pública
-    vivienda_nueva_construccion         → true si la vivienda que compra es de nueva construcción
-    primera_vivienda                    → true si es la primera vivienda que tiene en propiedad
-    bienes_en_el_extranjero             → true si tiene cuentas, valores o inmuebles fuera de España
-    es_autonomo                         → true si trabaja por cuenta propia (autónomo)
-    actividad_profesional               → true si su actividad es profesional (abogado, médico, programador, diseñador…); false si es empresarial (comercio, hostelería, taller…)
-    actividad_cumple_requisitos_dependiente → true SOLO si el usuario afirma que factura todo a un único cliente no vinculado (o es TRADE), sin sueldo aparte y con retención en casi todos sus ingresos
-    actividad_reduccion_inicio          → true SOLO si el usuario afirma que empezó la actividad sin haber ejercido ninguna el año anterior y este es su primer año con beneficio o el siguiente
-    pension_compensatoria_o_anualidades → true si cobra pensión compensatoria o anualidades por alimentos no exentas
-    pagador_no_obligado_a_retener       → true si algún pagador no estaba obligado a retener
-    trabajo_tipo_fijo_retencion         → true si cobró rendimientos del trabajo con tipo fijo de retención (consejero, cursos…)
-    pensiones_procedimiento_especial    → true si solo cobra pensiones con retención fijada por el procedimiento especial
-    ganancias_sometidas_a_retencion     → true si sus ganancias patrimoniales tenían retención (fondos)
-    alta_autonomo_en_el_ejercicio       → true si estuvo de alta como autónomo en algún momento del año
-    deduccion_doble_imposicion_internacional → true si tiene derecho a la deducción por doble imposición internacional
-    aportaciones_patrimonio_protegido   → true si aportó a un patrimonio protegido de una persona con discapacidad
-    beneficiario_ingreso_minimo_vital   → true si cobra el IMV o vive en una unidad de convivencia que lo cobra
+    necesita_asistencia         → true si requiere ayuda de terceras personas o movilidad reducida
 
-  value_string:
-    actividad_ceuta_melilla             → "ceuta" o "melilla" si desarrolla su actividad en una de esas ciudades
-
-  "gano 38.000 brutos al año, vivo en Valencia, tengo dos hijos, uno de 2 años"
-    → rendimiento_trabajo_bruto value_number=38000 · comunidad_autonoma value_string="Comunidad Valenciana"
-    → residencia_fiscal value_string="ES" · num_descendientes value_number=2 · num_descendientes_menores_3 value_number=1
-
-EJEMPLOS de mapeo concreto (sigue el mismo patrón):
-
-  Usuario: "soy autónomo y facturo 45.000€ haciendo consultoría informática"
-    → categoria_contribuyente value_string="autonomo"
-    → volumen_facturacion       value_number=45000
-    → menciona_ingresos         value_boolean=true
-    → actividad_economica       value_string="consultoría informática"
-    → alta_actividad_economica  value_boolean=true
-
-  Usuario: "vivo en Madrid, empecé la actividad en enero de 2024, ejercicio 2024"
-    → residencia_fiscal         value_string="ES"
-    → fecha_inicio_actividad    value_string="2024-01"
-    → periodo_fiscal            value_string="2024"
-    → alta_actividad_economica  value_boolean=true
-
-  Usuario: "tributo en estimación directa simplificada y no tengo empleados"
-    → regimen_tributario        value_string="estimacion_directa_simplificada"
-    → plantilla                 value_number=0
-
-REGLAS GENERALES:
-- "vivo en Madrid", "soy de Sevilla", "estoy en Bilbao" → residencia_fiscal=ES.
-- "vivo en Berlín", "soy residente en Portugal" → residencia_fiscal=OTHER (o el código ISO si claro).
-- Solo emite `periodo_fiscal` cuando el usuario habla del **ejercicio fiscal** de la consulta (renta 2024, IRPF 2025, campaña 2023). No lo confundas con `fecha_inicio_actividad`.
-- Si un dato es ambiguo no lo emitas. Mejor ningún hecho que un hecho incorrecto.
-- No repitas hechos que ya estén en `current_case_state.facts` salvo que el usuario los corrija explícitamente.
-- Si el turno es vacío, off-topic o no aporta hechos nuevos, devuelve `facts: []` e `intent` con el valor más cercano (o `unknown`)."""
+Si el turno no aporta hechos nuevos de esta lista transversal, devuelve `facts: []`."""
 
 
 _RESPONSE_SCHEMA: dict[str, Any] = {
@@ -562,10 +347,10 @@ class OpenAIFactExtractor:
         facts: list[Fact] = []
         for raw in raw_facts:
             name = raw.get("name")
-            if name not in EXPECTED_FACT_TYPE or name in DETALLE_FACT_TYPES:
+            if not isinstance(name, str) or name not in SHARED_HOUSEHOLD_FACTS:
                 continue
 
-            expected = EXPECTED_FACT_TYPE[name]
+            expected = SHARED_HOUSEHOLD_FACTS[name]
             value = _coerce_value(
                 expected=expected,
                 value_string=raw.get("value_string"),

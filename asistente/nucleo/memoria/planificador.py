@@ -21,7 +21,7 @@ A decision covers its narrower ámbitos (``fiscal`` every tax lever, ``hipoteca`
 ``rechazo`` and ``restriccion`` exclude a filing mode or a way of repaying: «ya lo hice» about a filing mode
 means the user files that way, not that they reject it.
 
-**Rule for the request's own values** (the same as :mod:`asistente.nucleo.memoria.optimizador`): the request can
+**Rule for the request's own values** (the same as :mod:`asistente.ambitos.fiscal.memoria_optimizador`): the request can
 only add restrictions; a decision in force always holds, even against a figure of the request (a cap, a
 planned donation, a maximum contribution). The user lifts it by saying so now: in the chat the agent records
 it with ``registrar_decision`` (checked against the user's literal words; the new decision about the same
@@ -39,14 +39,40 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
-from asistente.ambitos.fiscal.calculo.optimizador import MODALIDAD_DESCARTADA
 from asistente.nucleo.memoria import reloj
-from asistente.nucleo.memoria.modelo import Decision, evaluar
-from asistente.nucleo.memoria.optimizador import _bloqueo, _razon
+from asistente.nucleo.memoria.ambitos import etiqueta
+from asistente.nucleo.memoria.modelo import BLOQUEAN_OPTIMIZADOR, Decision, Evaluacion, cubre, evaluar, fecha_es
 from asistente.nucleo.memoria.servicio import decisiones_del_caso
 from asistente.nucleo.planificador.modelos import NOMBRES_PALANCAS, EntradaPlan, PlanHogar, RestriccionesPlan
 from asistente.nucleo.planificador.motor import planificar
 from asistente.plataforma import settings
+
+_MODALIDAD_DESCARTADA = {
+    "conjunta": "No se ha comparado la declaración conjunta (excluida en la petición).",
+    "individual": "No se han comparado las declaraciones individuales (excluidas en la petición).",
+}
+
+
+def _razon(decision: Decision) -> str:
+    texto = f"el {fecha_es(decision.fecha.date())} nos dijiste «{decision.razon}»"
+    if decision.caducidad is not None:
+        texto += f" (lo tendré en cuenta hasta el {fecha_es(decision.caducidad)})"
+    return texto
+
+
+def _bloqueo(decisiones: list[tuple[Decision, Evaluacion]], ambito: str) -> tuple[Decision | None, list[str]]:
+    notas: list[str] = []
+    for decision, evaluacion in decisiones:
+        if decision.tipo not in BLOQUEAN_OPTIMIZADOR or not cubre(decision.ambito, ambito):
+            continue
+        if evaluacion.vigente:
+            return decision, []
+        if evaluacion.estado in ("reabrible", "caducada"):
+            notas.append(
+                f"El {fecha_es(decision.fecha.date())} nos dijiste «{decision.razon}» sobre «{etiqueta(decision.ambito)}», "
+                f"pero {evaluacion.motivo}: el plan vuelve a tenerlo en cuenta. Si sigue sin interesarte, dilo."
+            )
+    return None, notas
 
 # Planner lever -> the ámbito a decision must cover to exclude it.
 PALANCAS_PLANIFICADOR: dict[str, str] = {
@@ -187,11 +213,11 @@ def aplicar_al_plan(plan: PlanHogar, ajuste: AjustePlan) -> PlanHogar:
         if clave in ("amortizar_hipoteca", *MODALIDADES_HIPOTECA):
             return plan.hipoteca is not None
         if clave in TRIBUTACION:
-            return MODALIDAD_DESCARTADA[clave] in plan.supuestos
+            return _MODALIDAD_DESCARTADA[clave] in plan.supuestos
         return True
 
     primeros = ajuste.supuestos(aplica)
-    genericas = {MODALIDAD_DESCARTADA[t] for t in ajuste.tributacion}
+    genericas = {_MODALIDAD_DESCARTADA[t] for t in ajuste.tributacion}
     resto = [s for s in plan.supuestos if s not in primeros and s not in genericas]
     return plan.model_copy(update={"supuestos": [*primeros, *resto]})
 

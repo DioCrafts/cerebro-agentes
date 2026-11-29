@@ -36,8 +36,12 @@ from datetime import date
 import logging
 from pathlib import Path
 import re
-from typing import Any
+from typing import Any, Literal
 
+from asistente.capacidades.navegador.commit_gate import (
+    clasificar_accion_transaccional,
+    es_url_publica_segura,
+)
 from asistente.capacidades.navegador.ejecutor import (
     Ejecutor,
     PasoEjecutado,
@@ -147,24 +151,34 @@ class MisionError(ValueError):
     """A mission that cannot be accepted (message in Spanish)."""
 
 
+ModoExploracion = Literal["estricto_sede", "web_abierta"]
+
+
 @dataclass(frozen=True)
 class Mision:
-    """What the USER asked for: the objective and the data they gave for it (label -> value)."""
+    """What the USER asked for: the objective, the data they gave for it, and the exploration policy."""
 
     objetivo: str
     datos: Mapping[str, str] = field(default_factory=dict)
+    modo_exploracion: ModoExploracion = "estricto_sede"
 
     def a_parametros(self) -> dict[str, Any]:
-        return {"objetivo": self.objetivo, "datos": dict(self.datos)}
+        salida: dict[str, Any] = {"objetivo": self.objetivo, "datos": dict(self.datos)}
+        if self.modo_exploracion != "estricto_sede":
+            salida["modo_exploracion"] = self.modo_exploracion
+        return salida
 
 
 def validar_mision(crudos: Mapping[str, Any]) -> Mision:
     """A mission from the user's request. Raises :class:`MisionError` (Spanish)."""
     if not isinstance(crudos, Mapping):
         raise MisionError("La misión debe ser un objeto con «objetivo» y, si hace falta, «datos».")
-    sobran = sorted(set(crudos) - {"objetivo", "datos"})
+    sobran = sorted(set(crudos) - {"objetivo", "datos", "modo_exploracion"})
     if sobran:
         raise MisionError(f"Campos que una misión no admite: {', '.join(sobran)}.")
+    modo_crudo = crudos.get("modo_exploracion", "estricto_sede")
+    if modo_crudo not in ("estricto_sede", "web_abierta"):
+        raise MisionError("«modo_exploracion» debe ser «estricto_sede» o «web_abierta».")
     objetivo = crudos.get("objetivo")
     if not isinstance(objetivo, str) or _CONTROL.search(objetivo):
         raise MisionError("Escribe el objetivo como texto.")
@@ -182,13 +196,13 @@ def validar_mision(crudos: Mapping[str, Any]) -> Mision:
             raise MisionError(
                 "No des contraseñas, PIN, códigos ni datos de pago: inicias sesión tú en la ventana del navegador."
             )
-        if isinstance(valor, bool) or not isinstance(valor, str | int | float | date):
+        if isinstance(valor, bool) or not isinstance(valor, (str, int, float, date)):
             raise MisionError(f"El dato «{nombre}» debe ser un texto, un número o una fecha.")
         texto = valor.isoformat() if isinstance(valor, date) else str(valor).strip()
         if not texto or len(texto) > MAX_VALOR or _CONTROL.search(texto):
             raise MisionError(f"El dato «{nombre}» está vacío, es demasiado largo o tiene caracteres no válidos.")
         datos[nombre.strip()] = texto
-    return Mision(objetivo=objetivo, datos=datos)
+    return Mision(objetivo=objetivo, datos=datos, modo_exploracion=modo_crudo)
 
 
 def _formas_de(valor: str) -> set[str]:
@@ -213,12 +227,30 @@ def valor_permitido(valor: str, mision: Mision) -> bool:
     return len(normal) >= 3 and normal in normalizar_texto(mision.objetivo)
 
 
-def problemas_pulsar(info: Mapping[str, Any], origenes: Iterable[str]) -> list[str]:
+def problemas_pulsar(
+    info: Mapping[str, Any],
+    origenes: Iterable[str],
+    *,
+    modo_exploracion: ModoExploracion = "estricto_sede",
+) -> list[str]:
     """Why the mission must not click this element (empty: it may)."""
     problemas: list[str] = []
     visible = str(info.get("texto") or "")
     if not info.get("visible", True):
         problemas.append("el elemento no es visible")
+
+    href = str(info.get("href") or "")
+    if modo_exploracion == "web_abierta":
+        url_destino = href if href and not href.startswith(("#", "javascript:", "blob:", "data:")) else ""
+        veredicto = clasificar_accion_transaccional(info, url_destino=url_destino)
+        if not veredicto.permitido:
+            problemas.append(veredicto.motivo)
+        if info.get("formaction"):
+            segura, motivo = es_url_publica_segura(str(info.get("formaction")))
+            if not segura:
+                problemas.append(f"formaction bloqueado: {motivo}")
+        return problemas
+
     if cambia_estado(visible):
         problemas.append(
             f"«{visible[:80]}» cambiaría algo (enviar, firmar, pagar, aceptar…): no se pulsa; si es el final del "
@@ -229,7 +261,6 @@ def problemas_pulsar(info: Mapping[str, Any], origenes: Iterable[str]) -> list[s
         problemas.append("es un botón que envía un formulario: no se pulsa")
     if info.get("formaction"):
         problemas.append("el botón envía datos a otra dirección")
-    href = str(info.get("href") or "")
     if href and not href.startswith(("#", "javascript:", "blob:", "data:")):
         if origen_de(href) not in set(origenes):
             problemas.append("el enlace lleva fuera de los sitios permitidos")
@@ -247,7 +278,7 @@ def problemas_rellenar(info: Mapping[str, Any], valor: str, mision: Mision) -> l
         problemas.append(f"no es un campo de texto ({info.get('tipo_efectivo')})")
     if len(valor) > MAX_VALOR or _CONTROL.search(valor):
         problemas.append("el valor es demasiado largo o tiene caracteres no válidos")
-    elif not valor_permitido(valor, mision):
+    elif mision.modo_exploracion == "estricto_sede" and not valor_permitido(valor, mision):
         problemas.append(
             "ese valor no lo ha escrito el usuario en el objetivo ni en sus datos: no se escribe nada que venga "
             "de la página o que no haya dado él"
@@ -521,7 +552,9 @@ class EjecutorAgente(Ejecutor):
         texto = str(info.get("texto") or "")
 
         if accion == "pulsar":
-            problemas = problemas_pulsar(info, self.politica.origenes)
+            problemas = problemas_pulsar(
+                info, self.politica.origenes, modo_exploracion=self.mision.modo_exploracion
+            )
             if problemas:
                 raise _FalloPasoError("rechazado", "; ".join(problemas))
             elemento.click()
@@ -559,7 +592,9 @@ class EjecutorAgente(Ejecutor):
         if accion == "descargar":
             if self.sitio.descarga is None:
                 raise _FalloPasoError("rechazado", "en este sitio no se descarga ningún fichero")
-            problemas = problemas_pulsar(info, self.politica.origenes)
+            problemas = problemas_pulsar(
+                info, self.politica.origenes, modo_exploracion=self.mision.modo_exploracion
+            )
             if problemas:
                 raise _FalloPasoError("rechazado", "; ".join(problemas))
             self._descargar(pagina, elemento, resultado, tmp)

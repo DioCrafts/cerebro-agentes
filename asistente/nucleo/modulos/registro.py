@@ -44,14 +44,11 @@ from asistente.nucleo.modulos.contrato import (
     Modulo,
     TipoHecho,
 )
-from asistente.nucleo.modulos.ganchos import Ganchos, PuenteAmbito, es_v2, ganchos_de
+from asistente.nucleo.modulos.ganchos import Ganchos, PuenteAmbito, ganchos_de
 from asistente.plataforma import settings
 
 logger = logging.getLogger(__name__)
 
-# The tax module's key: kept for callers; the core no longer tells it apart by key (``Ganchos.obligatorio``,
-# ``GanchosAgente.directas``, ``GanchosBandeja``).
-FISCAL = "fiscal"
 PAQUETE = "asistente.ambitos"
 # Capabilities whose package also exposes a ``MODULO`` (their chat front: specialist, notices, switch).
 PAQUETE_CAPACIDADES = "asistente.capacidades"
@@ -75,10 +72,10 @@ def obligatorios(modulos: Iterable[Modulo]) -> frozenset[str]:
 
 
 def hechos_compartidos() -> frozenset[str]:
-    """Facts the core defines (the tax profile vocabulary): modules read them and never redefine them."""
-    from asistente.nucleo.decision.fact_extractor import EXPECTED_FACT_TYPE
+    """Cross-domain personal/household facts shared across modules."""
+    from asistente.nucleo.decision.fact_extractor import SHARED_HOUSEHOLD_FACTS
 
-    return frozenset(EXPECTED_FACT_TYPE)
+    return frozenset(SHARED_HOUSEHOLD_FACTS)
 
 
 @dataclass
@@ -155,9 +152,6 @@ def problemas_de(modulo: Any, *, paquete: str | None = None) -> list[str]:
     except Exception as exc:  # a v1 attribute of the wrong shape
         return [f"ganchos no válidos: {type(exc).__name__}: {exc}"]
     directas = frozenset(ganchos.agente.directas)
-    if not es_v2(modulo) and clave == FISCAL:
-        # v1 compatibility: a v1 tax module kept the names its tools always had (v2 declares direct tools).
-        directas |= {h.spec.name for h in modulo.herramientas or () if isinstance(h, HerramientaModulo)}
     compartidos = hechos_compartidos()
     vistos: set[str] = set()
     for hecho in modulo.hechos or ():
@@ -172,7 +166,9 @@ def problemas_de(modulo: Any, *, paquete: str | None = None) -> list[str]:
             problemas.append(f"{nombre}: tipo desconocido {hecho.tipo!r}")
         if nombre in compartidos:
             continue  # declared to say the module reads it; the core keeps its own definition
-        if not isinstance(nombre, str) or not _NOMBRE_RE.match(nombre) or not nombre.startswith(f"{clave}_"):
+        if not isinstance(nombre, str) or not _NOMBRE_RE.match(nombre) or (
+            not ganchos.nombres_sin_prefijo and not nombre.startswith(f"{clave}_")
+        ):
             problemas.append(f"el hecho {nombre!r} debe empezar por {clave}_ (o ser un hecho compartido del núcleo)")
         if not _texto(hecho.etiqueta):
             problemas.append(f"{nombre}: etiqueta vacía")
@@ -188,7 +184,9 @@ def problemas_de(modulo: Any, *, paquete: str | None = None) -> list[str]:
         if nombre in herramientas:
             problemas.append(f"herramienta repetida: {nombre}")
         herramientas.add(nombre)
-        if nombre not in directas and (not _NOMBRE_RE.match(nombre) or not nombre.startswith(f"{clave}_")):
+        if nombre not in directas and (
+            not _NOMBRE_RE.match(nombre) or (not ganchos.nombres_sin_prefijo and not nombre.startswith(f"{clave}_"))
+        ):
             problemas.append(f"la herramienta {nombre!r} debe empezar por {clave}_")
         if herramienta.efecto not in _EFECTOS:
             problemas.append(f"{nombre}: efecto desconocido {herramienta.efecto!r}")
@@ -217,6 +215,8 @@ def problemas_de_ganchos(modulo: Modulo, ganchos: Ganchos) -> list[str]:
         problemas.append("obligatorio debe ser True o False")
     if not isinstance(ganchos.fuentes_vigiladas_aparte, bool):
         problemas.append("fuentes_vigiladas_aparte debe ser True o False")
+    if not isinstance(ganchos.nombres_sin_prefijo, bool):
+        problemas.append("nombres_sin_prefijo debe ser True o False")
     for nombre in ganchos.agente.directas:
         herramienta = por_nombre.get(nombre)
         if herramienta is None:
@@ -440,7 +440,6 @@ def modulos_activos() -> list[Modulo]:
 
 __all__ = [
     "CLAVES_RESERVADAS",
-    "FISCAL",
     "Registro",
     "construir_registro",
     "descubrir",

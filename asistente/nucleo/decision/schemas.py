@@ -167,8 +167,8 @@ class CaseState(BaseModel):
     # row, so two concurrent turns on the same case can't silently clobber each
     # other's accumulated facts. New cases start at 0.
     version: int = Field(default=0, ge=0)
-    jurisdiction: str = Field(min_length=2)
-    tax_period: str = Field(min_length=1)
+    jurisdiction: str = Field(default="ES", min_length=2)
+    tax_period: str = Field(default_factory=lambda: str(datetime.now(UTC).year), min_length=1)
     facts: list[Fact] = Field(default_factory=list)
     missing_facts: list[MissingFact] = Field(default_factory=list)
     asked_facts: list[str] = Field(default_factory=list)

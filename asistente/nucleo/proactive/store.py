@@ -123,9 +123,12 @@ class NotificationStore:
             nueva = cursor.rowcount == 1
         if nueva:
             # Urgent notices reach the phone at once (never raises; no-op unless push is configured).
-            from asistente.plataforma.push.envio import avisar_al_escribir
+            try:
+                from asistente.plataforma.push.envio import avisar_al_escribir
 
-            avisar_al_escribir(self.db_path, notification)
+                avisar_al_escribir(self.db_path, notification)
+            except Exception:
+                pass
         return nueva
 
     def list(self, case_id: str, *, unread_only: bool = False) -> builtins.list[Notification]:

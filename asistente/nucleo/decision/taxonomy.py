@@ -5,10 +5,10 @@ from enum import Enum
 
 
 class SupportedIntent(str, Enum):
-    DECLARACION_IRPF = "declaracion_irpf"
-    IVA = "iva"
-    AUTONOMO = "autonomo"
-    GENERIC_TRIBUTARY = "generic_tributary"
+    CONSULTA_GENERAL = "consulta_general"
+    PLANIFICACION = "planificacion"
+    INVESTIGACION = "investigacion"
+    ACCION = "accion"
     UNKNOWN = "unknown"
 
 
@@ -19,59 +19,25 @@ class IntentFactRequirements:
 
 
 INTENT_TAXONOMY: dict[SupportedIntent, IntentFactRequirements] = {
-    SupportedIntent.DECLARACION_IRPF: IntentFactRequirements(
-        required_facts=(
-            "residencia_fiscal",
-            "periodo_fiscal",
-            "tipo_renta",
-            "importe_renta_aproximado",
-        ),
-        blocking_critical_facts=(
-            "residencia_fiscal",
-            "periodo_fiscal",
-            "tipo_renta",
-        ),
+    SupportedIntent.CONSULTA_GENERAL: IntentFactRequirements(
+        required_facts=(),
+        blocking_critical_facts=(),
     ),
-    SupportedIntent.IVA: IntentFactRequirements(
-        required_facts=(
-            "residencia_fiscal",
-            "alta_actividad_economica",
-            "periodicidad_iva",
-            "periodo_fiscal",
-        ),
-        blocking_critical_facts=(
-            "residencia_fiscal",
-            "alta_actividad_economica",
-            "periodicidad_iva",
-        ),
+    SupportedIntent.PLANIFICACION: IntentFactRequirements(
+        required_facts=("comunidad_autonoma",),
+        blocking_critical_facts=(),
     ),
-    SupportedIntent.AUTONOMO: IntentFactRequirements(
-        required_facts=(
-            "residencia_fiscal",
-            "alta_actividad_economica",
-            "fecha_inicio_actividad",
-            "regimen_cotizacion",
-        ),
-        blocking_critical_facts=(
-            "residencia_fiscal",
-            "alta_actividad_economica",
-            "fecha_inicio_actividad",
-        ),
+    SupportedIntent.INVESTIGACION: IntentFactRequirements(
+        required_facts=(),
+        blocking_critical_facts=(),
     ),
-    SupportedIntent.GENERIC_TRIBUTARY: IntentFactRequirements(
-        required_facts=(
-            "residencia_fiscal",
-            "periodo_fiscal",
-            "tema_tributario",
-        ),
-        blocking_critical_facts=(
-            "residencia_fiscal",
-            "tema_tributario",
-        ),
+    SupportedIntent.ACCION: IntentFactRequirements(
+        required_facts=(),
+        blocking_critical_facts=(),
     ),
     SupportedIntent.UNKNOWN: IntentFactRequirements(
-        required_facts=("tema_tributario",),
-        blocking_critical_facts=("tema_tributario",),
+        required_facts=(),
+        blocking_critical_facts=(),
     ),
 }
 

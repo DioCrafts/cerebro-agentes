@@ -50,6 +50,22 @@ OPERACION_INVESTIGAR = Operacion(
 )
 
 
+OPERACION_INVESTIGAR_ITERATIVO = Operacion(
+    "investigar_iterativo",
+    "Ejecuta investigación multi-salto iterativa con verificación de evidencias y filtrado local contra el Gemelo Digital.",
+    {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "pregunta": {"type": "string", "minLength": 5, "maxLength": 400},
+            "max_rondas": {"type": "integer", "minimum": 1, "maximum": 4},
+            "max_subconsultas_por_ronda": {"type": "integer", "minimum": 1, "maximum": 5},
+        },
+        "required": ["pregunta"],
+    },
+)
+
+
 def _proveedor_por_defecto() -> Any | None:
     try:
         from asistente.nucleo.agent.providers import create_provider
@@ -62,15 +78,19 @@ def _proveedor_por_defecto() -> Any | None:
 
 
 class CapacidadInvestigacionTareas(CapacidadInvestigacion):
-    """The tasks' research capability: ``webs_oficiales`` (inherited) and ``investigar`` (this package)."""
+    """The tasks' research capability: ``webs_oficiales``, ``investigar`` and ``investigar_iterativo``."""
 
     def __init__(self, buscador: Buscador | None = None, *, proveedor: Callable[[], Any] | None = None) -> None:
         super().__init__(buscador)
-        self.operaciones = {**self.operaciones, OPERACION_INVESTIGAR.nombre: OPERACION_INVESTIGAR}
+        self.operaciones = {
+            **self.operaciones,
+            OPERACION_INVESTIGAR.nombre: OPERACION_INVESTIGAR,
+            OPERACION_INVESTIGAR_ITERATIVO.nombre: OPERACION_INVESTIGAR_ITERATIVO,
+        }
         self._proveedor = proveedor or _proveedor_por_defecto
 
     def ejecutar(self, operacion: str, parametros: Mapping[str, Any], ctx: ContextoCapacidad) -> ResultadoCapacidad:
-        if operacion != OPERACION_INVESTIGAR.nombre:
+        if operacion not in (OPERACION_INVESTIGAR.nombre, OPERACION_INVESTIGAR_ITERATIVO.nombre):
             return super().ejecutar(operacion, parametros, ctx)
         pregunta = str(parametros.get("pregunta", ""))
         # The case's facts as stored and as the modules read them (the profile).
@@ -92,9 +112,11 @@ class CapacidadInvestigacionTareas(CapacidadInvestigacion):
             origen="tarea",
         )
         try:
-            resultado = pedir(CLAVE, "investigar", dict(parametros), contexto)
+            resultado = pedir(CLAVE, operacion, dict(parametros), contexto)
         except PeticionDenegada as exc:
             return ResultadoCapacidad(resumen=str(exc), es_error=exc.motivo in ("entrada", "salida"))
+        if operacion == OPERACION_INVESTIGAR_ITERATIVO.nombre:
+            return ResultadoCapacidad(resumen=resultado.resumen[:3500], citas=resultado.citas[:20])
         datos = resultado.datos
         lineas = [str(datos.get("respuesta", "")), "", f"Confianza: {datos.get('confianza', 'baja')}."]
         pendientes = [str(t) for t in datos.get("no_verificado") or []][:5]
@@ -103,4 +125,4 @@ class CapacidadInvestigacionTareas(CapacidadInvestigacion):
         return ResultadoCapacidad(resumen="\n".join(lineas)[:3500], citas=resultado.citas[:20])
 
 
-__all__ = ["OPERACION_INVESTIGAR", "CapacidadInvestigacionTareas"]
+__all__ = ["OPERACION_INVESTIGAR", "OPERACION_INVESTIGAR_ITERATIVO", "CapacidadInvestigacionTareas"]

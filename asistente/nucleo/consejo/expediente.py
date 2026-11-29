@@ -44,7 +44,6 @@ from uuid import uuid4
 
 from asistente.nucleo.agent.evidence import EvidenceLedger
 from asistente.nucleo.cerebro.contrato import (
-    CLAVE_FISCAL,
     MAX_ENCARGOS,
     BloqueMemoria,
     Cifra,
@@ -407,8 +406,8 @@ def elegir_especialistas(
     for ambito in ambitos:
         if ambito in especialistas and ambito not in elegidos:
             elegidos.append(ambito)
-    if not elegidos and CLAVE_FISCAL in especialistas:
-        elegidos = [CLAVE_FISCAL]
+    if not elegidos and especialistas:
+        elegidos = [next(iter(especialistas))]
     return [c for c in elegidos if c in especialistas][:MAX_ESPECIALISTAS]
 
 

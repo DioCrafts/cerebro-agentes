@@ -1,7 +1,7 @@
-"""The household profile: the user's case facts, shared by every module.
+"""The household profile: the user's shared personal/household facts and domain facts.
 
-The tax module's vocabulary (``EXPECTED_FACT_TYPE``) is static; module facts (:class:`HechoModulo`) join it
-dynamically from the registry. A module fact is stored in the case like any other fact (so it is exported
+Shared cross-domain facts (``SHARED_HOUSEHOLD_FACTS``) live in the core; domain facts (:class:`HechoModulo`) join them
+dynamically from the module registry. A module fact is stored in the case like any other fact (so it is exported
 and erased with the account, and its value is redacted from the audit trail when the user deletes it):
 
 * ``string`` / ``number`` / ``boolean`` facts are coerced exactly like an extracted one and then passed to
@@ -22,8 +22,7 @@ from decimal import Decimal
 import json
 from typing import Any
 
-from asistente.ambitos.fiscal.profile import DETALLE_FACT_TYPES
-from asistente.nucleo.decision.fact_extractor import EXPECTED_FACT_TYPE, _coerce_value
+from asistente.nucleo.decision.fact_extractor import SHARED_HOUSEHOLD_FACTS, _coerce_value
 from asistente.nucleo.decision.schemas import CaseState, Fact, FactValueType
 from asistente.nucleo.modulos.contrato import HechoModulo, Modulo
 from asistente.nucleo.modulos.registro import Registro, registro
@@ -32,7 +31,6 @@ TIPO_DE_HECHO: dict[str, FactValueType] = {
     "string": FactValueType.STRING,
     "number": FactValueType.NUMBER,
     "boolean": FactValueType.BOOLEAN,
-    # Stored as canonical JSON text, like the tax module's structured facts.
     "json": FactValueType.STRING,
 }
 _ESPERADO = {"string": "un texto", "number": "un número", "boolean": "sí o no", "json": "un JSON válido"}
@@ -43,15 +41,15 @@ class HechoInvalidoError(ValueError):
 
 
 def hecho_de_modulo(nombre: str, reg: Registro | None = None) -> tuple[Modulo, HechoModulo] | None:
-    """The module that owns fact ``nombre`` and its declaration (None for tax facts and unknown names)."""
-    if nombre in EXPECTED_FACT_TYPE:
+    """The module that owns fact ``nombre`` and its declaration (None for shared household facts and unknown names)."""
+    if nombre in SHARED_HOUSEHOLD_FACTS:
         return None
     return (reg or registro()).hechos().get(nombre)
 
 
 def tipo_esperado(nombre: str, reg: Registro | None = None) -> FactValueType | None:
-    """Stored type of any known fact, tax or module (None when nobody declares it)."""
-    expected = EXPECTED_FACT_TYPE.get(nombre)
+    """Stored type of any known fact, shared or module-owned (None when nobody declares it)."""
+    expected = SHARED_HOUSEHOLD_FACTS.get(nombre)
     if expected is not None:
         return expected
     propio = hecho_de_modulo(nombre, reg)
@@ -128,8 +126,6 @@ def _validar(hecho: HechoModulo, valor: Any) -> Any:
 
 
 def es_json(nombre: str, reg: Registro | None = None) -> bool:
-    if nombre in DETALLE_FACT_TYPES:
-        return True
     propio = hecho_de_modulo(nombre, reg)
     return propio is not None and propio[1].tipo == "json"
 

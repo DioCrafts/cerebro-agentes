@@ -49,7 +49,6 @@ import threading
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from asistente.nucleo.cerebro.contrato import (
-    CLAVE_FISCAL,
     EVENTO_ESPECIALISTA,
     Especialista,
     InformeEspecialista,
@@ -342,32 +341,14 @@ class FabricaPorDefecto:
 
 
 def especialistas_de_produccion(
-    consulta: str, modulos: Sequence[Modulo], proveedor_para: Callable[[str], LLMProvider]
+    _consulta: str, modulos: Sequence[Modulo], _proveedor_para: Callable[[str], LLMProvider]
 ) -> dict[str, Especialista]:
-    """The household specialists of the active modules, plus the tax advisor with this run's providers (its query
-    is the NEUTRAL question, so it never reads the user's leaning)."""
+    """Build peer domain specialists for all active modules declaring ``tiene_especialista``."""
     from asistente.nucleo.cerebro.construir import especialistas_del_hogar
     from asistente.nucleo.modulos.ganchos import tiene_especialista
 
-    hogar = [m for m in modulos if getattr(m, "clave", "") != CLAVE_FISCAL and tiene_especialista(m)]
-    salida: dict[str, Especialista] = dict(especialistas_del_hogar(hogar)) if hogar else {}
-    if any(getattr(m, "clave", "") == CLAVE_FISCAL for m in modulos) or not modulos:
-        try:
-            from asistente.nucleo.agent.agent import TaxAgent
-            from asistente.nucleo.agent.verifier import Verifier
-            from asistente.nucleo.cerebro.fiscal import EspecialistaFiscal
-
-            asesor = TaxAgent(
-                provider=proveedor_para("agente"),
-                searcher=_buscador_del_corpus(),
-                verifier=Verifier(proveedor_para("verificador")),
-            )
-            salida[CLAVE_FISCAL] = EspecialistaFiscal(
-                asesor, consulta=consulta, modulos=list(modulos) or None, otros={c: e.nombre for c, e in salida.items()}
-            )
-        except Exception:
-            logger.warning("tax specialist unavailable for the council's dossier", exc_info=True)
-    return salida
+    elegibles = [m for m in modulos if tiene_especialista(m)]
+    return dict(especialistas_del_hogar(elegibles)) if elegibles else {}
 
 
 def motor_por_defecto(proveedor_para: Callable[[str], LLMProvider]) -> MotorDeliberacion:
@@ -1104,21 +1085,21 @@ def _informe_de_cifras(instruccion: ResultadoInstruccion) -> InformeEspecialista
 
 
 def especialistas_previstos(pregunta: str, modulos: Sequence[Modulo], case: CaseState | None = None) -> list[str]:
-    """The specialists phase 0 will probably consult (for the estimate; the rules, no model)."""
+    """The specialists phase 0 will probably consult (for the estimate; rules only, no model)."""
     try:
-        from asistente.nucleo.cerebro.fiscal import DESCRIPCION_FISCAL, NOMBRE_FISCAL
         from asistente.nucleo.cerebro.intencion import FichaEspecialista, senales
 
-        fichas = [FichaEspecialista(clave=CLAVE_FISCAL, nombre=NOMBRE_FISCAL, descripcion=DESCRIPCION_FISCAL)]
-        for modulo in modulos:
-            clave = str(getattr(modulo, "clave", ""))
-            if clave and clave != CLAVE_FISCAL and re.fullmatch(r"[a-z][a-z0-9_]{1,30}", clave):
-                fichas.append(FichaEspecialista.de(modulo, modulo))
+        fichas = [
+            FichaEspecialista.de(modulo, modulo)
+            for modulo in modulos
+            if re.fullmatch(r"[a-z][a-z0-9_]{1,30}", str(getattr(modulo, "clave", "")))
+        ]
         candidatos = senales(pregunta, fichas, case=case).candidatos()
     except Exception:
         logger.debug("specialists for the estimate unavailable", exc_info=True)
         candidatos = []
-    return (candidatos or [CLAVE_FISCAL])[:3]
+    respaldo = [str(getattr(m, "clave", "")) for m in modulos[:1] if getattr(m, "clave", "")]
+    return (candidatos or respaldo)[:3]
 
 
 _controles: dict[str, ControlSesion] = {}

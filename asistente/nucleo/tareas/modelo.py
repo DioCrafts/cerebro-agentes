@@ -37,7 +37,7 @@ EstadoTarea = Literal[
 ]
 TipoPaso = Literal["calculo", "consulta", "capacidad", "espera", "confirmacion_usuario", "accion", "nota"]
 EstadoPaso = Literal["pendiente", "esperando", "hecho", "omitido", "fallido", "cancelado"]
-ClaveCapacidad = Literal["correo", "navegador", "documentos", "investigacion"]
+ClaveCapacidad = Literal["correo", "navegador", "documentos", "investigacion", "sandbox_codigo", "ordenador_local"]
 MotivoEspera = Literal["usuario", "fecha", "evento", "accion", "modulo"]
 OrigenTarea = Literal["plantilla", "plan"]
 

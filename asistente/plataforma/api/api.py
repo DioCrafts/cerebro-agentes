@@ -111,7 +111,7 @@ from asistente.nucleo.cerebro.cerebro import Cerebro
 from asistente.nucleo.cerebro.contrato import TurnoConversacion
 from asistente.nucleo.decision.audit import build_recommendation_audit_event
 from asistente.nucleo.decision.fact_extractor import (
-    EXPECTED_FACT_TYPE,
+    SHARED_HOUSEHOLD_FACTS,
     FactExtractor,
     OpenAIExtractionError,
     _coerce_value,
@@ -145,8 +145,10 @@ from asistente.plataforma.api.routers import capacidades as capacidades_router
 from asistente.plataforma.api.routers import consejo as consejo_router
 from asistente.plataforma.api.routers import consumo as consumo_router
 from asistente.plataforma.api.routers import correo as correo_router
+from asistente.nucleo.gemelo.almacen import AlmacenGemelo
 from asistente.plataforma.api.routers import evaluacion as evaluacion_router
 from asistente.plataforma.api.routers import eventos as eventos_router
+from asistente.plataforma.api.routers import gemelo as gemelo_router
 from asistente.plataforma.api.routers import investigacion as investigacion_router
 from asistente.plataforma.api.routers import memoria as memoria_router
 from asistente.plataforma.api.routers import modulos as modulos_router
@@ -202,7 +204,7 @@ async def _arranque(_app: FastAPI) -> AsyncGenerator[None]:
 
 
 app = FastAPI(
-    title="HaciendaGPT Decision API",
+    title="Asistente Personal Multi-Dominio API",
     version="1.0.0",
     docs_url=None,
     redoc_url=None,
@@ -293,6 +295,15 @@ def _build_case_store(ruta: str) -> SQLiteCaseStateStore:
 def get_case_store() -> SQLiteCaseStateStore:
     # Thin wrapper so tests can still override it via app.dependency_overrides.
     return _build_case_store()
+
+
+@_uno_por_ruta
+def _build_gemelo_store(ruta: str) -> AlmacenGemelo:
+    return AlmacenGemelo(ruta)
+
+
+def get_gemelo_store() -> AlmacenGemelo:
+    return _build_gemelo_store()
 
 
 @_uno_por_ruta
@@ -1024,7 +1035,7 @@ def put_case_fact(
     case = store.get_case(case_id)
     if case is None:
         raise HTTPException(status_code=404, detail="case not found")
-    expected = EXPECTED_FACT_TYPE.get(fact_name)
+    expected = SHARED_HOUSEHOLD_FACTS.get(fact_name)
     if expected is None:
         return _put_module_fact(case, fact_name, payload.value, store, access)
 
@@ -1230,8 +1241,7 @@ def post_optimize(
     if year is None:
         year = (parse_fiscal_year(case.tax_period) if case is not None else None) or max(ejercicios_disponibles())
     try:
-        # With a case, the user's rejections and restrictions in force are constraints (asistente/nucleo/memoria).
-        from asistente.nucleo.memoria.optimizador import optimizar_con_memoria
+        from asistente.ambitos.fiscal.memoria_optimizador import optimizar_con_memoria
 
         return optimizar_con_memoria(
             case_id=case.case_id if case is not None else None,
@@ -1496,4 +1506,5 @@ app.include_router(repaso_router.build_router(get_case_store=get_case_store))
 app.include_router(consejo_router.build_router(get_case_store=get_case_store))
 app.include_router(capacidades_router.build_router())
 app.include_router(investigacion_router.router)
+app.include_router(gemelo_router.build_router(get_gemelo_store=get_gemelo_store, get_agent=get_agent))
 # --- /routers ---

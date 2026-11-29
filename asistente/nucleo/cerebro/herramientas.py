@@ -28,7 +28,7 @@ from pydantic import ValidationError
 
 from asistente.nucleo.agent.providers.base import ToolCall, ToolSpec
 from asistente.nucleo.agent.tools import ExtraTool, ToolOutcome
-from asistente.nucleo.cerebro.contrato import CLAVE_FISCAL, MAX_ENCARGOS, Encargo, ExpedienteCompartido, Intencion
+from asistente.nucleo.cerebro.contrato import MAX_ENCARGOS, Encargo, ExpedienteCompartido, Intencion
 
 if TYPE_CHECKING:  # pragma: no cover
     from asistente.nucleo.agent.evidence import EvidenceLedger
@@ -192,10 +192,17 @@ class HerramientasCerebro:
     contexto: str = ""
     nombres: list[str] = field(default_factory=list)
     calculadora: CalculadoraCerebro | None = None
+    sandbox_cifras: dict[str, list[Cifra]] = field(default_factory=dict)
 
     def cifras_de(self, nombre: str, contenido: str, ledger: EvidenceLedger) -> list[Cifra]:
-        """The figures one of the brain's tools produced: the calculator's as it declared them, any other tool's
+        """The figures one of the brain's tools produced: the calculator's or sandbox's as declared, any other tool's
         (the planner…) read from its ledger fragment (``cerebro.cifras_de_herramienta``)."""
+        if self.sandbox_cifras:
+            import re as _re
+
+            m = _re.match(r"\s*\[(F\d+)\]", contenido or "")
+            if m and m.group(1) in self.sandbox_cifras:
+                return list(self.sandbox_cifras[m.group(1)])
         declaradas = self.calculadora.cifras_de(contenido) if self.calculadora is not None else None
         if declaradas is not None:
             return declaradas
@@ -227,7 +234,7 @@ def herramientas_del_cerebro(
     addenda: list[str] = []
     contextos: list[str] = []
     case = expediente.case
-    hogar = [m for m in modulos or () if getattr(m, "clave", CLAVE_FISCAL) != CLAVE_FISCAL]
+    hogar = list(modulos or ())
 
     def intentar(nombre: str, construir: Callable[[], None]) -> None:
         try:
@@ -296,6 +303,7 @@ def herramientas_del_cerebro(
         addenda.append(herramienta.addendum)
 
     calculadora: list[CalculadoraCerebro] = []
+    sandbox_cifras: dict[str, list[Cifra]] = {}
 
     def calculo() -> None:
         # The audited calculator: its results are CALCULADORA fragments and its figures are declared, so the gate
@@ -312,7 +320,56 @@ def herramientas_del_cerebro(
         caja.anadir(calculadora[0].herramientas())
         addenda.append(CALCULO_ADDENDUM)
 
+    def sandbox() -> None:
+        from asistente.capacidades.sandbox_codigo.modulo import SPEC_SANDBOX_PYTHON, ejecutar_herramienta_sandbox
+        from asistente.nucleo.cerebro.colaboracion.modulos import cifra_de_herramienta
+        from asistente.nucleo.cerebro.contrato import CLAVE_CEREBRO
+
+        spec_directa = ToolSpec(
+            name="sandbox_ejecutar_python",
+            description=SPEC_SANDBOX_PYTHON.description,
+            input_schema=SPEC_SANDBOX_PYTHON.input_schema,
+        )
+
+        def ejecutar_sandbox(argumentos: dict[str, Any]) -> ToolOutcome:
+            res = ejecutar_herramienta_sandbox(argumentos)
+            if res.es_error:
+                return ToolOutcome(content=res.contenido, summary=res.resumen, is_error=True)
+            fragmento = ledger.register(
+                text=res.contenido,
+                metadata={
+                    "title": "Sandbox Python · cálculo aislado",
+                    "source": "calculo://sandbox_ejecutar_python",
+                    "source_authority": "CALCULADORA",
+                    "section": "Cálculo programático auditado",
+                },
+            )
+            fid = fragmento.fragment_id
+            cifras = [
+                c
+                for n, d in enumerate(res.cifras, start=1)
+                if (
+                    c := cifra_de_herramienta(
+                        d,
+                        especialista=CLAVE_CEREBRO,
+                        fragment_id=fid,
+                        herramienta="sandbox_ejecutar_python",
+                        numero=n,
+                    )
+                )
+                is not None
+            ]
+            sandbox_cifras[fid] = cifras
+            return ToolOutcome(content=f"[{fid}] {res.contenido}", summary=f"{res.resumen}: {fid}"[:160])
+
+        caja.anadir([(spec_directa, ejecutar_sandbox)])
+        addenda.append(
+            "\n\nPara simulaciones estadísticas, series temporales o cruces tabulares complejos, usa "
+            "`sandbox_ejecutar_python` asignando la salida a `resultado` y cita su fragmento `[F#]`."
+        )
+
     intentar("calculo", calculo)
+    intentar("sandbox", sandbox)
     intentar("memoria", memoria)
     intentar("tareas", tareas)
     intentar("investigacion", investigacion)
@@ -324,6 +381,7 @@ def herramientas_del_cerebro(
         contexto="\n\n".join(contextos),
         nombres=caja.nombres(),
         calculadora=calculadora[0] if calculadora else None,
+        sandbox_cifras=sandbox_cifras,
     )
 
 

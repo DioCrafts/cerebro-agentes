@@ -1,9 +1,8 @@
-"""The tax specialist's loop: search → answer with citations → verify → revise.
+"""Grounded normative specialist loop: search → answer with citations → verify → revise.
 
-The household brain (:mod:`asistente.nucleo.cerebro`) is the only agent the user talks to; it runs this loop through
-its tax specialist (:mod:`asistente.nucleo.cerebro.fiscal`) for every tax encargo. One run answers one encargo. The
-model decides which sources to look up and how many times; this module owns everything that must not be left to it:
-the step budget, the evidence ledger, the independent verification of every normative claim, and the verdict.
+One run answers one encargo over a normative corpus, module tools, and case context. The model decides which
+sources to look up and how many times; this module owns the step budget, the evidence ledger, the independent
+verification of every normative claim, and the verdict.
 """
 
 from __future__ import annotations
@@ -130,6 +129,8 @@ class AgentResult(BaseModel):
     usage: dict[str, int] = Field(default_factory=dict)
     # Present only when a case was attached AND a tool changed it; the caller persists it.
     updated_case: CaseState | None = Field(default=None, exclude=True)
+    # Present when the Personal Digital Twin (GemeloDigital) was attached or updated during the turn.
+    updated_gemelo: Any | None = Field(default=None, exclude=True)
     # Calls to module tools that act outside the app: never executed, the caller stores them as pending.
     acciones_propuestas: list[AccionPendiente] = Field(default_factory=list, exclude=True)
     # What the household brain did on this turn (plan, specialists, figures gate); None for one specialist's run.
@@ -198,10 +199,9 @@ def _revision_message(problems: list[ClaimCheck], invalid_ids: list[str], doctri
 
 
 class TaxAgent:
-    """The tax specialist's loop over the corpus, the tax module's tools and the case.
+    """Grounded normative specialist loop over a corpus, module tools, and case state.
 
-    The brain's tax specialist builds one per encargo (:mod:`asistente.nucleo.cerebro.fiscal`) and passes the turn's
-    pieces: ``ledger`` (the turn's shared evidence ledger, so fragment ids are unique across specialists),
+    Accepts ``ledger`` (the turn's shared evidence ledger, so fragment ids are unique across specialists),
     ``contexto`` (the encargo, earlier reports and the memory, as a DATA block before the question) and ``extras``
     (tools of the turn, such as ``pedir_dato``). Without them a run has its own ledger and only its own tools.
     """

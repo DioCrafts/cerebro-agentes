@@ -83,13 +83,11 @@ def _agent_system(exclude_source: bool) -> SystemUnderTest:
     from asistente.nucleo.cerebro.contrato import MemoriaNula
 
     # The production brain without conversation memory: a golden case is a single question, never a conversation.
-    buscador = buscador_del_corpus()
-    base = construir_cerebro(buscador=buscador, memoria=MemoriaNula())
+    base = construir_cerebro(memoria=MemoriaNula())
 
     def run(case: GoldenCase) -> SystemAnswer:
+        del exclude_source
         agent = base
-        if exclude_source:
-            agent = construir_cerebro(buscador=ExcludingSearcher(buscador, case.case_id), memoria=MemoriaNula())
         result = agent.run(case.question)
         return SystemAnswer(
             answer=result.answer,

@@ -1,9 +1,6 @@
 """Contract v2 of a domain (``ámbito``): its optional integrations, DECLARED, in one object.
 
-v1 (``contrato.py``) left a dozen optional hooks to be found with ``getattr`` here and there in the core
-(``eventos``, ``al_evento``, ``proxima_revision``, ``borrar_datos_de_caso``, ``leer_documento``,
-``herramientas_directas``, ``ejecutar_en_bandeja``, ``tarea_diaria``…), and the core still told the tax module
-apart by its key. v2 declares them all in :class:`Ganchos`, one dataclass per concern, each with defaults, and the
+Every domain declares its integrations in :class:`Ganchos`, one dataclass per concern, each with defaults, and the
 registry validates them (``registro.problemas_de``)::
 
     class ModuloLuz:
@@ -12,8 +9,8 @@ registry validates them (``registro.problemas_de``)::
         def ganchos(self) -> Ganchos:
             return Ganchos(eventos=GanchosEventos(tipos=(...), hechos_leidos=("comunidad_autonoma",)), ...)
 
-The core reads a domain's hooks ONLY through :func:`ganchos_de`, which returns the v2 declaration of a v2 domain
-and, for a v1 one, builds the same object from its v1 attributes (the adapter): every v1 module keeps working.
+The core reads a domain's hooks ONLY through :func:`ganchos_de`, which returns ``modulo.ganchos`` (or default
+``Ganchos()`` when omitted).
 
 What each concern means:
 
@@ -66,6 +63,8 @@ class GanchosEventos:
     hechos_leidos: tuple[str, ...] = ()
     al_evento: Callable[[Any, ContextoModulo], Sequence[AvisoModulo]] | None = None
     proxima_revision: Callable[[ContextoModulo], date | None] | None = None
+    # (calendario_id, hechos, hoy) -> (fecha | None, nota)
+    resolver_calendario: Callable[[str, Mapping[str, Any], date], tuple[date | None, str]] | None = None
 
 
 @dataclass(frozen=True)
@@ -159,6 +158,7 @@ class Ganchos:
     entradas: Mapping[str, str] = field(default_factory=dict)
     capacidades: tuple[str, ...] = ()
     fuentes_vigiladas_aparte: bool = False
+    nombres_sin_prefijo: bool = False
     declaracion: Declaracion = field(default_factory=Declaracion)
 
     @property
@@ -166,109 +166,16 @@ class Ganchos:
         return self.agente.directas
 
 
-# --------------------------------------------------------------------------- #
-# v1 -> v2 adapter
-# --------------------------------------------------------------------------- #
-
-# Daily tasks of v1 modules found by name in their package (what ``proactive/bandeja.TAREAS_DIARIAS`` did).
-TAREAS_DIARIAS_V1: dict[str, str] = {"ayudas": "actualizar_convocatorias"}
-# The key the v1 core told the tax module apart by (only the v1 adapter still reads it).
-CLAVE_FISCAL_V1 = "fiscal"
-
-
-def _invocable(valor: Any) -> Callable[..., Any] | None:
-    return valor if callable(valor) else None
-
-
-def _tarea_diaria_v1(modulo: Any) -> Callable[[date], Any] | None:
-    propia = _invocable(getattr(modulo, "tarea_diaria", None))
-    if propia is not None:
-        return propia
-    nombre = TAREAS_DIARIAS_V1.get(str(getattr(modulo, "clave", "")))
-    if nombre is None:
-        return None
-    import importlib
-
-    try:
-        paquete = importlib.import_module(f"asistente.ambitos.{modulo.clave}")
-    except Exception:
-        return None
-    return _invocable(getattr(paquete, nombre, None))
-
-
-def _puentes_v1(modulo: Any) -> tuple[PuenteAmbito, ...]:
-    from asistente.nucleo.modulos.puentes import PUENTES
-
-    puente = PUENTES.get(str(getattr(modulo, "clave", "")))
-    return (PuenteAmbito(destino="fiscal", proponer=puente),) if puente is not None else ()
-
-
-def _ley_v1(evento: Any, case: CaseState, *, hoy: date, store: NotificationStore) -> int | None:
-    """What the v1 core did for ANY module with its own inbox runner: notify new tax law to the case."""
-    from asistente.ambitos.fiscal.modulo import al_evento_en_bandeja
-
-    return al_evento_en_bandeja(evento, case, hoy=hoy, store=store)
-
-
-def desde_v1(modulo: Any) -> Ganchos:
-    """The v2 declaration a v1 module amounts to (its optional attributes, read as the core always did)."""
-    directas_v1 = getattr(modulo, "herramientas_directas", False) is True
-    herramientas = tuple(getattr(modulo, "herramientas", ()) or ())
-    ejecutar = _invocable(getattr(modulo, "ejecutar_en_bandeja", None))
-    leer = _invocable(getattr(modulo, "leer_documento", None))
-    destino = getattr(modulo, "herramienta_de_documento", None)
-    return Ganchos(
-        version=1,
-        # v1 compatibility: the v1 core kept the tax module on by its key and watched its laws apart.
-        obligatorio=getattr(modulo, "clave", None) == CLAVE_FISCAL_V1,
-        fuentes_vigiladas_aparte=getattr(modulo, "clave", None) == CLAVE_FISCAL_V1,
-        eventos=GanchosEventos(
-            tipos=tuple(str(t) for t in (getattr(modulo, "eventos", None) or ())),
-            hechos_leidos=tuple(str(n) for n in (getattr(modulo, "hechos_leidos", None) or ())),
-            al_evento=_invocable(getattr(modulo, "al_evento", None)),
-            proxima_revision=_invocable(getattr(modulo, "proxima_revision", None)),
-        ),
-        bandeja=(
-            GanchosBandeja(
-                ejecutar=ejecutar, tipos=tuple(getattr(modulo, "tipos_en_bandeja", ()) or ()), al_evento=_ley_v1
-            )
-            if ejecutar is not None
-            else None
-        ),
-        documentos=(
-            GanchosDocumentos(leer=leer, herramienta_destino=destino if isinstance(destino, str) else None)
-            if leer is not None
-            else None
-        ),
-        agente=GanchosAgente(
-            # v1 offered only the read-only tools of a flagged module, silently skipping the others.
-            directas=tuple(
-                h.spec.name for h in herramientas if directas_v1 and getattr(h, "efecto", None) == "lectura"
-            ),
-            especialista=not directas_v1,
-            ayuda_registrar_hechos=str(getattr(modulo, "ayuda_registrar_hechos", "") or ""),
-            hechos_estructurados=dict(getattr(modulo, "hechos_estructurados", None) or {}),
-        ),
-        tarea_diaria=_tarea_diaria_v1(modulo),
-        borrar_datos_de_caso=_invocable(getattr(modulo, "borrar_datos_de_caso", None)),
-        puentes=_puentes_v1(modulo),
-    )
-
-
 def ganchos_de(modulo: Any) -> Ganchos:
-    """The hooks of ``modulo``: its v2 declaration, or the adapter's reading of its v1 attributes."""
+    """Return the v2 `Ganchos` declared by `modulo`, or default `Ganchos()` when omitted."""
     declarados = getattr(modulo, "ganchos", None)
     if isinstance(declarados, Ganchos):
         return declarados
-    return desde_v1(modulo)
+    return Ganchos()
 
 
 def declaracion_de(modulo: Any) -> Declaracion:
     return ganchos_de(modulo).declaracion
-
-
-def es_v2(modulo: Any) -> bool:
-    return isinstance(getattr(modulo, "ganchos", None), Ganchos)
 
 
 # --------------------------------------------------------------------------- #
@@ -338,7 +245,6 @@ def destino_de_entrada(tipo: str, modulos: Sequence[Any]) -> tuple[Any, str, str
 
 
 __all__ = [
-    "TAREAS_DIARIAS_V1",
     "TODOS",
     "DatoOfrecido",
     "DatoPedido",
@@ -351,10 +257,8 @@ __all__ = [
     "Puente",
     "PuenteAmbito",
     "declaracion_de",
-    "desde_v1",
     "destino_de_entrada",
     "directas_de",
-    "es_v2",
     "escribe_su_bandeja",
     "fuentes_vigiladas_aparte",
     "ganchos_de",

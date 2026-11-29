@@ -69,13 +69,14 @@ PREFIJO_AVISO = "modulo:tareas:"
 
 # A specialist's consultation: (module, question, case) -> (report, evidence references). Raises on failure.
 Consultor = Callable[[Modulo, str, CaseState], tuple[str, tuple[str, ...]]]
+Replanificador = Callable[[Tarea, Paso, str], Sequence[Any] | None]
 Evento_ = tuple[str, str | None, dict[str, Any]]
 
 
 def _numero(nombre: str, defecto: float) -> float:
     try:
         return float(getattr(settings, nombre, defecto))
-    except TypeError, ValueError:
+    except (TypeError, ValueError):
         return defecto
 
 
@@ -208,9 +209,23 @@ def consultor_por_defecto(modulo: Modulo, pregunta: str, case: CaseState) -> tup
         raise RuntimeError(salida.content[:300])
     texto = salida.content
     if coordinador.acciones:
-        texto += (
-            "\n(El especialista propuso una acción; no se ha creado: en una tarea, las acciones son pasos propios.)"
-        )
+        guardadas = 0
+        try:
+            from asistente.nucleo.modulos.acciones import AccionStore
+            from asistente.plataforma import settings as _settings
+
+            store_acc = AccionStore(_settings.DECISION_STATE_DB_PATH)
+            for acc in coordinador.acciones:
+                store_acc.guardar(acc)
+                guardadas += 1
+        except Exception:
+            logger.debug("could not persist specialist proposed action from task", exc_info=True)
+        if guardadas:
+            texto += f"\n(Se ha registrado {guardadas} acción(es) pendiente(s) de tu confirmación en tu bandeja.)"
+        else:
+            texto += (
+                "\n(El especialista propuso una acción que requiere tu confirmación explícita antes de ejecutarse.)"
+            )
     evidencias = tuple((f.locator or f.fragment_id) for f in ledger.all())[:20]
     return texto, evidencias
 
@@ -228,6 +243,7 @@ class _Pasada:
     senales: list[int] = field(default_factory=list)
     # A costly step was saved mid-pass (see :meth:`Motor._guardar_avance`).
     guardada: bool = False
+    replanes: int = 0
 
     def anotar(self, evento: str, paso: Paso | None = None, **detalle: Any) -> None:
         self.eventos.append((evento, paso.id if paso is not None else None, detalle))
@@ -245,6 +261,8 @@ class Motor:
         modulos_de: Callable[[str], Sequence[Modulo]] | None = None,
         capacidades: Mapping[str, Capacidad] | None = None,
         consultor: Consultor | None = None,
+        replanificador: Replanificador | None = None,
+        observador_vigias: Callable[[Any], Any] | Mapping[str, Any] | None = None,
         ejecutar_consultas: bool = True,
         config: Configuracion | None = None,
         trabajador: str | None = None,
@@ -258,6 +276,8 @@ class Motor:
         self._modulos_de = modulos_de
         self.capacidades: dict[str, Capacidad] = dict(capacidades or capacidades_por_defecto())
         self.consultor: Consultor = consultor or consultor_por_defecto
+        self.replanificador: Replanificador | None = replanificador
+        self._observador_vigias = observador_vigias
         self.ejecutar_consultas = ejecutar_consultas
         self.config = config or Configuracion.desde_settings()
         self.trabajador = trabajador or f"tareas-{socket.gethostname()}-{os.getpid()}"
@@ -267,6 +287,7 @@ class Motor:
         self._avisos: Any = None
         self._acciones: Any = None
         self._bus: Any = None
+        self._vigias: Any = None
 
     # ------------------------------------------------------------------ collaborators
 
@@ -332,6 +353,64 @@ class Motor:
             )
         return self._bus
 
+    def vigias(self) -> Any:
+        if self._vigias is None:
+            from asistente.nucleo.tareas.vigias import AlmacenVigias
+
+            self._vigias = AlmacenVigias(self.db_path)
+        return self._vigias
+
+    def _observar_vigia_por_defecto(self, vigia: Any) -> Any:
+        try:
+            from asistente.nucleo.gemelo.almacen import AlmacenGemelo
+
+            gemelo = AlmacenGemelo(self.db_path).obtener(vigia.case_id)
+            if gemelo is not None:
+                serie = gemelo.series.get(vigia.metrica)
+                if serie is not None and serie.puntos:
+                    return serie.puntos[-1].valor
+                for entidad in gemelo.entidades.values():
+                    if vigia.metrica in entidad.atributos:
+                        return entidad.atributos[vigia.metrica]
+        except Exception:
+            logger.debug("could not inspect GemeloDigital for watch %s", getattr(vigia, "id", ""))
+        case = self.casos().get_case(vigia.case_id)
+        if case is None:
+            return None
+        for fact in reversed(case.facts):
+            if fact.name == vigia.metrica:
+                return fact.value
+        perfil = getattr(case, "household_profile", None) or {}
+        if isinstance(perfil, Mapping) and vigia.metrica in perfil:
+            return perfil[vigia.metrica]
+        return None
+
+    def evaluar_vigias(self, *, case_id: str | None = None) -> list[Any]:
+        """Evaluate active standing watches and emit user inbox notices for any threshold hits."""
+        from asistente.nucleo.proactive.store import Notification
+
+        observador = self._observador_vigias if self._observador_vigias is not None else self._observar_vigia_por_defecto
+        disparos = self.vigias().evaluar(observador, case_id=case_id, ahora_dt=self.ahora())
+        for d in disparos:
+            try:
+                self.avisos().add(
+                    Notification(
+                        case_id=d.case_id,
+                        kind="modulo:vigias",
+                        key=f"vigia:{d.vigia_id}:{d.momento.isoformat()}",
+                        title=f"Vigía activado: {d.titulo}"[:300],
+                        body=(
+                            f"Se ha cumplido la condición vigilada en «{d.ambito}»: "
+                            f"valor observado {d.valor_observado}."
+                        ),
+                        severity="aviso",
+                        actions=["Revísalo en el asistente."],
+                    )
+                )
+            except Exception:
+                logger.exception("Watch notice %s could not be written", d.vigia_id)
+        return list(disparos)
+
     def close(self) -> None:
         for store in (self.store, self._casos, self._avisos, self._acciones, self._bus):
             if store is not None:
@@ -340,14 +419,18 @@ class Motor:
     # ------------------------------------------------------------------ driving
 
     def ciclo(self) -> dict[str, int]:
-        """One pass of the worker: due timers → events → every task in progress. Returns what was done."""
-        resumen = {"temporizadores": 0, "eventos": 0, "tareas": 0}
+        """One pass of the worker: due timers → events → autonomous watches → every task in progress."""
+        resumen = {"temporizadores": 0, "eventos": 0, "tareas": 0, "vigias": 0}
         try:
             bus = self.bus()
             resumen["temporizadores"] = bus.disparar_temporizadores(self.hoy())
             resumen["eventos"] = bus.avanzar_consumidores()
         except Exception:  # the bus never stops the tasks: their dates are checked here too
             logger.exception("Task cycle: the event bus failed; tasks are advanced anyway")
+        try:
+            resumen["vigias"] = len(self.evaluar_vigias())
+        except Exception:
+            logger.exception("Task cycle: autonomous watches evaluation failed")
         ids = dict.fromkeys([*self.store.tareas_con_senales(), *self.store.ids_en_marcha()])
         for tarea_id in ids:
             try:
@@ -625,16 +708,17 @@ class Motor:
         return True
 
     def _fecha_de_calendario(self, espera: Espera, case: CaseState, hoy: date) -> tuple[date | None, str]:
-        from asistente.ambitos.fiscal.calculo.calendario import proximos_vencimientos
+        from asistente.nucleo.modulos.ganchos import ganchos_de
 
         hechos = {f.name: f.value for f in case.facts}
-        for vencimiento in proximos_vencimientos(hechos, hoy=hoy, dias=730):
-            if vencimiento.id.startswith(f"{espera.calendario}:") or vencimiento.id == espera.calendario:
-                nota = f"{vencimiento.titulo}: {vencimiento.fecha:%d/%m/%Y} ({vencimiento.referencia})."
-                if not vencimiento.verificado:
-                    nota += " Fecha sin verificar: " + (vencimiento.nota or "compruébala en la orden de la campaña.")
-                return vencimiento.fecha - timedelta(days=espera.dias_antes), nota[:500]
-        return None, "El calendario fiscal no tiene ese plazo en los próximos dos años."
+        identificador = espera.calendario or ""
+        for modulo in self.modulos_de(case.case_id):
+            resolver = ganchos_de(modulo).eventos.resolver_calendario
+            if callable(resolver):
+                fecha_resuelta, nota = resolver(identificador, hechos, hoy)
+                if fecha_resuelta is not None:
+                    return fecha_resuelta - timedelta(days=espera.dias_antes), nota[:500]
+        return None, "Ningún módulo activo tiene registrado ese plazo de calendario en los próximos dos años."
 
     def _revisar_espera(self, tarea: Tarea, paso: Paso, modulos: dict[str, Modulo], pasada: _Pasada) -> bool:
         espera = paso.espera_actual
@@ -731,6 +815,24 @@ class Motor:
         paso.intentos += 1
         paso.error = mensaje[:500]
         if definitivo or paso.intentos >= self.config.max_intentos:
+            if self.replanificador is not None and pasada.replanes < 3:
+                try:
+                    from asistente.nucleo.tareas.vigias import replanificar_pasos_pendientes
+
+                    nuevos = self.replanificador(tarea, paso, mensaje)
+                    if nuevos:
+                        ids_nuevos = {s.id for s in nuevos}
+                        if paso.id not in ids_nuevos:
+                            paso.estado = "omitido"
+                            paso.resultado = Resultado(resumen=f"Sustituido por replanificación: {mensaje}"[:4000])
+                            paso.terminado = self.ahora()
+                        replanificada = replanificar_pasos_pendientes(tarea, nuevos, ahora_dt=self.ahora())
+                        tarea.pasos = replanificada.pasos
+                        pasada.replanes += 1
+                        pasada.anotar("tarea_replanificada", paso, nuevos=[s.id for s in nuevos], motivo=mensaje[:200])
+                        return
+                except Exception:
+                    logger.exception("Adaptive replanning failed for task %s step %s", tarea.id, paso.id)
             paso.estado = "fallido"
             paso.siguiente_intento = None
             paso.espera_actual = None

@@ -37,9 +37,10 @@ from asistente.capacidades.documentos.lectura import (
     normalizar_pasaje,
     tipo_de_imagen,
 )
+from asistente.ambitos.fiscal.vocabulario import FISCAL_FACT_TYPES
 from asistente.conocimiento import formatos
 from asistente.conocimiento.formatos_documentos import observar_lectura, palabras_permitidas
-from asistente.nucleo.decision.fact_extractor import EXPECTED_FACT_TYPE, _coerce_value
+from asistente.nucleo.decision.fact_extractor import _coerce_value
 
 logger = logging.getLogger(__name__)
 
@@ -227,7 +228,7 @@ def _hechos_validos(raw: dict[str, Any], haystack: str) -> tuple[dict[str, Hecho
         if not isinstance(item, dict):
             continue
         name, value, evidence = item.get("name"), item.get("value"), item.get("evidencia")
-        expected = EXPECTED_FACT_TYPE.get(name) if isinstance(name, str) else None
+        expected = FISCAL_FACT_TYPES.get(name) if isinstance(name, str) else None
         if not isinstance(name, str) or expected is None or name not in DOCUMENT_FACTS:
             continue
         if not isinstance(evidence, str) or len(_normalize(evidence)) < 4 or _normalize(evidence) not in haystack:

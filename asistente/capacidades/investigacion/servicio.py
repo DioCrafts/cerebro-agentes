@@ -484,4 +484,19 @@ def texto_informe(informe: Informe) -> str:
     return "\n".join(lineas)
 
 
-__all__ = ["EXTRACTO", "PROPOSITO_WEB", "SIN_RESPUESTA", "Investigador", "texto_informe"]
+from asistente.capacidades.investigacion.iterativa import (
+    FugaPrivacidadInvestigacionError,
+    ResultadoInvestigacionIterativa,
+    ejecutar_investigacion_iterativa,
+)
+
+__all__ = [
+    "EXTRACTO",
+    "PROPOSITO_WEB",
+    "SIN_RESPUESTA",
+    "FugaPrivacidadInvestigacionError",
+    "Investigador",
+    "ResultadoInvestigacionIterativa",
+    "ejecutar_investigacion_iterativa",
+    "texto_informe",
+]

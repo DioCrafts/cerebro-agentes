@@ -85,10 +85,16 @@ def fallo_de_esquema(datos: Mapping[str, Any], schema: Any) -> str | None:
     return f"{ruta}: {error.message[:200]}"
 
 
-def _ids_calendario() -> frozenset[str]:
-    from asistente.ambitos.fiscal.calculo.calendario import _load
-
-    return frozenset(o.id for o in _load().obligaciones)
+def _ids_calendario(reg: Any = None) -> frozenset[str]:
+    ids: set[str] = set()
+    for mod in _registro(reg):
+        propios = getattr(mod, "ids_calendario", None)
+        if callable(propios):
+            try:
+                ids.update(str(x) for x in propios())
+            except Exception:
+                pass
+    return frozenset(ids)
 
 
 def _registro(reg: Any) -> Any:
@@ -168,7 +174,7 @@ def validar_plan(
                 )
         elif spec.tipo == "consulta":
             modulo = reg.get(spec.modulo or "")
-            if modulo is None or spec.modulo == "fiscal":
+            if modulo is None:
                 errores.append(f"{donde}: no hay especialista del módulo {spec.modulo!r}")
             elif activos is not None and modulo.clave not in activos:
                 avisos.append(f"«{spec.titulo}» consulta al especialista de {modulo.nombre}, que no tienes activado.")
@@ -181,12 +187,27 @@ def validar_plan(
             fallo = fallo_de_esquema(spec.parametros, operacion.schema)
             if fallo is not None:
                 errores.append(f"{donde}: parámetros no válidos para {spec.capacidad}.{spec.operacion}: {fallo}")
-            if spec.capacidad == "investigacion":
+            if spec.capacidad == "investigacion" and (
+                spec.operacion == "webs_oficiales" or spec.parametros.get("solo_oficiales") is True
+            ):
                 fuera = [r for r in spec.parametros.get("raices", []) if r not in raices_oficiales()]
                 if fuera:
                     errores.append(f"{donde}: solo se puede investigar en webs oficiales; no en {fuera}")
             for clave, valor in spec.parametros.items():
-                if isinstance(valor, str) and clave not in ("raices",):
+                if not isinstance(valor, str) or clave in ("raices",):
+                    continue
+                if spec.capacidad == "sandbox_codigo" and clave == "codigo":
+                    from asistente.capacidades.sandbox_codigo.capacidad import validar_ast_seguro
+
+                    for violacion in validar_ast_seguro(valor):
+                        errores.append(f"{donde}, codigo: {violacion}")
+                elif spec.capacidad == "correo" and clave == "para":
+                    if _MARCADO.search(valor) or _CONTROL.search(valor):
+                        errores.append(f"{donde}, para: destinatario con caracteres no permitidos")
+                elif spec.capacidad == "ordenador_local" and clave == "nuevo_contenido":
+                    if _CONTROL.search(valor):
+                        errores.append(f"{donde}, nuevo_contenido: lleva caracteres de control")
+                else:
                     errores.extend(_problemas_de_texto(f"{donde}, {clave}", valor))
         elif spec.tipo == "espera" and spec.espera is not None:
             espera = spec.espera
@@ -197,9 +218,9 @@ def validar_plan(
                 elif espera.fecha_de_paso not in spec.depende_de:
                     errores.append(f"{donde}: debe depender de {espera.fecha_de_paso!r} para usar su fecha")
             if espera.calendario is not None:
-                calendario = calendario if calendario is not None else _ids_calendario()
+                calendario = calendario if calendario is not None else _ids_calendario(reg)
                 if espera.calendario not in calendario:
-                    errores.append(f"{donde}: el calendario fiscal no tiene el plazo {espera.calendario!r}")
+                    errores.append(f"{donde}: ningún calendario de los ámbitos registrados tiene el plazo {espera.calendario!r}")
     if errores:
         raise PlanInvalidoError(errores)
     return PlanValidado(pasos=[Paso.model_validate(s.model_dump()) for s in specs], avisos=avisos)

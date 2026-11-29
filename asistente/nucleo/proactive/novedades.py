@@ -23,7 +23,6 @@ from xml.etree import ElementTree
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from asistente.ambitos.fiscal.calculo.params import ejercicios_disponibles, load_params
 from asistente.conocimiento import formatos
 from asistente.conocimiento.formatos_boe import (
     ReglasDocumentoXml,
@@ -273,7 +272,7 @@ def _comunidad(departamento: str, origen: str) -> tuple[str | None, str | None]:
     nombre = _AUTONOMICO.sub("", plano).strip() or plano
     clave = comunidad_de(nombre) or comunidad_de(plano)
     if clave is not None:
-        return clave, load_params(max(ejercicios_disponibles())).comunidades[clave].nombre
+        return clave, clave.replace("_", " ").title()
     return nombre, departamento.strip().title()
 
 

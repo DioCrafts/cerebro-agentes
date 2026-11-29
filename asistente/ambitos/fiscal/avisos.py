@@ -259,8 +259,7 @@ def plan_fin_de_ejercicio(case: CaseState, *, hoy: date, store: NotificationStor
     try:
         # The benefit catalogue only feeds the "one datum away" section; the plan is the optimiser's.
         simulacion = simular(ejercicio=ejercicio, facts=facts, con_beneficios=True)
-        # The user's rejections and restrictions in force are constraints of the plan (asistente/nucleo/memoria).
-        from asistente.nucleo.memoria.optimizador import optimizar_con_memoria
+        from asistente.ambitos.fiscal.memoria_optimizador import optimizar_con_memoria
 
         plan = optimizar_con_memoria(
             case_id=case.case_id, db_path=store.db_path, hoy=hoy, ejercicio=ejercicio, fecha=hoy, facts=facts

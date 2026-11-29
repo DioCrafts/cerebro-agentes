@@ -108,6 +108,9 @@ class ContextoPeticion:
     # Stable per logical request (a task's step): whatever an operation creates elsewhere must reuse it, so a
     # retry repeats nothing.
     clave_idempotencia: str | None = None
+    # CaMeL privilege separation: whether the caller already read third-party data and an optional guardian instance.
+    leyo_no_confiable: bool = False
+    guardian_camel: Any | None = None
 
 
 @dataclass(frozen=True)

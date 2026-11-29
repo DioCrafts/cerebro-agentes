@@ -37,7 +37,7 @@ it guarantees — each one is a test in ``tests/cerebro/colaboracion/test_despac
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 import contextvars
 from dataclasses import dataclass, replace
@@ -46,7 +46,7 @@ import math
 import re
 import threading
 import time
-from typing import Any
+from typing import Any, TypeVar
 
 from asistente.nucleo.cerebro.colaboracion.aislamiento import (
     AVISO_PRESUPUESTO,
@@ -61,6 +61,7 @@ from asistente.nucleo.cerebro.colaboracion.aislamiento import (
 from asistente.nucleo.cerebro.colaboracion.cifras import clave_de_cifra, plano, unicas
 from asistente.nucleo.cerebro.colaboracion.pizarra import Pizarra, RegistroPeticion
 from asistente.nucleo.cerebro.contrato import (
+     ArtefactoPizarra,
     EVENTO_ESPECIALISTA,
     MAX_CIFRAS_POR_INFORME,
     Cifra,
@@ -71,6 +72,7 @@ from asistente.nucleo.cerebro.contrato import (
     Especialista,
     InformeEspecialista,
     PeticionDato,
+    ReferenciaArtefacto,
 )
 from asistente.plataforma import settings
 from asistente.plataforma.ops.consumo import PresupuestoAgotadoError
@@ -79,8 +81,22 @@ logger = logging.getLogger(__name__)
 
 _CLAVE_RE = re.compile(r"^[a-z][a-z0-9_]{1,30}$")
 _MAX_ID_CIFRA = 9999
+_TItem = TypeVar("_TItem")
 
 ClaveEncargo = tuple[str, str, tuple[str, ...]]
+
+
+@dataclass(frozen=True)
+class ResultadoMapSpawn:
+    """Consolidated result of a parallel ephemeral worker batch (`Despachador.map_spawn`)."""
+
+    productor: str
+    total_items: int
+    completados: int
+    fallidos: int
+    resultados: tuple[dict[str, Any], ...]
+    artefacto: ReferenciaArtefacto | None = None
+    duracion_ms: int = 0
 
 
 def normalizar_pregunta(pregunta: str) -> str:
@@ -202,8 +218,156 @@ class Despachador:
         return list(self._informes.values())
 
     @property
+    def artefactos(self) -> list[ArtefactoPizarra]:
+        """Every typed artifact published on the turn's blackboard."""
+        return self.pizarra.artefactos if self.pizarra is not None else []
+
+    @property
     def presupuesto_agotado(self) -> PresupuestoAgotadoError | None:
         return self.estado.presupuesto
+
+    def map_spawn(
+        self,
+        items: Sequence[_TItem],
+        obrero: Callable[[int, _TItem, ContextoTurno], Mapping[str, Any]],
+        contexto: ContextoTurno,
+        *,
+        productor: str,
+        clave_artefacto: str = "lote_obreros",
+        esquema_artefacto: str = "map_spawn.v1",
+        titulo_artefacto: str = "",
+        lectores_autorizados: Sequence[str] | None = None,
+        max_workers: int | None = None,
+        timeout_obrero_s: float = 15.0,
+    ) -> ResultadoMapSpawn:
+        """Spawn N isolated ephemeral workers in parallel over `items` and publish a typed artifact.
+
+        Each worker runs in a copy of the caller's `contextvars` with its own cancellation token and
+        wall-clock timeout, returning structured JSON dictionaries in deterministic input order so the
+        parent specialist or brain never pollutes its context window with N raw documents/listings.
+        """
+        inicio_lote = time.monotonic()
+        lote = list(items)
+        if not lote:
+            return ResultadoMapSpawn(
+                productor=productor,
+                total_items=0,
+                completados=0,
+                fallidos=0,
+                resultados=(),
+                artefacto=None,
+                duracion_ms=0,
+            )
+
+        with self._lock:
+            if self._emitir is None:
+                self._emitir = emisor_seguro(self._emit_externo or contexto.emit)
+            if self.pizarra is None:
+                self.pizarra = Pizarra(
+                    self._especialistas,
+                    contexto,
+                    ejecutar=self._atender,
+                    estado=self.estado,
+                    max_profundidad=self._max_profundidad,
+                    max_peticiones=self._max_peticiones,
+                )
+            pizarra = self.pizarra
+
+        concurrencia = max(1, min(len(lote), int(max_workers or max(self.max_paralelo * 2, 8))))
+        salidas: list[dict[str, Any] | None] = [None] * len(lote)
+        completados = 0
+        fallidos = 0
+
+        def correr_uno(indice: int, elemento: _TItem) -> dict[str, Any]:
+            if self.estado.agotado:
+                return {"indice": indice, "estado": "presupuesto", "error": AVISO_PRESUPUESTO}
+            token = Cancelacion()
+            turno_obrero = replace(
+                contexto,
+                emit=emisor_de_encargo(self._emitir or contexto.emit, token),
+                proveedor_para=vigilar(contexto.proveedor_para, token=token, estado=self.estado),
+            )
+            datos = obrero(indice, elemento, turno_obrero)
+            return {"indice": indice, "estado": "ok", "datos": dict(datos)}
+
+        pool = ThreadPoolExecutor(max_workers=concurrencia, thread_name_prefix=f"obrero_{productor}")
+        try:
+            futuros: dict[Future[dict[str, Any]], tuple[int, float]] = {}
+            for idx, item in enumerate(lote):
+                copia = contextvars.copy_context()
+                fut = pool.submit(lambda i=idx, x=item, ctx_copy=copia: ctx_copy.run(correr_uno, i, x))
+                futuros[fut] = (idx, time.monotonic() + max(0.2, float(timeout_obrero_s)))
+
+            while futuros:
+                plazo = max(0.0, min(lim for _i, lim in futuros.values()) - time.monotonic())
+                hechos, _ = wait(list(futuros), timeout=plazo, return_when=FIRST_COMPLETED)
+                for fut in hechos:
+                    idx, _lim = futuros.pop(fut)
+                    try:
+                        res = fut.result()
+                    except PresupuestoAgotadoError as exc:
+                        self.estado.anotar_presupuesto(exc)
+                        res = {"indice": idx, "estado": "presupuesto", "error": AVISO_PRESUPUESTO}
+                    except Exception as exc:
+                        res = {"indice": idx, "estado": "error", "error": f"{type(exc).__name__}: {exc}"}
+                    salidas[idx] = res
+                    if res.get("estado") == "ok":
+                        completados += 1
+                    else:
+                        fallidos += 1
+
+                ahora_mono = time.monotonic()
+                for fut, (idx, lim) in list(futuros.items()):
+                    if lim > ahora_mono:
+                        continue
+                    del futuros[fut]
+                    if fut.done():
+                        try:
+                            res = fut.result()
+                        except Exception as exc:
+                            res = {"indice": idx, "estado": "error", "error": f"{type(exc).__name__}: {exc}"}
+                        salidas[idx] = res
+                        if res.get("estado") == "ok":
+                            completados += 1
+                        else:
+                            fallidos += 1
+                    else:
+                        salidas[idx] = {
+                            "indice": idx,
+                            "estado": "timeout",
+                            "error": f"Tiempo agotado en obrero efímero ({timeout_obrero_s:g} s).",
+                        }
+                        fallidos += 1
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+
+        ordenados = tuple(
+            s if s is not None else {"indice": i, "estado": "error", "error": "sin resultado"}
+            for i, s in enumerate(salidas)
+        )
+        duracion_ms = int((time.monotonic() - inicio_lote) * 1000)
+        ref = pizarra.publicar_artefacto(
+            productor=productor,
+            clave_logica=clave_artefacto,
+            esquema=esquema_artefacto,
+            titulo=titulo_artefacto or f"Lote paralelo {productor} ({completados}/{len(lote)})",
+            datos={
+                "total": len(lote),
+                "completados": completados,
+                "fallidos": fallidos,
+                "resultados": list(ordenados),
+            },
+            visibilidad=lectores_autorizados,
+        )
+        return ResultadoMapSpawn(
+            productor=productor,
+            total_items=len(lote),
+            completados=completados,
+            fallidos=fallidos,
+            resultados=ordenados,
+            artefacto=ref,
+            duracion_ms=duracion_ms,
+        )
 
     def ejecutar(self, encargos: Sequence[Encargo], contexto: ContextoTurno) -> list[InformeEspecialista]:
         """Run ``encargos`` and return one report per encargo, in plan order."""
@@ -536,4 +700,11 @@ def resumen_de_encargos(informes: Sequence[InformeEspecialista]) -> list[dict[st
     ]
 
 
-__all__ = ["Despachador", "normalizar_pregunta", "ondas", "orden_topologico", "resumen_de_encargos"]
+__all__ = [
+    "Despachador",
+    "ResultadoMapSpawn",
+    "normalizar_pregunta",
+    "ondas",
+    "orden_topologico",
+    "resumen_de_encargos",
+]

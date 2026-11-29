@@ -58,6 +58,7 @@ from asistente.nucleo.cerebro.contrato import (
     EVENTO_PETICION,
     MAX_PETICIONES_POR_TURNO,
     MAX_PROFUNDIDAD_PETICIONES,
+    ArtefactoPizarra,
     Cifra,
     ContextoEncargo,
     ContextoTurno,
@@ -65,9 +66,16 @@ from asistente.nucleo.cerebro.contrato import (
     Especialista,
     InformeEspecialista,
     PeticionDato,
+    ReferenciaArtefacto,
     RespuestaPeticion,
 )
 from asistente.plataforma import settings
+
+DOMINIOS_AISLADOS_POR_DEFECTO = frozenset({"salud"})
+
+
+class AccesoArtefactoDenegadoError(PermissionError):
+    """Raised when a specialist tries to read a Blackboard artifact outside its domain ACL."""
 
 UMBRAL_COBERTURA = 0.75
 MAX_DATO = 300
@@ -190,6 +198,36 @@ class LineaPizarra:
         """The requests made through this line, in order."""
         return list(self._propias)
 
+    def publicar_artefacto(
+        self,
+        *,
+        clave_logica: str,
+        esquema: str,
+        titulo: str,
+        datos: Mapping[str, Any],
+        resumen: str = "",
+        cifras: Sequence[Cifra] = (),
+        fragment_ids: Sequence[str] = (),
+        visibilidad: Sequence[str] | None = None,
+    ) -> ReferenciaArtefacto:
+        return self._pizarra.publicar_artefacto(
+            productor=self.clave,
+            clave_logica=clave_logica,
+            esquema=esquema,
+            titulo=titulo,
+            datos=datos,
+            resumen=resumen,
+            cifras=cifras,
+            fragment_ids=fragment_ids,
+            visibilidad=visibilidad,
+        )
+
+    def leer_artefacto(self, artefacto_id: str) -> ArtefactoPizarra:
+        return self._pizarra.leer_artefacto(artefacto_id, solicitante=self.clave)
+
+    def listar_artefactos(self) -> list[ReferenciaArtefacto]:
+        return self._pizarra.listar_artefactos(solicitante=self.clave)
+
 
 class Pizarra:
     """The turn's switchboard for requests between specialists (one per turn, shared by every encargo).
@@ -226,6 +264,9 @@ class Pizarra:
         self._informes: list[InformeEspecialista] = []  # finished reports (plan and sub-encargos), for reuse
         self._subinformes: list[InformeEspecialista] = []
         self._ids_usados: set[str] = set()
+        self._artefactos: dict[str, ArtefactoPizarra] = {}
+        self._versiones_artefacto: dict[tuple[str, str], int] = {}
+        self._denegaciones_acl: list[tuple[str, str]] = []
 
     # ------------------------------------------------------------------ public
 
@@ -247,6 +288,103 @@ class Pizarra:
         """Reports of the sub-encargos run to answer requests, in request order."""
         with self._lock:
             return list(self._subinformes)
+
+    @property
+    def artefactos(self) -> list[ArtefactoPizarra]:
+        """All typed artifacts published on this turn's blackboard, in publication order."""
+        with self._lock:
+            return [a.model_copy(deep=True) for a in self._artefactos.values()]
+
+    @property
+    def denegaciones_acl(self) -> list[tuple[str, str]]:
+        """Audit trail of ``(solicitante, artefacto_id)`` refused by domain ACL."""
+        with self._lock:
+            return list(self._denegaciones_acl)
+
+    def publicar_artefacto(
+        self,
+        *,
+        productor: str,
+        clave_logica: str,
+        esquema: str,
+        titulo: str,
+        datos: Mapping[str, Any],
+        resumen: str = "",
+        cifras: Sequence[Cifra] = (),
+        fragment_ids: Sequence[str] = (),
+        visibilidad: Sequence[str] | None = None,
+    ) -> ReferenciaArtefacto:
+        """Publish a typed, versioned artifact on the Blackboard and return its lightweight reference."""
+        prod = productor.strip().lower()
+        if not _CLAVE_RE.match(prod):
+            raise ValueError(f"Productor de artefacto no válido: {productor!r}")
+        if visibilidad is not None:
+            acl: list[str] | None = list(dict.fromkeys([prod, *(v.strip().lower() for v in visibilidad if v.strip())]))
+        elif prod in DOMINIOS_AISLADOS_POR_DEFECTO:
+            # Segregated domains (e.g. salud) never expose raw artifacts to other domains unless explicitly granted.
+            acl = [prod]
+        else:
+            acl = None
+        with self._lock:
+            clave_ver = (prod, clave_logica.strip())
+            version = self._versiones_artefacto.get(clave_ver, 0) + 1
+            self._versiones_artefacto[clave_ver] = version
+            art_id = f"art_{len(self._artefactos) + 1}"
+            artefacto = ArtefactoPizarra(
+                id=art_id,
+                clave_logica=clave_logica.strip()[:80],
+                version=version,
+                productor=prod,
+                esquema=esquema.strip()[:80],
+                titulo=_limpio(titulo, 200) or clave_logica.strip()[:80],
+                resumen=_limpio(resumen, 600),
+                datos=dict(datos),
+                cifras=list(cifras),
+                fragment_ids=list(fragment_ids),
+                visibilidad=acl,
+            )
+            self._artefactos[art_id] = artefacto
+            return artefacto.referencia()
+
+    def _puede_leer_artefacto(self, artefacto: ArtefactoPizarra, solicitante: str) -> bool:
+        quien = solicitante.strip().lower()
+        if quien == artefacto.productor:
+            return True
+        if artefacto.visibilidad is not None:
+            return quien in artefacto.visibilidad
+        # Non-restricted artifacts can still not be read if the producer is a segregated vault domain.
+        return artefacto.productor not in DOMINIOS_AISLADOS_POR_DEFECTO
+
+    def leer_artefacto(self, artefacto_id: str, *, solicitante: str) -> ArtefactoPizarra:
+        """Read the full structured artifact ``artefacto_id`` (by id or latest ``clave_logica``) if ``solicitante`` passes ACL."""
+        buscado = artefacto_id.strip()
+        with self._lock:
+            artefacto = self._artefactos.get(buscado)
+            if artefacto is None:
+                # Fallback: latest version matching clave_logica
+                coincidentes = [a for a in self._artefactos.values() if a.clave_logica == buscado]
+                if coincidentes:
+                    artefacto = coincidentes[-1]
+            if artefacto is None:
+                raise KeyError(f"El artefacto {artefacto_id!r} no existe en la pizarra de este turno.")
+            if not self._puede_leer_artefacto(artefacto, solicitante):
+                self._denegaciones_acl.append((solicitante.strip().lower(), artefacto.id))
+                raise AccesoArtefactoDenegadoError(
+                    f"El ámbito «{solicitante}» no tiene permiso para leer el artefacto «{artefacto.id}» "
+                    f"de «{artefacto.productor}»."
+                )
+            return artefacto.model_copy(deep=True)
+
+    def listar_artefactos(self, *, solicitante: str | None = None) -> list[ReferenciaArtefacto]:
+        """List artifact handles visible to ``solicitante`` (or all non-segregated handles for ``cerebro``)."""
+        with self._lock:
+            if solicitante is None:
+                return [a.referencia() for a in self._artefactos.values()]
+            return [
+                a.referencia()
+                for a in self._artefactos.values()
+                if self._puede_leer_artefacto(a, solicitante)
+            ]
 
     def linea(
         self,
@@ -646,8 +784,10 @@ def peticiones_de(registros: Sequence[RegistroPeticion]) -> list[PeticionDato]:
 
 
 __all__ = [
+    "DOMINIOS_AISLADOS_POR_DEFECTO",
     "MAX_DATO",
     "UMBRAL_COBERTURA",
+    "AccesoArtefactoDenegadoError",
     "Ejecutor",
     "LineaPizarra",
     "Pizarra",

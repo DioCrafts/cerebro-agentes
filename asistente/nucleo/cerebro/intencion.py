@@ -62,7 +62,6 @@ from pydantic import ValidationError
 from asistente.conocimiento.llm.security import neutralizar_inyeccion
 from asistente.nucleo.agent.enrutado import Dificultad, SenalesDificultad, evaluar_dificultad
 from asistente.nucleo.cerebro.contrato import (
-    CLAVE_FISCAL,
     MAX_ENCARGOS,
     Encargo,
     Intencion,
@@ -203,7 +202,7 @@ def vocabulario(ruta: str | None = None) -> Vocabulario:
     """The compiled vocabulary (cached). A broken file leaves the rules with derived vocabulary only."""
     try:
         datos = json.loads(Path(ruta or VOCABULARIO_PATH).read_text(encoding="utf-8"))
-    except OSError, ValueError:
+    except (OSError, ValueError):
         logger.exception("brain vocabulary unreadable: rules fall back to the modules' own words")
         datos = {}
     pesos = {"fuerte": 3.0, "debil": 1.0, "derivado": 1.0, "derivado_max": 2.0, "previo_hechos": 0.5}
@@ -835,7 +834,7 @@ def validar_del_modelo(datos: Any, activos: Sequence[str], *, consulta: str) -> 
         tipo, reparado = "ambito", True
     try:
         confianza = float(datos.get("confianza"))  # TypeError handled below
-    except TypeError, ValueError:
+    except (TypeError, ValueError):
         confianza, reparado = 0.5, True
     if not 0.0 <= confianza <= 1.0:
         confianza, reparado = min(1.0, max(0.0, confianza)), True
@@ -1156,12 +1155,21 @@ class Entendimiento:
         self, consulta: str, s: Senales, chat_history: Sequence[Mapping[str, Any]] | None
     ) -> tuple[Any, Exception | None]:
         from asistente.nucleo.agent.providers.base import ProviderError
+        from asistente.nucleo.cerebro.skills import CATALOGO_POR_DEFECTO
+        from asistente.plataforma import settings
 
         assert self._proveedor is not None
+        max_prompt = int(getattr(settings, "CEREBRO_MAX_ESPECIALISTAS_PROMPT", 8))
+        fichas_prompt = CATALOGO_POR_DEFECTO.filtrar_especialistas(
+            consulta,
+            self._fichas,
+            max_especialistas=max_prompt,
+            siempre_incluir=list(s.puntuaciones)[:4],
+        )
         try:
             datos = self._proveedor.complete_json(
                 system=prompt("cerebro_intencion", INTENCION_SYSTEM_PROMPT),
-                user=_mensaje_modelo(consulta, self._fichas, s, chat_history),
+                user=_mensaje_modelo(consulta, fichas_prompt, s, chat_history),
                 schema=INTENCION_SCHEMA,
                 schema_name="intencion",
             )
@@ -1184,14 +1192,13 @@ class Entendimiento:
         return comprension
 
 
-def es_paso_directo(intencion: Intencion) -> bool:
-    """One encargo, to the tax specialist, for a plain question: its own verified answer IS the answer."""
-    return (
-        intencion.tipo == "ambito"
-        and not intencion.aclaracion
-        and len(intencion.encargos) == 1
-        and intencion.encargos[0].especialista == CLAVE_FISCAL
-    )
+def es_paso_directo(intencion: Intencion, *, admite_directo: Callable[[str], bool] | None = None) -> bool:
+    """One encargo, to a specialist that supports direct verified pass: its own verified answer IS the answer."""
+    if intencion.tipo != "ambito" or intencion.aclaracion or len(intencion.encargos) != 1:
+        return False
+    if admite_directo is None:
+        return False
+    return bool(admite_directo(intencion.encargos[0].especialista))
 
 
 __all__ = [

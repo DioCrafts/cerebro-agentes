@@ -185,6 +185,45 @@ def preparar(texto: str) -> str | None:
     return limpio
 
 
+def enrutar_recuerdo_salud(
+    *,
+    case_id: str | None,
+    texto: str,
+    hoy: date,
+    boveda: Any | None = None,
+    biomarcador: str | None = None,
+    valor: float | str | None = None,
+    unidad: str | None = None,
+) -> dict[str, Any]:
+    """Route consented special-category clinical data directly to the segregated `BovedaSalud` vault.
+
+    Prevents clinical lab values from mixing into general Hindsight conversational memory while honoring
+    explicit user requests («recuerda en mi historial que mi ferritina es 18 ng/mL»).
+    """
+    if not case_id:
+        return {"guardado_en_boveda": False, "motivo": "sin_expediente"}
+    propias = " ".join(privacidad.quitar_pegado(texto).split())
+    consintio = privacidad.pidio_recordar(propias, [propias])
+    from asistente.ambitos.salud.modulo import boveda_por_defecto
+
+    almacen_salud = boveda or boveda_por_defecto()
+    if consintio:
+        almacen_salud.fijar_consentimiento(case_id, consentido=True, hoy=hoy)
+    if not almacen_salud.tiene_consentimiento(case_id):
+        return {"guardado_en_boveda": False, "motivo": "sin_consentimiento_salud"}
+    if biomarcador is not None and valor is not None and unidad is not None:
+        med = almacen_salud.registrar_medicion(
+            case_id,
+            biomarcador=biomarcador,
+            valor=valor,
+            unidad=unidad,
+            fecha=hoy,
+            notas=propias[:240],
+        )
+        return {"guardado_en_boveda": True, "medicion_id": med.id, "codigo_loinc": med.codigo_loinc}
+    return {"guardado_en_boveda": True, "consentimiento_activo": True}
+
+
 def _conversacion_de(fila: dict[str, Any]) -> str | None:
     metadatos = fila.get("metadata") or fila.get("document_metadata") or {}
     if isinstance(metadatos, dict) and metadatos.get("conversacion_id"):
@@ -642,6 +681,7 @@ __all__ = [
     "borrar_de_usuario",
     "calentar_memoria",
     "configurar_hindsight",
+    "enrutar_recuerdo_salud",
     "exportar_recuerdos",
     "olvidar_servicios",
     "preparar",

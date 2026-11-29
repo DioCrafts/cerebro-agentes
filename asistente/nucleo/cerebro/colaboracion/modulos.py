@@ -50,11 +50,13 @@ from asistente.nucleo.cerebro.colaboracion.cifras import (
     formatear_valor,
     unicas,
 )
+from asistente.nucleo.cerebro.colaboracion.pizarra import AccesoArtefactoDenegadoError
 from asistente.nucleo.cerebro.contrato import (
     MAX_CIFRAS_POR_INFORME,
     Cifra,
     ContextoEncargo,
     InformeEspecialista,
+    ReferenciaArtefacto,
     RespuestaPeticion,
 )
 from asistente.nucleo.evaluacion.variantes import prompt_activo
@@ -77,6 +79,8 @@ from asistente.plataforma import settings
 logger = logging.getLogger(__name__)
 
 PEDIR_DATO = "pedir_dato"
+PUBLICAR_ARTEFACTO = "publicar_artefacto"
+LEER_ARTEFACTO = "leer_artefacto"
 MAX_TEXTO_INFORME = 20_000
 MAX_PREVIO = 6_000
 
@@ -136,6 +140,52 @@ def pedir_dato_spec(destinos: Sequence[tuple[str, str, str]]) -> ToolSpec:
     )
 
 
+def publicar_artefacto_spec() -> ToolSpec:
+    return ToolSpec(
+        name=PUBLICAR_ARTEFACTO,
+        description=(
+            "Publica en la pizarra compartida un artefacto estructurado y versionado (tabla comparativa, "
+            "serie temporal, ranking de candidatos, borrador verificable) para que otros especialistas autorizados "
+            "o el sintetizador lo lean sin perder precisión."
+        ),
+        input_schema={
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "clave": {"type": "string", "description": "Identificador snake_case del artefacto."},
+                "esquema": {"type": "string", "description": "Nombre del esquema (ej. ranking_pisos.v1)."},
+                "titulo": {"type": "string", "description": "Título breve legible."},
+                "datos": {"type": "object", "description": "Contenido JSON estructurado del artefacto."},
+                "lectores_autorizados": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Opcional: claves de especialistas autorizados a leerlo.",
+                },
+            },
+            "required": ["clave", "esquema", "datos"],
+        },
+    )
+
+
+def leer_artefacto_spec() -> ToolSpec:
+    return ToolSpec(
+        name=LEER_ARTEFACTO,
+        description="Lee un artefacto tipado de la pizarra compartida si tu ámbito tiene permiso ACL.",
+        input_schema={
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "artefacto_id_o_clave": {
+                    "type": "string",
+                    "description": "ID (A1, A2…) o clave lógica del artefacto en la pizarra.",
+                },
+                "version": {"type": "integer", "description": "Versión concreta opcional; por defecto la última."},
+            },
+            "required": ["artefacto_id_o_clave"],
+        },
+    )
+
+
 def cifra_de_herramienta(
     declarada: CifraHerramienta, *, especialista: str, fragment_id: str | None, herramienta: str, numero: int
 ) -> Cifra | None:
@@ -182,6 +232,7 @@ class _Caja:
         self.fragmentos_recibidos: list[str] = []
         self.acciones: list[str] = []
         self.respuestas: list[RespuestaPeticion] = []
+        self.artefactos: list[ReferenciaArtefacto] = []
         # The origins this encargo vouches for: the user's words, this specialist's tool figures, the figures it
         # received and those of the reports it depends on. A calculator refuses any other figure.
         self.procedencia = ProcedenciaCifras(
@@ -193,12 +244,17 @@ class _Caja:
             ledger=self._turno.ledger,
         )
 
+    def _soporta_artefactos(self) -> bool:
+        return callable(getattr(self._contexto.pizarra, "publicar_artefacto", None))
+
     # ------------------------------------------------------------------ Toolbox
 
     def specs(self) -> list[ToolSpec]:
         specs = [*(h.spec for h in self._herramientas.values()), READ_PROFILE_TOOL]
         if self._destinos:
             specs.append(pedir_dato_spec(self._destinos))
+        if self._soporta_artefactos():
+            specs.extend([publicar_artefacto_spec(), leer_artefacto_spec()])
         return specs
 
     def execute(self, call: ToolCall) -> ToolOutcome:
@@ -208,15 +264,28 @@ class _Caja:
             return self._leer_expediente()
         if call.name == PEDIR_DATO and self._destinos:
             return self._pedir_dato(call.arguments)
+        if call.name == PUBLICAR_ARTEFACTO and self._soporta_artefactos():
+            return self._publicar_artefacto(call.arguments)
+        if call.name == LEER_ARTEFACTO and self._soporta_artefactos():
+            return self._leer_artefacto(call.arguments)
         herramienta = self._herramientas.get(call.name)
         if herramienta is None:
             return _error(f"Herramienta no disponible: {call.name}.")
         if herramienta.efecto == "actua":
             return self._proponer_accion(herramienta, call.arguments)
-        # A read whose arguments leave this machine waits for the owner once the turn has read third-party
-        # text: otherwise an e-mail or a web page could steer the model into putting the case's data in them.
+        # CaMeL privilege separation: when a GuardianFlujoCaMeL is configured on the turn, allow outbound reads
+        # whose arguments carry zero confidential case/PII secrets; otherwise escalate to pending owner confirmation.
         if herramienta.sale_del_equipo and self._turno.leyo_no_confiable:
-            return self._proponer_accion(herramienta, call.arguments)
+            guardian = getattr(self._turno, "guardian_camel", None)
+            if guardian is None:
+                return self._proponer_accion(herramienta, call.arguments)
+            decision = guardian.evaluar_salida_externa(
+                call.name,
+                call.arguments,
+                leyo_no_confiable=True,
+            )
+            if not decision.permitido or decision.requiere_confirmacion:
+                return self._proponer_accion(herramienta, call.arguments)
         # After third-party data, a draft may still be computed but its writes are only captured here: they
         # become a pending action the user confirms (nothing an e-mail asks for reaches the case on its own).
         retenidos: list[Mapping[str, Any]] = []
@@ -386,6 +455,65 @@ class _Caja:
             ],
         )
 
+    def _publicar_artefacto(self, argumentos: Mapping[str, Any]) -> ToolOutcome:
+        clave = str(argumentos.get("clave") or "").strip()
+        esquema = str(argumentos.get("esquema") or "").strip()
+        titulo = str(argumentos.get("titulo") or "").strip()
+        datos = argumentos.get("datos")
+        lectores = argumentos.get("lectores_autorizados")
+        if not isinstance(datos, Mapping):
+            return _error("El campo 'datos' del artefacto debe ser un objeto JSON.")
+        try:
+            ref = self._contexto.pizarra.publicar_artefacto(
+                clave_logica=clave,
+                esquema=esquema,
+                titulo=titulo or clave,
+                datos=datos,
+                visibilidad=list(lectores) if isinstance(lectores, list) else None,
+            )
+        except Exception as exc:
+            return _error(f"No se pudo publicar el artefacto: {exc}")
+        self.artefactos.append(ref)
+        return ToolOutcome(
+            content=json.dumps(
+                {
+                    "artefacto_id": ref.id,
+                    "clave": ref.clave_logica,
+                    "version": ref.version,
+                    "esquema": ref.esquema,
+                },
+                ensure_ascii=False,
+            ),
+            summary=f"artefacto publicado {ref.id} ({ref.clave_logica} v{ref.version})",
+        )
+
+    def _leer_artefacto(self, argumentos: Mapping[str, Any]) -> ToolOutcome:
+        objetivo = str(argumentos.get("artefacto_id_o_clave") or "").strip()
+        if not objetivo:
+            return _error("Indica 'artefacto_id_o_clave'.")
+        try:
+            art = self._contexto.pizarra.leer_artefacto(objetivo)
+        except AccesoArtefactoDenegadoError as exc:
+            return _error(str(exc))
+        except Exception as exc:
+            return _error(f"No se pudo leer el artefacto: {exc}")
+        return ToolOutcome(
+            content=json.dumps(
+                {
+                    "id": art.id,
+                    "clave": art.clave_logica,
+                    "version": art.version,
+                    "productor": art.productor,
+                    "esquema": art.esquema,
+                    "titulo": art.titulo,
+                    "datos": art.datos,
+                },
+                ensure_ascii=False,
+                default=str,
+            ),
+            summary=f"artefacto leído {art.id} ({art.clave_logica} v{art.version})",
+        )
+
 
 def _bloque_previos(previos: Sequence[InformeEspecialista]) -> str:
     if not previos:
@@ -501,6 +629,7 @@ class EspecialistaDeModulo:
             cifras=cifras,
             fragment_ids=list(dict.fromkeys([*caja.fragmentos, *caja.fragmentos_recibidos])),
             peticiones=list(peticiones) if isinstance(peticiones, list) else [],
+            artefactos=list(caja.artefactos),
             acciones=caja.acciones,
             avisos=avisos,
             uso=dict(run.usage),
@@ -508,4 +637,14 @@ class EspecialistaDeModulo:
         )
 
 
-__all__ = ["ADENDA_PEDIR_DATO", "PEDIR_DATO", "EspecialistaDeModulo", "cifra_de_herramienta", "pedir_dato_spec"]
+__all__ = [
+    "ADENDA_PEDIR_DATO",
+    "LEER_ARTEFACTO",
+    "PEDIR_DATO",
+    "PUBLICAR_ARTEFACTO",
+    "EspecialistaDeModulo",
+    "cifra_de_herramienta",
+    "leer_artefacto_spec",
+    "pedir_dato_spec",
+    "publicar_artefacto_spec",
+]

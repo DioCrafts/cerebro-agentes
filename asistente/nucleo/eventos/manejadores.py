@@ -32,9 +32,6 @@ from asistente.nucleo.proactive.store import NotificationStore
 
 logger = logging.getLogger(__name__)
 
-# The reminder window of ``proactive.jobs.recordatorios_de_plazos`` (its default ``dias``; the tax module's).
-DIAS_AVISO_PLAZO = 30
-
 
 class AvisoInvalidoError(RuntimeError):
     """The module returned something that is not a valid notice: a bug in the module (retried, then dead)."""
@@ -63,13 +60,6 @@ def _refrescar_indices() -> None:
 
 
 REFRESCOS: dict[str, Callable[[], None]] = {INDICE_PUBLICADO: _refrescar_indices}
-
-
-def proxima_revision_fiscal(case: CaseState, *, hoy: date) -> date | None:
-    """The tax module's next wake-up for a case (kept for callers; it lives in ``modulos/fiscal/modulo.py``)."""
-    from asistente.ambitos.fiscal.modulo import proxima_revision
-
-    return proxima_revision(case, hoy=hoy)
 
 
 # --------------------------------------------------------------------------- #
@@ -149,12 +139,10 @@ def proxima_revision_de(modulo: Any, case: CaseState, *, hoy: date) -> date | No
 
 
 __all__ = [
-    "DIAS_AVISO_PLAZO",
     "REFRESCOS",
     "AvisoInvalidoError",
     "Resultado",
     "despertar_modulo",
     "guardar_avisos",
     "proxima_revision_de",
-    "proxima_revision_fiscal",
 ]

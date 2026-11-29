@@ -19,11 +19,8 @@ from typing import Any
 
 from asistente.nucleo.modulos.contrato import Modulo
 from asistente.nucleo.modulos.ganchos import obligatorio
-from asistente.nucleo.modulos.registro import FISCAL, Registro, obligatorios, registro
+from asistente.nucleo.modulos.registro import Registro, obligatorios, registro
 from asistente.plataforma import settings
-
-# Kept for callers; the registry's declaration (``Ganchos.obligatorio``) is what decides.
-SIEMPRE_ACTIVOS = frozenset({FISCAL})
 
 
 @dataclass(frozen=True)
@@ -89,7 +86,6 @@ def modulos_activos_para_caso(case_id: str, auth: Any | None = None, reg: Regist
 
 
 __all__ = [
-    "SIEMPRE_ACTIVOS",
     "EstadoModulo",
     "activos_por_defecto",
     "estado_para_usuario",

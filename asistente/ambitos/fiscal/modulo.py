@@ -1,30 +1,11 @@
-"""The tax module object the registry discovers (``asistente.ambitos.fiscal.MODULO``).
+"""Peer domain module for Spanish taxes (`asistente.ambitos.fiscal.MODULO`).
 
-A contract v2 domain (``modulos/ganchos.py``): what is particular about it is DECLARED in ``ganchos``, never
-told apart by its key:
-
-* ``obligatorio``: always on (the account was opened for it; the chat is its advisor);
-* ``agente.directas`` (no specialist): the central agent offers its read-only tools directly (right after the
-  corpus search), with the run's evidence ledger and the stored case, under the names they always had;
-* ``agente.ayuda_registrar_hechos`` / ``agente.hechos_estructurados``: the shapes of the structured tax facts of
-  the profile (``descendientes``, ``datos_conyuge``, ``preferencias_optimizacion``), which the core's
-  ``registrar_hechos`` documents and validates;
-* ``bandeja``: the daily inbox runs the tax jobs, which write the notifications exactly as before (kinds
-  ``plazo`` / ``fin_de_ejercicio``, same keys); new tax law (a BOE norm, an analysed change of a consolidated law)
-  is notified on the bus by :func:`al_evento_en_bandeja`, and :func:`proxima_revision` says when the case must be
-  woken next (the day a filing deadline enters its reminder window, or 1 October for the year-end plan).
-  ``avisos`` gives the same notices through the contract, computed on a throwaway store: the contract's context
-  has no access to the notices already written, which the year-end job needs to avoid repeating its request for
-  figures;
-* ``eventos``: profile changes, dates, new BOE norms and analysed changes of the law; it reads every shared fact;
-* ``ficheros_legales``: the passages kept in code (``conocimiento/citas_fiscales.py``);
-* ``fuentes_vigiladas_aparte``: its sources are the tax laws, watched by the tax parameters' ``params-check``.
-
-The v1 attribute names (``herramientas_directas``, ``ayuda_registrar_hechos``, ``hechos_estructurados``,
-``tipos_en_bandeja``, ``ejecutar_en_bandeja``) are kept as views of the declaration, for older callers.
-
-Its facts are the core's tax vocabulary (``decision/fact_extractor.EXPECTED_FACT_TYPE``), shared by every
-module and edited in «Tu expediente», so ``hechos`` is empty here.
+Registered as an ordinary, switchable v2 `Modulo` alongside `salud`, `inmobiliario`, `luz`, `hipoteca`,
+`ayudas`, `suscripciones`, and `caducidades`:
+* `obligatorio = False` (no domain is privileged or forced on in the central brain);
+* `agente.especialista = True`, `directas = ()` (runs via `EspecialistaDeModulo` like every peer domain);
+* `hechos = HECHOS_FISCALES` (owns its IRPF/autónomos vocabulary instead of polluting `nucleo/`);
+* `eventos.resolver_calendario` & `ids_calendario()` expose filing deadlines polymorphically to `nucleo/tareas`.
 """
 
 from __future__ import annotations
@@ -39,6 +20,7 @@ from asistente.ambitos.fiscal.calculo.optimizador import detalle_a_texto
 from asistente.ambitos.fiscal.especificaciones import AYUDA_REGISTRAR_HECHOS
 from asistente.ambitos.fiscal.herramientas import HERRAMIENTAS, caso_desde_perfil
 from asistente.ambitos.fiscal.profile import DETALLE_FACT_TYPES
+from asistente.ambitos.fiscal.vocabulario import HECHOS_FISCALES
 from asistente.nucleo.decision.schemas import CaseState
 from asistente.nucleo.eventos.tipos import CAMBIO_NORMATIVO, FECHA_UMBRAL, NORMA_BOE, PERFIL_CAMBIADO
 from asistente.nucleo.modulos.contrato import AvisoModulo, ContextoModulo, FuenteModulo, HechoModulo, HerramientaModulo
@@ -53,18 +35,25 @@ from asistente.nucleo.modulos.ganchos import (
 )
 from asistente.nucleo.proactive.store import NotificationStore
 
-# The reminder window of ``recordatorios_de_plazos`` (its default ``dias``).
 DIAS_AVISO_PLAZO = 30
-# Event types (asistente/nucleo/eventos/tipos.py): profile changes, dates, new BOE norms, analysed law changes.
 EVENTOS = (PERFIL_CAMBIADO, FECHA_UMBRAL, NORMA_BOE, CAMBIO_NORMATIVO)
 
 
-def proxima_revision(case: CaseState, *, hoy: date) -> date | None:
-    """The next day the tax jobs could write something new for this case without any event.
+def resolver_calendario_fiscal(identificador: str, hechos: Mapping[str, Any], hoy: date) -> tuple[date | None, str]:
+    """Resolve a filing deadline id polymorphically for `nucleo/tareas`."""
+    from asistente.ambitos.fiscal.calculo.calendario import proximos_vencimientos
 
-    A filing deadline is reminded when it is at most ``DIAS_AVISO_PLAZO`` days away, so the case is woken
-    the day the next one enters that window; the year-end plan starts on 1 October of the case's year.
-    """
+    for vencimiento in proximos_vencimientos(dict(hechos), hoy=hoy, dias=730):
+        if vencimiento.id.startswith(f"{identificador}:") or vencimiento.id == identificador:
+            nota = f"{vencimiento.titulo}: {vencimiento.fecha:%d/%m/%Y} ({vencimiento.referencia})."
+            if not vencimiento.verificado:
+                nota += " Fecha sin verificar: " + (vencimiento.nota or "compruébala en la orden de la campaña.")
+            return vencimiento.fecha, nota[:500]
+    return None, ""
+
+
+def proxima_revision(case: CaseState, *, hoy: date) -> date | None:
+    """Next day the tax jobs could write a new notice for `case` without an external event."""
     from asistente.ambitos.fiscal.avisos import _CIERRE_EJERCICIO_ID, facts_de
     from asistente.ambitos.fiscal.calculo.calendario import proximos_vencimientos
     from asistente.nucleo.decision.schemas import parse_fiscal_year
@@ -72,7 +61,7 @@ def proxima_revision(case: CaseState, *, hoy: date) -> date | None:
     candidatos: list[date] = []
     for vencimiento in proximos_vencimientos(facts_de(case), hoy=hoy, dias=400):
         if vencimiento.id.split(":", 1)[0] == _CIERRE_EJERCICIO_ID:
-            continue  # never reminded on its own: the year-end plan covers it
+            continue
         entra = vencimiento.fecha - timedelta(days=DIAS_AVISO_PLAZO)
         if entra > hoy:
             candidatos.append(entra)
@@ -83,7 +72,7 @@ def proxima_revision(case: CaseState, *, hoy: date) -> date | None:
 
 
 def al_evento_en_bandeja(evento: Any, case: CaseState, *, hoy: date, store: NotificationStore) -> int | None:
-    """New tax law matched against this case (same criteria as ever); None: run the daily tax jobs."""
+    """Match new BOE norms or consolidated law changes against `case`."""
     tipo = getattr(evento, "tipo", None)
     if tipo == NORMA_BOE:
         from asistente.nucleo.proactive.novedades import Novedad, notificar_novedad
@@ -100,7 +89,7 @@ def al_evento_en_bandeja(evento: Any, case: CaseState, *, hoy: date, store: Noti
 
 def _normalizador(nombre: str) -> Callable[[Any], str]:
     def normalizar(valor: Any) -> str:
-        return detalle_a_texto(nombre, valor)  # DatosInvalidosError (a ValueError) with a Spanish sentence
+        return detalle_a_texto(nombre, valor)
 
     return normalizar
 
@@ -114,46 +103,50 @@ class ModuloFiscal:
         "Sucesiones y Donaciones, calendario fiscal y normativa, doctrina y jurisprudencia tributarias."
     )
     instrucciones = (
-        "Eres el asesor fiscal. Calcula siempre con las calculadoras deterministas y cita su resultado; nunca "
-        "calcules impuestos de cabeza ni sumes ahorros calculados por separado."
+        "Eres el especialista fiscal del cerebro de agentes. Calcula siempre con las calculadoras deterministas y "
+        "cita su resultado; nunca calcules impuestos de cabeza ni sumes ahorros calculados por separado."
     )
-    hechos: Sequence[HechoModulo] = ()
+    hechos: Sequence[HechoModulo] = HECHOS_FISCALES
     herramientas: Sequence[HerramientaModulo] = HERRAMIENTAS
+
+    def ids_calendario(self) -> frozenset[str]:
+        from asistente.ambitos.fiscal.calculo.calendario import _load
+
+        return frozenset(o.id for o in _load().obligaciones)
 
     @cached_property
     def ganchos(self) -> Ganchos:
-        """Contract v2: everything particular about the tax module, declared (see the module docstring)."""
         from asistente.conocimiento.citas_fiscales import FICHEROS_LEGALES
 
         return Ganchos(
-            obligatorio=True,
-            eventos=GanchosEventos(tipos=EVENTOS, hechos_leidos=("*",)),
+            obligatorio=False,
+            eventos=GanchosEventos(
+                tipos=EVENTOS,
+                hechos_leidos=("*",),
+                resolver_calendario=resolver_calendario_fiscal,
+            ),
             bandeja=GanchosBandeja(
                 ejecutar=self.ejecutar_en_bandeja,
                 tipos=TIPOS_EN_BANDEJA,
-                # Written on its behalf by the core's law watch (proactive/novedades.py, proactive/impacto.py).
                 otros_tipos=("cambio_normativo",),
                 al_evento=al_evento_en_bandeja,
                 proxima_revision=proxima_revision,
             ),
             agente=GanchosAgente(
-                # The advisor's own tools (all read-only), offered directly under the names they always had.
-                directas=tuple(h.spec.name for h in HERRAMIENTAS),
-                especialista=False,
+                directas=(),
+                especialista=True,
                 ayuda_registrar_hechos=AYUDA_REGISTRAR_HECHOS,
                 hechos_estructurados={nombre: _normalizador(nombre) for nombre in DETALLE_FACT_TYPES},
             ),
             ficheros_legales=tuple(FICHEROS_LEGALES),
-            # Tax documents (certificates, payslips…) are read by the documents capability.
             capacidades=("documentos.leer_campos", "investigacion"),
-            # Its laws are the tax parameters' (``tax/fuentes.py``), checked by ``params-check`` on their own.
             fuentes_vigiladas_aparte=True,
-            # What it promises (capabilities), its own evaluation and the data it serves to / asks of others.
+            nombres_sin_prefijo=True,
             declaracion=Declaracion(
                 capacidades=(
                     "Calcula IRPF, declaración conjunta, modelos 130 y 303, Sociedades, Patrimonio y Sucesiones y Donaciones con los parámetros del BOE.",
                     "Dice si hay obligación de declarar y propone el plan de fin de ejercicio.",
-                    "Mantiene el calendario fiscal del hogar.",
+                    "Mantiene el calendario fiscal del usuario.",
                 ),
                 evaluacion="eval_data/modulos/fiscal.jsonl",
                 ofrece=(
@@ -179,27 +172,6 @@ class ModuloFiscal:
             ),
         )
 
-    # v1 views of the declaration (older callers and tests read them).
-    @property
-    def herramientas_directas(self) -> bool:
-        return bool(self.ganchos.agente.directas)
-
-    @property
-    def ayuda_registrar_hechos(self) -> str:
-        return self.ganchos.agente.ayuda_registrar_hechos
-
-    @property
-    def hechos_estructurados(self) -> Mapping[str, Callable[[Any], str]]:
-        return self.ganchos.agente.hechos_estructurados
-
-    @property
-    def tipos_en_bandeja(self) -> Sequence[str]:
-        return TIPOS_EN_BANDEJA
-
-    @property
-    def eventos(self) -> Sequence[str]:
-        return EVENTOS
-
     @cached_property
     def fuentes(self) -> Sequence[FuenteModulo]:
         from asistente.conocimiento.fuentes import normas_de_parametros
@@ -214,7 +186,6 @@ class ModuloFiscal:
         )
 
     def avisos(self, contexto: ContextoModulo) -> list[AvisoModulo]:
-        """The tax notices for this profile (deadlines and year-end plan), through the contract."""
         caso = caso_desde_perfil(contexto.perfil, hoy=contexto.hoy, case_id=contexto.case_id)
         store = NotificationStore(":memory:")
         try:
@@ -238,10 +209,17 @@ class ModuloFiscal:
         ]
 
     def ejecutar_en_bandeja(self, case: CaseState, *, hoy: date, store: NotificationStore) -> dict[str, int]:
-        """The tax jobs, written straight to the inbox exactly as before the modules existed."""
         return ejecutar_para_caso(case, hoy=hoy, store=store)
 
 
 MODULO = ModuloFiscal()
 
-__all__ = ["DIAS_AVISO_PLAZO", "EVENTOS", "MODULO", "ModuloFiscal", "al_evento_en_bandeja", "proxima_revision"]
+__all__ = [
+    "DIAS_AVISO_PLAZO",
+    "EVENTOS",
+    "MODULO",
+    "ModuloFiscal",
+    "al_evento_en_bandeja",
+    "proxima_revision",
+    "resolver_calendario_fiscal",
+]
