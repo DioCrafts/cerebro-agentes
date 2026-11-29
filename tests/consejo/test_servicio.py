@@ -18,7 +18,7 @@ from asistente.nucleo.consejo.servicio import (
     ServicioConsejo,
     _PresupuestoDeSesion,
 )
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.nucleo.proactive.store import NotificationStore
 from asistente.plataforma import settings
 from asistente.plataforma.ops.consumo import ConsumoStore, PresupuestoAgotadoError, Usage
@@ -32,7 +32,7 @@ def _servicio(db: str, fabrica: FabricaFalsa | None = None, **kw: Any) -> Servic
 
 
 def _caso(db: str, case_id: str = "c1") -> Any:
-    case = SQLiteCaseStateStore(db).get_case(case_id)
+    case = AlmacenGemelo(db).obtener(case_id)
     assert case is not None
     return case
 
@@ -40,7 +40,7 @@ def _caso(db: str, case_id: str = "c1") -> Any:
 def test_convening_only_creates_a_pending_session_with_its_estimate(db: str) -> None:
     fabrica = FabricaFalsa()
     servicio = _servicio(db, fabrica)
-    sesion = servicio.convocar(case=_caso(db), pregunta=PREGUNTA)
+    sesion = servicio.convocar(gemelo=_caso(db), pregunta=PREGUNTA)
     assert sesion.estado == "pendiente_confirmacion" and sesion.fase is None
     assert sesion.estimacion_usd > 0 and sesion.tope_usd >= sesion.estimacion_usd
     assert sesion.user_id == "u1" and sesion.case_id == "c1"
@@ -48,7 +48,7 @@ def test_convening_only_creates_a_pending_session_with_its_estimate(db: str) -> 
     assert fabrica.propositos == [] and fabrica.motor.expedientes == []
     assert NotificationStore(db).list("c1") == []
     # The same open question is not convened twice.
-    otra = servicio.convocar(case=_caso(db), pregunta="  " + PREGUNTA + " ")
+    otra = servicio.convocar(gemelo=_caso(db), pregunta="  " + PREGUNTA + " ")
     assert otra.id == sesion.id
     registro = servicio.obtener(sesion.id, case_id="c1")
     assert registro.extra.minutos_estimados >= 1 and registro.extra.origen == "usuario"
@@ -57,15 +57,15 @@ def test_convening_only_creates_a_pending_session_with_its_estimate(db: str) -> 
 def test_convening_refuses_when_off_too_short_or_above_the_maximum(db: str, monkeypatch: pytest.MonkeyPatch) -> None:
     servicio = _servicio(db)
     with pytest.raises(ConsejoError) as corta:
-        servicio.convocar(case=_caso(db), pregunta="¿Y?")
+        servicio.convocar(gemelo=_caso(db), pregunta="¿Y?")
     assert corta.value.codigo == "invalida"
     monkeypatch.setattr(settings, "CONSEJO_TOPE_MAX_USD", "0.01")
     with pytest.raises(ConsejoError) as cara:
-        servicio.convocar(case=_caso(db), pregunta=PREGUNTA)
+        servicio.convocar(gemelo=_caso(db), pregunta=PREGUNTA)
     assert cara.value.codigo == "tope" and "máximo permitido" in cara.value.mensaje
     monkeypatch.setattr(settings, "CONSEJO_ACTIVO", False)
     with pytest.raises(ConsejoError) as apagado:
-        servicio.convocar(case=_caso(db), pregunta=PREGUNTA)
+        servicio.convocar(gemelo=_caso(db), pregunta=PREGUNTA)
     assert apagado.value.codigo == "desactivado"
 
 
@@ -77,7 +77,7 @@ def test_the_job_runs_a_confirmed_session_end_to_end(db: str) -> None:
         memoria=MemoriaFalsa([("hecho", "Tiene un fondo de emergencia de seis meses de gastos.")]),
     )
     servicio = _servicio(db, fabrica)
-    sesion = servicio.convocar(case=_caso(db), pregunta=PREGUNTA, preferencia="Creo que amortizar es lo mejor.")
+    sesion = servicio.convocar(gemelo=_caso(db), pregunta=PREGUNTA, preferencia="Creo que amortizar es lo mejor.")
     assert servicio.confirmar(sesion.id, case_id="c1").confirmada_ahora
 
     resumen = servicio.ejecutar_pendientes()
@@ -118,7 +118,7 @@ def test_the_job_runs_a_confirmed_session_end_to_end(db: str) -> None:
 
 def test_an_invented_figure_in_the_ruling_is_withdrawn_and_said(db: str) -> None:
     servicio = _servicio(db, FabricaFalsa(motor=MotorFalso(literal="9.999 €")))
-    sesion = servicio.convocar(case=_caso(db), pregunta=PREGUNTA)
+    sesion = servicio.convocar(gemelo=_caso(db), pregunta=PREGUNTA)
     servicio.confirmar(sesion.id, case_id="c1")
     servicio.ejecutar_pendientes()
     dictamen = servicio.obtener(sesion.id, case_id="c1").sesion.dictamen
@@ -129,7 +129,7 @@ def test_an_invented_figure_in_the_ruling_is_withdrawn_and_said(db: str) -> None
 
 def test_a_failing_engine_fails_the_session_honestly_and_the_job_never_raises(db: str) -> None:
     servicio = _servicio(db, FabricaFalsa(motor=MotorFalso(error=RuntimeError("boom"))))
-    sesion = servicio.convocar(case=_caso(db), pregunta=PREGUNTA)
+    sesion = servicio.convocar(gemelo=_caso(db), pregunta=PREGUNTA)
     servicio.confirmar(sesion.id, case_id="c1")
     resumen = servicio.ejecutar_pendientes()
     assert resumen["fallidas"] == 1
@@ -143,7 +143,7 @@ def test_a_failing_engine_fails_the_session_honestly_and_the_job_never_raises(db
 
 def test_an_engine_that_ends_in_failure_is_reported_as_failed(db: str) -> None:
     servicio = _servicio(db, FabricaFalsa(motor=MotorFalso(estado="fallida")))
-    sesion = servicio.convocar(case=_caso(db), pregunta=PREGUNTA)
+    sesion = servicio.convocar(gemelo=_caso(db), pregunta=PREGUNTA)
     servicio.confirmar(sesion.id, case_id="c1")
     servicio.ejecutar_pendientes()
     final = servicio.obtener(sesion.id, case_id="c1").sesion
@@ -156,7 +156,7 @@ def test_the_job_never_raises_even_when_the_factory_breaks(db: str) -> None:
             raise OSError("sin disco")
 
     servicio = _servicio(db, Rota())
-    sesion = servicio.convocar(case=_caso(db), pregunta=PREGUNTA)
+    sesion = servicio.convocar(gemelo=_caso(db), pregunta=PREGUNTA)
     servicio.confirmar(sesion.id, case_id="c1")
     assert servicio.ejecutar_pendientes()["fallidas"] == 1
     assert servicio.obtener(sesion.id, case_id="c1").sesion.estado == "fallida"
@@ -179,7 +179,7 @@ def test_reaching_the_cap_stops_the_session_and_says_so(db: str) -> None:
 
     fabrica.entorno = entorno  # type: ignore[method-assign]
     servicio = _servicio(db, fabrica)
-    sesion = servicio.convocar(case=_caso(db), pregunta=PREGUNTA)
+    sesion = servicio.convocar(gemelo=_caso(db), pregunta=PREGUNTA)
     servicio.confirmar(sesion.id, case_id="c1")
     servicio.ejecutar_pendientes()
     final = servicio.obtener(sesion.id, case_id="c1").sesion
@@ -205,7 +205,7 @@ def test_the_session_budget_checks_cap_calls_and_cancellation(db: str) -> None:
 
 def test_double_confirm_queues_and_starts_once(db: str) -> None:
     servicio = _servicio(db)
-    sesion = servicio.convocar(case=_caso(db), pregunta=PREGUNTA)
+    sesion = servicio.convocar(gemelo=_caso(db), pregunta=PREGUNTA)
     lanzados: list[str] = []
     servicio._lanzar = lambda case_id: lanzados.append(case_id)  # type: ignore[method-assign]
     resultados: list[bool] = []
@@ -227,9 +227,9 @@ def test_double_confirm_queues_and_starts_once(db: str) -> None:
 
 def test_one_running_session_per_case_and_leases(db: str) -> None:
     servicio = _servicio(db)
-    a = servicio.convocar(case=_caso(db), pregunta=PREGUNTA)
-    b = servicio.convocar(case=_caso(db), pregunta="¿Debería vender el piso de la playa o alquilarlo?")
-    c = servicio.convocar(case=_caso(db, "c2"), pregunta=PREGUNTA)
+    a = servicio.convocar(gemelo=_caso(db), pregunta=PREGUNTA)
+    b = servicio.convocar(gemelo=_caso(db), pregunta="¿Debería vender el piso de la playa o alquilarlo?")
+    c = servicio.convocar(gemelo=_caso(db, "c2"), pregunta=PREGUNTA)
     for sesion, case_id in ((a, "c1"), (b, "c1"), (c, "c2")):
         servicio.confirmar(sesion.id, case_id=case_id)
     ahora = datetime.now(UTC)
@@ -261,7 +261,7 @@ def test_cancelling_a_running_session_discards_its_result(db: str) -> None:
         servicio.cancelar(sesion.id, case_id="c1")
 
     servicio._fabrica = FabricaFalsa(motor=MotorFalso(antes=cancelar_en_medio))
-    sesion = servicio.convocar(case=_caso(db), pregunta=PREGUNTA)
+    sesion = servicio.convocar(gemelo=_caso(db), pregunta=PREGUNTA)
     servicio.confirmar(sesion.id, case_id="c1")
     servicio.ejecutar_pendientes()
     final = servicio.obtener(sesion.id, case_id="c1").sesion
@@ -271,7 +271,7 @@ def test_cancelling_a_running_session_discards_its_result(db: str) -> None:
 
 def test_reject_cancel_and_ownership(db: str) -> None:
     servicio = _servicio(db)
-    sesion = servicio.convocar(case=_caso(db), pregunta=PREGUNTA)
+    sesion = servicio.convocar(gemelo=_caso(db), pregunta=PREGUNTA)
     with pytest.raises(ConsejoError) as ajena:
         servicio.confirmar(sesion.id, case_id="c2")
     assert ajena.value.codigo == "no_encontrada"
@@ -286,13 +286,13 @@ def test_reject_cancel_and_ownership(db: str) -> None:
     with pytest.raises(ConsejoError):
         servicio.cancelar(sesion.id, case_id="c1")
     # A rejected question may be convened again (a new session).
-    nueva = servicio.convocar(case=_caso(db), pregunta=PREGUNTA)
+    nueva = servicio.convocar(gemelo=_caso(db), pregunta=PREGUNTA)
     assert nueva.id != sesion.id
 
 
 def test_unconfirmed_convocations_expire(db: str) -> None:
     servicio = _servicio(db)
-    sesion = servicio.convocar(case=_caso(db), pregunta=PREGUNTA)
+    sesion = servicio.convocar(gemelo=_caso(db), pregunta=PREGUNTA)
     luego = datetime.now(UTC) + timedelta(hours=73)
     servicio._reloj = lambda: luego  # type: ignore[method-assign]
     assert servicio.ejecutar_pendientes()["caducadas"] == 1
@@ -302,7 +302,7 @@ def test_unconfirmed_convocations_expire(db: str) -> None:
 
 def test_background_start_in_single_process_mode(db: str) -> None:
     servicio = ServicioConsejo(db, fabrica=FabricaFalsa(), en_segundo_plano=True, hoy=lambda: HOY)
-    sesion = servicio.convocar(case=_caso(db), pregunta=PREGUNTA)
+    sesion = servicio.convocar(gemelo=_caso(db), pregunta=PREGUNTA)
     servicio.confirmar(sesion.id, case_id="c1")
     servicio.esperar(timeout=30)
     assert servicio.obtener(sesion.id, case_id="c1").sesion.estado == "terminada"
@@ -311,10 +311,10 @@ def test_background_start_in_single_process_mode(db: str) -> None:
 
 def test_a_deleted_case_fails_the_session(db: str) -> None:
     servicio = _servicio(db)
-    sesion = servicio.convocar(case=_caso(db), pregunta=PREGUNTA)
+    sesion = servicio.convocar(gemelo=_caso(db), pregunta=PREGUNTA)
     servicio.confirmar(sesion.id, case_id="c1")
     # Erase the case: the trigger erases its sessions with it.
-    assert SQLiteCaseStateStore(db).delete_case("c1")
+    assert AlmacenGemelo(db).borrar("c1")
     assert servicio.almacen.listar("c1") == []
     assert servicio.ejecutar_pendientes()["ejecutadas"] == 0
 
@@ -322,7 +322,7 @@ def test_a_deleted_case_fails_the_session(db: str) -> None:
 def test_a_partial_ruling_is_kept_said_and_notified_as_partial(db: str) -> None:
     motivo = "Dictamen parcial: se alcanzó el tope de coste antes de la revisión."
     servicio = _servicio(db, FabricaFalsa(motor=MotorFalso(avisos=[motivo])))
-    sesion = servicio.convocar(case=_caso(db), pregunta=PREGUNTA)
+    sesion = servicio.convocar(gemelo=_caso(db), pregunta=PREGUNTA)
     servicio.confirmar(sesion.id, case_id="c1")
     servicio.ejecutar_pendientes()
     final = servicio.obtener(sesion.id, case_id="c1").sesion
@@ -339,7 +339,7 @@ def test_a_partial_ruling_is_kept_said_and_notified_as_partial(db: str) -> None:
 def test_a_stop_before_round_one_had_three_proposals_is_a_failure(db: str) -> None:
     motor = MotorFalso(avisos=["Dictamen parcial: límite diario de uso."], miembros_ronda1=2)
     servicio = _servicio(db, FabricaFalsa(motor=motor))
-    sesion = servicio.convocar(case=_caso(db), pregunta=PREGUNTA)
+    sesion = servicio.convocar(gemelo=_caso(db), pregunta=PREGUNTA)
     servicio.confirmar(sesion.id, case_id="c1")
     assert servicio.ejecutar_pendientes()["fallidas"] == 1
     final = servicio.obtener(sesion.id, case_id="c1").sesion
@@ -362,7 +362,7 @@ def test_the_cap_is_per_session_not_per_attempt(db: str) -> None:
 
     fabrica.entorno = entorno  # type: ignore[method-assign]
     servicio = _servicio(db, fabrica)
-    sesion = servicio.convocar(case=_caso(db), pregunta=PREGUNTA)
+    sesion = servicio.convocar(gemelo=_caso(db), pregunta=PREGUNTA)
     servicio.confirmar(sesion.id, case_id="c1")
     previo = CosteSesion(llamadas=7, usd=Decimal("0.25"), tokens_entrada=100, tokens_salida=10)
     with sqlite3.connect(db) as conn:  # what an earlier, interrupted run already spent

@@ -104,5 +104,5 @@ def test_the_case_tax_year_is_the_date_the_sources_must_apply_on() -> None:
 
     brain._verificador.verify = verify  # type: ignore[method-assign]
     expediente = caso()
-    brain.run(PREGUNTA, modulos=modulos(HIPOTECA, LUZ), case=expediente)
-    assert fechas == [expediente.tax_period]
+    brain.run(PREGUNTA, modulos=modulos(HIPOTECA, LUZ), gemelo=expediente)
+    assert fechas == [expediente.obtener_metadato_dominio("fiscal", "ejercicio")]

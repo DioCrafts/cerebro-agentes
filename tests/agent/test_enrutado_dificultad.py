@@ -181,12 +181,12 @@ def test_the_reason_names_what_was_seen_in_the_question() -> None:
 
 def test_the_case_adds_its_community_and_tax_year() -> None:
     expediente = caso(comunidad_autonoma="Galicia")
-    dificultad = _entender("Me mudo a Madrid, ¿cómo cambia mi IRPF?", case=expediente)
+    dificultad = _entender("Me mudo a Madrid, ¿cómo cambia mi IRPF?", gemelo=expediente)
     assert {s.clave for s in dificultad.senales} == {"comunidades"}
     assert "Galicia" in dificultad.motivo and "Madrid" in dificultad.motivo
 
-    antiguo = caso().model_copy(update={"tax_period": "2021"})
-    assert _entender("¿Me puedo deducir el alquiler?", case=antiguo).senales[0].detalle == (
+    antiguo = caso().model_copy(update={"metadatos_dominio": {"fiscal": {"ejercicio": "2021"}}})
+    assert _entender("¿Me puedo deducir el alquiler?", gemelo=antiguo).senales[0].detalle == (
         "caso anterior a la norma vigente (2021)"
     )
 

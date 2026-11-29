@@ -10,9 +10,9 @@ import time
 from typing import Any
 
 from asistente.ambitos.fiscal import MODULO as FISCAL
-from asistente.nucleo.agent.agent import TaxAgent
 from asistente.nucleo.agent.verifier import Verifier
 from asistente.nucleo.cerebro.cerebro import Cerebro
+from asistente.nucleo.cerebro.colaboracion.modulos import EspecialistaDeModulo
 from asistente.nucleo.cerebro.contrato import (
     BloqueMemoria,
     Cifra,
@@ -22,9 +22,11 @@ from asistente.nucleo.cerebro.contrato import (
     RecuerdoMemoria,
     TurnoConversacion,
 )
-from asistente.nucleo.decision.schemas import CaseState, Fact, FactValueType
+from asistente.nucleo.decision.schemas import Fact, FactValueType
+from asistente.nucleo.gemelo import GemeloDigital
 from asistente.nucleo.modulos.contrato import ModuloBase
-from tests.agent.fakes import FakeSearcher, ScriptedConversation, ScriptedProvider, corpus
+from tests.agent.fakes import ScriptedConversation, ScriptedProvider
+from tests.gemelos import gemelo
 
 
 class _Conversacion(ScriptedConversation):
@@ -194,15 +196,15 @@ class MemoriaFalsa:
         self.turnos.append(turno)
 
 
-def caso(**hechos: Any) -> CaseState:
+def caso(**hechos: Any) -> GemeloDigital:
     ahora = datetime.now(UTC)
-    return CaseState(
-        case_id="case-cerebro",
-        user_id="u-cerebro",
-        jurisdiction="ES",
-        tax_period="2026",
-        created_at=ahora,
-        updated_at=ahora,
+    return gemelo(
+        "case-cerebro",
+        "u-cerebro",
+        ejercicio="2026",
+        ambito_territorial="ES",
+        creado_el=ahora,
+        actualizado_el=ahora,
         facts=[
             Fact(
                 fact_id=f"fact_{k}",
@@ -227,20 +229,32 @@ def cerebro(
     memoria: Any = None,
     **ajustes: Any,
 ) -> Cerebro:
-    """A brain whose every purpose has its own scripted provider (no network, no corpus index)."""
+    """A brain whose every purpose has its own scripted provider (no network, no corpus index).
+
+    Since 0a6d6de the tax module is a peer domain: its specialist is the collaboration runtime's
+    ``EspecialistaDeModulo`` (as ``construir.especialistas_del_hogar`` builds it), whose model calls go to ``fiscal``
+    (purpose ``especialista:fiscal``). ``especialistas`` replaces any module's specialist, the tax one included."""
     fiscal = fiscal or Grabador(nombre="fiscal")
     sintesis = sintesis or Grabador(nombre="sintesis")
     intencion = intencion or Grabador(nombre="intencion")
     verificador = verificador or Grabador(nombre="verificador")
-    asesor = TaxAgent(provider=fiscal, searcher=FakeSearcher(corpus()))
     hogar = dict(especialistas or {})
+
+    def fabrica(modulos: Any) -> dict[str, Any]:
+        salida: dict[str, Any] = {}
+        for m in modulos:
+            if m.clave in hogar:
+                salida[m.clave] = hogar[m.clave]
+            elif m.clave == FISCAL.clave:
+                salida[m.clave] = EspecialistaDeModulo(m)
+        return salida
+
     return Cerebro(
-        asesor=asesor,
         proveedor=sintesis,
         verificador=Verifier(verificador),
         memoria=memoria,
-        fabrica=lambda modulos: {m.clave: hogar[m.clave] for m in modulos if m.clave in hogar},
-        proveedores={"cerebro": sintesis, "cerebro:intencion": intencion},
+        fabrica=fabrica,
+        proveedores={"cerebro": sintesis, "cerebro:intencion": intencion, "especialista:fiscal": fiscal},
         hoy=lambda: date(2026, 11, 18),
         **ajustes,
     )

@@ -7,7 +7,7 @@ from collections.abc import Iterator
 import pytest
 
 from asistente.nucleo.consejo import servicio as servicio_mod
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.nucleo.memoria import reloj
 from asistente.nucleo.memoria.almacen import olvidar_almacenes
 from asistente.plataforma import settings
@@ -37,8 +37,8 @@ def entorno_consejo(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPa
 @pytest.fixture
 def db(tmp_path, monkeypatch: pytest.MonkeyPatch) -> str:
     path = str(tmp_path / "estado.sqlite3")
-    casos = SQLiteCaseStateStore(path)
-    casos.save_case(caso("c1", "u1", edad=44, comunidad_autonoma="Madrid", rendimiento_trabajo_bruto=38000))
-    casos.save_case(caso("c2", "u2"))
+    casos = AlmacenGemelo(path)
+    casos.guardar(caso("c1", "u1", edad=44, comunidad_autonoma="Madrid", rendimiento_trabajo_bruto=38000))
+    casos.guardar(caso("c2", "u2"))
     monkeypatch.setattr(settings, "DECISION_STATE_DB_PATH", path)
     return path

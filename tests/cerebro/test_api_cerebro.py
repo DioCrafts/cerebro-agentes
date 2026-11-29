@@ -18,9 +18,29 @@ def teardown_function() -> None:
 
 
 def _caso() -> str:
-    return client.post("/cases", json={"user_id": "u-cerebro-api", "jurisdiction": "ES", "tax_period": "2025"}).json()[
-        "case_id"
-    ]
+    return client.post("/cases", json={"user_id": "u-cerebro-api", "periodo_fiscal": "2025"}).json()["gemelo_id"]
+
+
+PREGUNTA = "Gano 30.000 € al año, ¿cuánto pago de IRPF?"
+# The model of each purpose the turn used: the synthesis, the tax specialist and the verifier.
+MODELOS = {"cerebro": "scripted-1", "especialista:fiscal": "scripted-1", "verificador": "scripted-1"}
+RESPUESTA = "Según el cálculo del especialista en impuestos [F1], esa es tu cuota."
+
+
+def _fiscal_y_sintesis(**kw: object) -> object:
+    """The brain with the tax module's specialist scripted (one calculation, its report) and the synthesis on it.
+
+    Since 0a6d6de a tax question no longer goes to the advisor's loop (paso directo): the tax module is a peer
+    domain whose report the brain writes up and verifies."""
+    fiscal = Grabador(
+        [
+            tool_turn(("calcular_irpf", {"datos": {"rendimiento_trabajo_bruto": 30000}})),
+            text_turn("La cuota sale del cálculo [F1]."),
+        ]
+    )
+    sintesis = Grabador([text_turn(RESPUESTA)])
+    verificador = Grabador([], [verdict("respuesta", ("La cuota sale del cálculo", ["F1"], "respaldada"))])
+    return cerebro(fiscal=fiscal, sintesis=sintesis, verificador=verificador, **kw)
 
 
 def _stream(payload: dict) -> list[dict]:
@@ -31,29 +51,19 @@ def _stream(payload: dict) -> list[dict]:
 
 def test_the_stream_carries_the_plan_the_answer_and_the_brains_report() -> None:
     memoria = MemoriaFalsa(["Vive en Madrid"])
-    fiscal = Grabador(
-        [tool_turn(("buscar_fuentes", {"consulta": "plazo reinversión"})), text_turn("El plazo es de dos años [F2].")],
-        [verdict("respuesta", ("Plazo dos años", ["F2"], "respaldada"))],
-    )
-    brain = cerebro(fiscal=fiscal, memoria=memoria)
+    brain = _fiscal_y_sintesis(memoria=memoria)
     app.dependency_overrides[get_agent] = lambda: brain
     case_id = _caso()
 
-    eventos = _stream(
-        {
-            "query": "¿Qué plazo tengo para reinvertir en vivienda habitual a efectos del IRPF?",
-            "case_id": case_id,
-            "conversacion_id": CONVERSACION,
-        }
-    )
+    eventos = _stream({"query": PREGUNTA, "case_id": case_id, "conversacion_id": CONVERSACION})
 
     progreso = [e["data"] for e in eventos if e["event"] == "progress"]
     assert progreso[0]["type"] == "plan" and progreso[0]["intencion"]["encargos"][0]["especialista"] == "fiscal"
     assert {"especialista", "tool_call", "text_delta", "verifying"} <= {p["type"] for p in progreso}
     assert [e["event"] for e in eventos if e["event"] != "progress"] == ["result"]
     resultado = eventos[-1]["data"]
-    assert resultado["mode"] == "verified" and resultado["answer"] == "El plazo es de dos años [F2]."
-    assert resultado["cerebro"]["ruta"] == "paso_directo" and resultado["cerebro"]["conversacion_id"] == CONVERSACION
+    assert resultado["mode"] == "verified" and resultado["answer"] == RESPUESTA
+    assert resultado["cerebro"]["ruta"] == "sintesis" and resultado["cerebro"]["conversacion_id"] == CONVERSACION
     assert resultado["cerebro"]["informes"][0]["especialista"] == "fiscal"
     # The memory was asked with the conversation and handed the finished turn.
     assert memoria.consultas[0]["conversacion_id"] == CONVERSACION and memoria.consultas[0]["case_id"] == case_id
@@ -62,11 +72,11 @@ def test_the_stream_carries_the_plan_the_answer_and_the_brains_report() -> None:
     (turno,) = memoria.turnos
     assert turno.conversacion_id == CONVERSACION and turno.case_id == case_id and turno.user_id == "u-cerebro-api"
     assert turno.especialistas == ["fiscal"] and turno.modo == "verified"
-    assert turno.respuesta == "El plazo es de dos años [F2]."
+    assert turno.respuesta == RESPUESTA
     # The audit trail says what the brain did.
     auditoria = client.get(f"/cases/{case_id}/audit").json()["events"]
     (respuesta,) = [e for e in auditoria if e.get("event_type") == "agent_answer"]
-    assert respuesta["cerebro"]["ruta"] == "paso_directo" and respuesta["cerebro"]["especialistas"] == ["fiscal"]
+    assert respuesta["cerebro"]["ruta"] == "sintesis" and respuesta["cerebro"]["especialistas"] == ["fiscal"]
 
 
 def test_the_plain_endpoint_hands_the_turn_to_the_memory_after_answering() -> None:
@@ -100,26 +110,22 @@ def test_a_malformed_conversation_id_is_refused() -> None:
 def test_a_thumbs_down_after_a_brain_turn_carries_its_plan() -> None:
     from asistente.nucleo.evaluacion.captura import CONSENTIMIENTO_VERSION
 
-    fiscal = Grabador(
-        [tool_turn(("buscar_fuentes", {"consulta": "plazo reinversión"})), text_turn("El plazo es de dos años [F2].")],
-        [verdict("respuesta", ("Plazo dos años", ["F2"], "respaldada"))],
-    )
-    app.dependency_overrides[get_agent] = lambda: cerebro(fiscal=fiscal)
+    app.dependency_overrides[get_agent] = lambda: _fiscal_y_sintesis()
     case_id = _caso()
-    pregunta = "¿Qué plazo tengo para reinvertir en vivienda habitual a efectos del IRPF?"
+    pregunta = PREGUNTA
     assert client.post("/agent", json={"query": pregunta, "case_id": case_id}).status_code == 200
 
     # The turn's audit event: the answer, the variant, the models of each purpose and the full report.
     (turno,) = [e for e in client.get(f"/cases/{case_id}/audit").json()["events"] if e["event_type"] == "agent_answer"]
-    assert turno["input"] == pregunta and turno["answer"] == "El plazo es de dos años [F2]."
-    assert turno["variante"] == "base" and turno["modelos"] == {"agente": "scripted-1", "verificador": "scripted-1"}
-    assert turno["informe_cerebro"]["ruta"] == "paso_directo"
+    assert turno["input"] == pregunta and turno["answer"] == RESPUESTA
+    assert turno["variante"] == "base" and turno["modelos"] == MODELOS
+    assert turno["informe_cerebro"]["ruta"] == "sintesis"
     assert turno["informe_cerebro"]["intencion"]["encargos"][0]["especialista"] == "fiscal"
 
     voto = {
         "case_id": case_id,
         "pregunta": pregunta,
-        "respuesta": "El plazo es de dos años [F2].",
+        "respuesta": RESPUESTA,
         "valoracion": "negativa",
         "tipo": "afirmacion_inventada",
         "guardar_para_evaluacion": True,
@@ -129,9 +135,9 @@ def test_a_thumbs_down_after_a_brain_turn_carries_its_plan() -> None:
     assert respuesta.status_code == 201, respuesta.text
     (detalle,) = client.get(f"/evaluacion/feedback?case_id={case_id}").json()["feedback"]
     contenido = detalle["contenido"]
-    assert contenido["cerebro"]["intencion"]["tipo"] == "ambito" and contenido["cerebro"]["ruta"] == "paso_directo"
-    assert contenido["modos_especialistas"] == {"fiscal": "verified"}
-    assert contenido["modelos"] == {"agente": "scripted-1", "verificador": "scripted-1"}
+    assert contenido["cerebro"]["intencion"]["tipo"] == "ambito" and contenido["cerebro"]["ruta"] == "sintesis"
+    assert contenido["modos_especialistas"] == {"fiscal": None}  # a module specialist runs no verifier of its own
+    assert contenido["modelos"] == MODELOS
 
 
 def test_the_audit_event_keeps_the_brains_report_bounded() -> None:

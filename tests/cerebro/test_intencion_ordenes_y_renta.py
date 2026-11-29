@@ -7,17 +7,17 @@ builds for them: the tax one alone, or the tax one plus the synthetic module ``p
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 
-from asistente.nucleo.cerebro.contrato import CLAVE_FISCAL
-from asistente.nucleo.cerebro.fiscal import DESCRIPCION_FISCAL, NOMBRE_FISCAL
+from asistente.ambitos.fiscal import MODULO as MODULO_FISCAL
+from asistente.nucleo.cerebro.colaboracion.modulos import EspecialistaDeModulo
 from asistente.nucleo.cerebro.intencion import Entendimiento, FichaEspecialista, por_reglas
 from asistente.nucleo.evaluacion.modulo_prueba import MODULO_PRUEBA
 from asistente.nucleo.modulos.registro import registro
 
-FISCAL = FichaEspecialista.de(SimpleNamespace(clave=CLAVE_FISCAL, nombre=NOMBRE_FISCAL, descripcion=DESCRIPCION_FISCAL))
+# The tax specialist as the brain builds it since 0a6d6de: the fiscal module's own specialist, like any other domain.
+CLAVE_FISCAL = MODULO_FISCAL.clave
+FISCAL = FichaEspecialista.de(EspecialistaDeModulo(MODULO_FISCAL), MODULO_FISCAL)
 PRUEBA = FichaEspecialista.de(MODULO_PRUEBA, MODULO_PRUEBA)
 
 

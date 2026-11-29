@@ -303,7 +303,7 @@ def test_create_provider_selects_backend(monkeypatch) -> None:
     assert (local.name, local.model, local._base_url) == ("local", "qwen3:14b", settings.LOCAL_LLM_BASE_URL)
 
     with pytest.raises(ValueError, match="desconocido"):
-        create_provider("gemini")
+        create_provider("proveedor-inventado")
 
 
 # --------------------------------------------------------------------------- #

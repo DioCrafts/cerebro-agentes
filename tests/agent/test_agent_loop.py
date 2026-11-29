@@ -1,11 +1,40 @@
+from dataclasses import dataclass, field
+
+import pytest
+
+from asistente.ambitos.fiscal.herramientas import HERRAMIENTAS
+from asistente.nucleo.agent import tools
 from asistente.nucleo.agent.agent import ABSTAIN_MESSAGE, AgentMode, TaxAgent
 from asistente.nucleo.agent.providers.base import ModelTurn, ProviderError
-from asistente.nucleo.decision.schemas import CaseState
+from asistente.nucleo.modulos.contrato import ModuloBase
+from asistente.nucleo.modulos.ganchos import Ganchos, GanchosAgente, ganchos_de
+from asistente.nucleo.modulos.registro import modulos_activos
+from tests.gemelos import gemelo
 from .fakes import FakeSearcher, ScriptedProvider, corpus, text_turn, tool_turn, verdict
 
 QUESTION = "¿Qué plazo tengo para reinvertir tras vender mi vivienda habitual?"
 SEARCH = ("buscar_fuentes", {"consulta": "exención reinversión vivienda habitual plazo"})
 GOOD_ANSWER = "La ganancia puede quedar exenta si reinviertes [F1]. El plazo es de dos años [F2]."
+
+
+def _directas_activas() -> set[str]:
+    """The read-only tools the operator's active modules offer directly to the loop."""
+    return {
+        h.spec.name
+        for m in modulos_activos()
+        for h in m.herramientas
+        if h.spec.name in ganchos_de(m).agente.directas and h.efecto == "lectura"
+    }
+
+
+@dataclass
+class _CalculadoraDirecta(ModuloBase):
+    """A module that offers the tax calculators directly to the loop (the fiscal module no longer does: since
+    0a6d6de it is consulted as a specialist, ``directas=()``)."""
+
+    ganchos: Ganchos = field(
+        default_factory=lambda: Ganchos(agente=GanchosAgente(directas=tuple(h.spec.name for h in HERRAMIENTAS)))
+    )
 
 
 def _agent(provider: ScriptedProvider, **kwargs) -> TaxAgent:
@@ -40,24 +69,11 @@ def test_search_then_answer_verified() -> None:
     assert "[F1]" in provider.tool_results[0].content and "[F3]" in provider.tool_results[0].content
     assert provider.started["user_message"].endswith(QUESTION)
     assert "Fecha de hoy" in provider.started["user_message"]
-    # Without a case only the stateless tools are offered.
-    assert {tool.name for tool in provider.started["tools"]} == {
-        "buscar_fuentes",
-        "calcular_irpf",
-        "listar_beneficios_fiscales",
-        "optimizar_impuestos",
-        "calendario_fiscal",
-        "comparar_declaracion_conjunta",
-        "calcular_rendimiento_actividad",
-        "calcular_modelo_130",
-        "calcular_modelo_303",
-        "calcular_impuesto_sociedades",
-        "calcular_pago_fraccionado_sociedades",
-        "comparar_autonomo_vs_sociedad",
-        "calcular_patrimonio",
-        "calcular_sucesiones_donaciones",
-        "calcular_retencion_profesional",
-        "obligacion_declarar",
+    # Without a case only the stateless tools are offered: the search and the read-only tools the active modules
+    # declare direct (since 0a6d6de the tax calculators are the fiscal specialist's, not this loop's).
+    assert {tool.name for tool in provider.started["tools"]} == {"buscar_fuentes", *_directas_activas()}
+    assert not {"consultar_expediente", "registrar_hechos", "evaluar_obligaciones"} & {
+        tool.name for tool in provider.started["tools"]
     }
 
     # The verifier got only the CITED fragments, not everything retrieved.
@@ -183,7 +199,7 @@ def test_refusal_and_empty_output_abstain() -> None:
 
 
 def test_case_tools_update_the_case_and_surface_it_to_the_caller() -> None:
-    case = CaseState(case_id="case_1", user_id="u1", jurisdiction="ES", tax_period="2025")
+    expediente = gemelo("case_1", "u1", ejercicio="2025", ambito_territorial="ES")
     provider = ScriptedProvider(
         [
             tool_turn(
@@ -197,11 +213,11 @@ def test_case_tools_update_the_case_and_surface_it_to_the_caller() -> None:
         [verdict("pregunta_aclaratoria")],
     )
 
-    result = _agent(provider).run("Vivo en Madrid", case=case)
+    result = _agent(provider).run("Vivo en Madrid", gemelo=expediente)
 
-    assert result.updated_case is not None
-    assert [(f.name, f.value) for f in result.updated_case.facts] == [("residencia_fiscal", "ES")]
-    assert "updated_case" not in result.model_dump()
+    assert result.updated_gemelo is not None
+    assert [(f.name, f.value) for f in result.updated_gemelo.facts] == [("residencia_fiscal", "ES")]
+    assert "updated_gemelo" not in result.model_dump()
     assert "Ejercicio del expediente: 2025" in provider.started["user_message"]
     assert "consultar_expediente" in provider.started["system"]
     assert {"consultar_expediente", "registrar_hechos", "evaluar_obligaciones"} <= {
@@ -210,9 +226,9 @@ def test_case_tools_update_the_case_and_surface_it_to_the_caller() -> None:
 
 
 def test_untouched_case_is_not_returned_for_persistence() -> None:
-    case = CaseState(case_id="case_1", user_id="u1", jurisdiction="ES", tax_period="2025")
+    expediente = gemelo("case_1", "u1", ejercicio="2025", ambito_territorial="ES")
     provider = ScriptedProvider([text_turn("¿En qué comunidad resides?")], [verdict("pregunta_aclaratoria")])
-    assert _agent(provider).run("hola", case=case).updated_case is None
+    assert _agent(provider).run("hola", gemelo=expediente).updated_gemelo is None
 
 
 def _two_step_script() -> ScriptedProvider:
@@ -252,7 +268,15 @@ def test_tool_call_truncated_by_max_tokens_is_never_executed() -> None:
     assert searcher.calls == [] and result.tool_trace == []
 
 
-def test_calculated_figures_are_cited_and_verified_like_any_other_source() -> None:
+def test_calculated_figures_are_cited_and_verified_like_any_other_source(monkeypatch: pytest.MonkeyPatch) -> None:
+    calculadora = _CalculadoraDirecta(
+        clave="calculo",
+        nombre="Cálculo",
+        descripcion="Calculadoras fiscales.",
+        instrucciones=".",
+        herramientas=HERRAMIENTAS,
+    )
+    monkeypatch.setattr(tools, "modulos_del_nucleo", lambda: [calculadora])
     compare = (
         "calcular_irpf",
         {

@@ -34,13 +34,15 @@ from asistente.nucleo.consejo.contrato import (
     SesionConsejo,
 )
 from asistente.nucleo.consejo.servicio import EntornoSesion
-from asistente.nucleo.decision.schemas import CaseState, Fact, FactValueType
+from asistente.nucleo.decision.schemas import Fact, FactValueType
+from asistente.nucleo.gemelo import GemeloDigital
 from tests.agent.fakes import ScriptedProvider
+from tests.gemelos import gemelo
 
 HOY = date(2026, 11, 18)
 
 
-def caso(case_id: str = "c1", user_id: str = "u1", **hechos: Any) -> CaseState:
+def caso(case_id: str = "c1", user_id: str = "u1", **hechos: Any) -> GemeloDigital:
     def tipo(valor: Any) -> FactValueType:
         if isinstance(valor, bool):
             return FactValueType.BOOLEAN
@@ -48,11 +50,11 @@ def caso(case_id: str = "c1", user_id: str = "u1", **hechos: Any) -> CaseState:
             return FactValueType.NUMBER
         return FactValueType.STRING
 
-    return CaseState(
-        case_id=case_id,
-        user_id=user_id,
-        jurisdiction="ES",
-        tax_period="2026",
+    return gemelo(
+        case_id,
+        user_id,
+        ejercicio="2026",
+        ambito_territorial="ES",
         facts=[
             Fact(
                 fact_id=f"fact_{nombre}",
@@ -315,7 +317,7 @@ class FabricaFalsa:
         self.propositos: list[str] = []
         self.controles: list[Any] = []
 
-    def entorno(self, registro: Any, *, case: Any, modulos: Any, control: Any) -> EntornoSesion:
+    def entorno(self, registro: Any, *, gemelo: Any, modulos: Any, control: Any) -> EntornoSesion:
         self.controles.append(control)
 
         def proveedor_para(proposito: str) -> Any:
