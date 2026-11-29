@@ -21,7 +21,7 @@ filter by tributary jurisprudence.
 
 from __future__ import annotations
 
-from collections.abc import Generator
+from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime
 import json
 import os
@@ -332,14 +332,10 @@ class CENDOJCrawler(scrapy.Spider):
         os.makedirs(self.folder, exist_ok=True)
         self._urls = _collect_urls(urls=urls, urls_file=urls_file)
 
-    def start_requests(self) -> Generator[scrapy.Request]:
-        for index, url in enumerate(self._urls):
-            yield scrapy.Request(url, callback=self.parse_document, cb_kwargs={"slot": index}, errback=self._fallida)
-
     def _fallida(self, failure: Any) -> None:
         peticion_fallida(self, failure)
 
-    async def start(self):
+    async def start(self) -> AsyncIterator[scrapy.Request]:
         for index, url in enumerate(self._urls):
             yield scrapy.Request(url, callback=self.parse_document, cb_kwargs={"slot": index}, errback=self._fallida)
 

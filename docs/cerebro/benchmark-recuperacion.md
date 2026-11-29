@@ -1,6 +1,18 @@
 # Benchmark de recuperación del módulo fiscal
 
-**Última decisión (24 de noviembre de 2026):** el índice es SQLite (sqlite-vec y FTS5) y FAISS y LangChain se han retirado; la búsqueda del agente es híbrida por defecto (`BM25_ENABLED=true`, RRF de denso y FTS5). `pageindex` sigue solo en el benchmark.
+**Última decisión (29 de noviembre de 2026):** el reranker se ha borrado del código. La búsqueda del agente es una sola etapa: híbrida por defecto (`BM25_ENABLED=true`, RRF de denso y FTS5) sobre el índice SQLite (sqlite-vec y FTS5). `pageindex` sigue solo en el benchmark.
+
+## Reranker retirado (29 de noviembre de 2026)
+
+El *cross-encoder* (Qwen3-Reranker-0.6B en MLX, `RERANKER_ENABLED`) estaba apagado desde el 26 de noviembre y ya no existe. Nunca compensó en las mediciones propias:
+
+- En la línea base del 24 de noviembre, sobre los fragmentos de Docling, metía en el top-3 a 11 consultas y sacaba a 9: 2 netas de 77, por unos 3 segundos por consulta. Con esa muestra no se distingue de cero.
+- Sobre la ley indexada por artículos (ADR 0009), la medición del 26 de noviembre le salió en contra: el artículo correcto quedaba primero en el 56 % de las 77 consultas sin reranker y en el 38 % con él, y entre los tres primeros en el 73 % y el 68 %.
+- Sus puntuaciones no servían para abstenerse: daba más de 0,9 a 9 de las 12 consultas `casi` (AUROC 0,65 frente al 0,71 de la similitud densa).
+
+La prueba A/B de quince preguntas que lo había encendido en junio de 2026 era una sola pasada. No se midió su efecto sobre la doctrina y las páginas de la AEAT, que el corpus del benchmark de esta máquina no tiene; si se quiere volver a probar una segunda etapa, esa es la medición que falta.
+
+Se borraron `conocimiento/llm/reranker.py` y sus tests, las cinco variables `RERANKER_*` de `settings.py`, el protocolo `Reordenador` de `nucleo/agent/search.py` y el parámetro `reranker` de `SqliteCorpusSearcher`. El benchmark pierde lo que solo tenía sentido con dos etapas: la opción `--primera-etapa`, el reparto de fallos entre primera etapa y reordenación, la puntuación del reranker por consulta y su AUROC. Lo que antes se llamaba diagnóstico de la primera etapa es ahora `ranking`: para cada consulta con cita, el puesto en que aparece el fragmento correcto hasta `--profundidad` (50 por defecto), y el recall a 1, 3, 10, 30 y 50. Las cifras de las secciones de abajo se midieron con el reranker y se quedan como estaban.
 
 ## Índice SQLite y búsqueda híbrida (24 de noviembre de 2026)
 
@@ -136,6 +148,6 @@ Son 32 consultas sobre cinco leyes. El corpus del benchmark no incluye las pági
 
 El índice vive en un solo fichero, `<INDICE_DIR>/indice.sqlite` (por defecto `data/indice`; se cambia con `INDICE_SQLITE_PATH`). Guarda los vectores en una tabla `vec0` de `sqlite-vec` con métrica coseno, el texto en FTS5 con el tokenizador `unicode61 remove_diacritics 2` y los metadatos en JSON. No hay pickle: abrirlo no ejecuta código de nadie. FTS5 separa la puntuación, así que «721.» casa con «721». El código está en [`asistente/conocimiento/indice/`](../../asistente/conocimiento/indice/): `almacen.py` (el almacén), `buscador.py` (el buscador del agente, con su cerrojo de proceso) e `ingesta.py` (escritura de la ingesta y `leer_fragmentos`, que usan el grafo de doctrina y el benchmark).
 
-Se siguieron los pasos que estaban previstos: línea base con FAISS, migración verificada, la misma medición sobre SQLite (idéntica) y borrado en bloque de `faiss_legado.py`, `migracion.py`, `cli/indice.py`, `faiss-cpu`, `langchain-community` (con él se fueron `langchain-core` y `langsmith`), `INDICE_BACKEND`, `FAISS_TRUSTED_INDEX` y `FAISS_INDEX_PATH`, que pasa a llamarse `INDICE_DIR`. Si un despliegue sigue definiendo `FAISS_INDEX_PATH`, la aplicación lo avisa al arrancar en lugar de buscar sin corpus. Un índice FAISS que no se haya migrado ya no se puede convertir con este código: hay que reconstruirlo con `python -m asistente.plataforma.cli.processor --full`. `tests/plataforma/test_dependencias_retiradas.py` falla si algún módulo vuelve a importar `faiss` o LangChain.
+Se siguieron los pasos que estaban previstos: línea base con FAISS, migración verificada, la misma medición sobre SQLite (idéntica) y borrado en bloque de `faiss_legado.py`, `migracion.py`, `cli/indice.py`, `faiss-cpu`, `langchain-community` (con él se fueron `langchain-core` y `langsmith`), `INDICE_BACKEND`, `FAISS_TRUSTED_INDEX` y `FAISS_INDEX_PATH`, que pasa a llamarse `INDICE_DIR`. El aviso al arrancar para los despliegues que aún definían `FAISS_INDEX_PATH` se quitó el 29 de noviembre de 2026; la variable se ignora. Un índice FAISS que no se haya migrado ya no se puede convertir con este código: hay que reconstruirlo con `python -m asistente.plataforma.cli.processor --full`. `tests/plataforma/test_dependencias_retiradas.py` falla si algún módulo vuelve a importar `faiss` o LangChain.
 
 La ingesta escribe directamente en `indice.sqlite`: cada lote es una transacción, el manifiesto con sha256 y huella del pipeline se escribe después y las bajas usan los `chunk_ids` del manifiesto. Una reconstrucción completa borra el fichero y empieza de cero. La batería no se pudo pasar porque esta máquina no tiene `ANTHROPIC_API_KEY`.

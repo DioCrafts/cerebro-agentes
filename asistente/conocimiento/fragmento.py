@@ -1,7 +1,6 @@
 """Fragmento de texto del corpus con sus metadatos: lo que produce la ingesta y lo que devuelve la búsqueda.
 
-Es inmutable: el saneado, el reranker y el contextualizador
-devuelven copias (``con``) en vez de tocar el fragmento que guarda el índice. Los metadatos sí son un ``dict``
+Es inmutable: el saneado y el contextualizador devuelven copias (``con``) en vez de tocar el fragmento que guarda el índice. Los metadatos sí son un ``dict``
 y la ingesta los completa en el sitio (``chunk_id``, ``source_file``) antes de indexar; quien recibe un
 fragmento de la búsqueda no debe modificarlos.
 """

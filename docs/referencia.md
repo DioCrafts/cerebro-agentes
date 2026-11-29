@@ -24,10 +24,11 @@ nada ([ADR 0006](adr/0006-un-solo-runtime-propio.md)). Detalle: [arquitectura de
 cerebro](cerebro/arquitectura.md), [colaboración](cerebro/colaboracion.md),
 [memoria](cerebro/memoria.md), [repaso proactivo](cerebro/repaso.md).
 
-### 2. Un ejército investigador
+### 2. Investigación con fuentes
 
-Agentes que buscan, leen y contrastan fuentes primarias (BOE, sedes oficiales, documentos del usuario, la web)
-hasta poder responder con pruebas o decir con honestidad que no se sabe. Para decisiones difíciles, un
+Un investigador que busca en el corpus legal, en el BOE y, si lo activas, en la web, y responde solo con
+afirmaciones que llevan una cita literal comprobada por el código; lo que no puede verificar lo dice. Es el mismo
+que usa la herramienta `investigar` del chat. Para decisiones difíciles, un
 [consejo](consejo/arquitectura.md) de varias IA independientes delibera con críticas anónimas y devuelve
 consenso **y** disenso. Detalle: [investigación](capacidades/investigacion.md).
 
@@ -418,7 +419,7 @@ uv run python -m asistente.plataforma.cli.processor \
 ### Actualizaciones (incremental, por defecto)
 
 El processor escribe junto al índice un `manifest.json` que registra
-`(sha256, size, chunk_ids)` por fichero. En runs posteriores, solo se vuelve a
+`(sha256, size, chunk_ids, strategy_id)` por fichero. En runs posteriores, solo se vuelve a
 parsear con Docling + embebir los ficheros **nuevos o modificados**:
 
 ```bash
@@ -430,13 +431,19 @@ uv run python -m asistente.plataforma.cli.processor \
 - **Ficheros nuevos / modificados** → Docling + embebido + alta en `indice.sqlite` (una transacción por lote).
 - **Ficheros eliminados del corpus** → baja de sus `chunk_id` (vector, texto FTS5 y metadatos).
 - **Ficheros sin cambios** → se saltan por completo (no Docling, no embebido).
+- **Ficheros que ahora reclama otra estrategia de ingesta** (mismo contenido, otro `strategy_id`) → se
+  vuelven a procesar con la estrategia nueva, solo esos.
 - **Pipeline fingerprint cambiado** (embedder, `max_tokens` o versión de
   Docling) → reconstrucción full automática con warning, porque mezclar
   vectores de espacios distintos rompería la recuperación silenciosamente.
+- **Manifiesto con entradas sin `strategy_id`** (escrito antes de que existieran las estrategias) → no se carga
+  y la ingesta reconstruye el índice entero, porque nada dice qué estrategia troceó cada fichero.
 
 Resultado: un re-índice diario sobre 11k+ docs colapsa de ~12 h a minutos.
 
-Detalles, casos límite y rationale: [`docs/incremental_indexing_plan.md`](incremental_indexing_plan.md).
+Los casos límite (ficheros que desaparecen a mitad de la ingesta, caídas entre lotes, el cerrojo contra dos
+ingestas a la vez) están documentados en `asistente/conocimiento/processor/manifest.py` y en
+`DocumentProcessor.process_documents` (`document_loader.py`).
 
 ---
 
@@ -2237,48 +2244,23 @@ La evaluación genera:
 - métricas por dimensión (`keyword_score`, `citation_score`, `grounding_score`)
 - detalle por pregunta
 
-### 🤖 Evaluación automatizada con RAGAS (juez LLM local)
+### Comparar configuraciones de la búsqueda
 
-Para comparar dos configuraciones de retrieval (p. ej. reranker on/off, BM25 on/off, contextual embeddings on/off) usamos RAGAS con **juez local MLX** — no llama a OpenAI ni cuesta dinero por evaluación.
+Para comparar dos configuraciones de la búsqueda del corpus (densa o híbrida, pesos de RRF, otro modelo de
+*embeddings*) está el benchmark de recuperación, que no necesita clave de API:
 
 ```bash
-# 1) baseline (config actual)
-INDICE_DIR=./data/indice-test OPENAI_API_KEY=sk-... \
-    uv run python scripts/ragas_eval.py \
-    --out /tmp/hacienda-run/ragas_baseline.json --label baseline
-
-# 2) variante (ej. desactivando reranker)
-RERANKER_ENABLED=false INDICE_DIR=./data/indice-test OPENAI_API_KEY=sk-... \
-    uv run python scripts/ragas_eval.py \
-    --out /tmp/hacienda-run/ragas_no_reranker.json --label no-reranker
-
-# 3) comparar agregados (faith / answer_relevancy / context_precision)
-jq '.ragas.aggregate' /tmp/hacienda-run/ragas_baseline.json
-jq '.ragas.aggregate' /tmp/hacienda-run/ragas_no_reranker.json
+uv run python -m asistente.plataforma.cli.benchmark_recuperacion_fiscal --real --indice data/indice --variantes denso,rrf
 ```
 
-Métricas reportadas (sin ground-truth, todas judge-LLM):
-
-| Métrica | Pregunta que responde |
-|---|---|
-| `faithfulness` | ¿La respuesta se apoya en los contextos recuperados? |
-| `answer_relevancy` | ¿La respuesta aborda la pregunta del usuario? |
-| `context_precision` | ¿Los chunks recuperados eran realmente útiles para responder? |
-
-Notas operativas:
-
-- El juez es **Qwen3-1.7B MLX bf16** (~3 GB). Más lento y menos preciso que `gpt-4o-mini` pero **gratis y consistente entre runs**.
-- Latencia: ~15–25 s por escenario (15 escenarios → ~5 min). Tras el primer escenario el modelo queda cacheado en RAM.
-- A esta escala (15 muestras) los scores son **ruidosos en términos absolutos**; úsalos como señal de **regresión** entre dos configs, no como número de referencia.
-- `--samples-only` salta el paso de juez — útil para iterar el chain sin re-juzgar cada vez.
-- Para ejecutar contra el corpus completo: `INDICE_DIR=./data/indice` (asegúrate de que el índice esté construido).
+Las cifras de cada medición y las decisiones que salieron de ellas están en `docs/cerebro/benchmark-recuperacion.md`.
 
 ---
 
 ## 🔐 Notas de seguridad
 
 - El índice del corpus es un fichero SQLite sin pickle: abrirlo no ejecuta código, así que no hace falta ninguna marca
-  de confianza. El antiguo índice FAISS de LangChain (y `FAISS_TRUSTED_INDEX`) se retiró en noviembre de 2026.
+  de confianza.
 
 ---
 
@@ -2309,7 +2291,7 @@ El estado de cada sesión se persiste en SQLite usando `DECISION_STATE_DB_PATH`.
 
 ## 📌 Roadmap sugerido
 
-- Investigador profundo: búsqueda multi-fuente con verificación cruzada de cada afirmación.
+- Investigación: contrastar cada afirmación con más de una fuente antes de darla por verificada.
 - Llevar las garantías del módulo fiscal (citas, puerta de cifras, vigencia) a todos los módulos.
 - Mejorar observabilidad y métricas de retrieval/grounding.
 - Consolidar pipeline CI para smoke tests de extremo a extremo.

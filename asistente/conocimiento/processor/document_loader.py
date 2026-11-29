@@ -58,8 +58,8 @@ from asistente.conocimiento.processor.manifest import (
 if TYPE_CHECKING:
     from asistente.conocimiento.llm.embeddings import Embedder
 
-# File types Docling ingests for this corpus. PDF unlocks the BOE consolidated
-# texts and AEAT manuals/folletos that the legacy HTML-only indexer ignored.
+# File types Docling ingests for this corpus: the BOE consolidated texts and the AEAT manuals and leaflets come
+# as PDF, the rest as HTML.
 SUPPORTED_SUFFIXES: tuple[str, ...] = (".pdf", ".html", ".htm")
 
 
@@ -217,12 +217,6 @@ def _merge_sidecar(metadata: dict[str, Any], sidecar: dict[str, Any]) -> None:
         metadata.setdefault(key, value)
 
 
-def _shard_files(files: list[str], num_shards: int) -> list[list[str]]:
-    """Round-robin split (kept for back-compat / tests). Not used by the
-    work-stealing pool, which pulls one file at a time from a shared queue."""
-    return [files[i::num_shards] for i in range(num_shards)]
-
-
 # Per-worker process-local state. Populated by `_init_worker` once per process
 # (multiprocessing.Pool initializer) and reused for every file that worker
 # pulls off the queue. Stashing it here avoids rebuilding the HybridChunker
@@ -302,9 +296,9 @@ def iter_docling_chunks(
 ) -> Iterator[FragmentoRecuperado]:
     """Convert each file with Docling and chunk it, one ``FragmentoRecuperado`` per chunk.
 
-    Same output the ``langchain-docling`` loader produced in ``DOC_CHUNKS`` mode, so the chunk ids, the metadata
-    and the indexed text of an existing index stay valid: the text is ``chunker.contextualize(chunk)`` (headings
-    prefixed) and the metadata is ``{"source": <path as given>, "dl_meta": chunk.meta.export_json_dict()}``.
+    The text is ``chunker.contextualize(chunk)`` (the headings prefixed) and the metadata is
+    ``{"source": <path as given>, "dl_meta": chunk.meta.export_json_dict()}``. The chunk ids and the indexed text
+    of an existing index depend on this shape: changing it means reindexing.
     """
     converter = converter if converter is not None else _docling_converter()
     for file_path in file_paths:
@@ -517,127 +511,6 @@ class DocumentProcessor:
             return []
         return descubrir_ficheros(root)
 
-    def _build_chunker(self) -> Any:
-        """Construct the HybridChunker. Isolated so tests can stub the seam."""
-        from docling.chunking import HybridChunker
-        from docling_core.transforms.chunker.tokenizer.huggingface import HuggingFaceTokenizer
-
-        from asistente.plataforma import settings
-
-        # Same explicit-tokenizer construction as ``_init_worker``: Docling
-        # ≥ 2.50 can't auto-detect ``max_tokens`` for the local MLX model
-        # because it tries an HF Hub fetch that fails offline.
-        tokenizer = HuggingFaceTokenizer.from_pretrained(
-            model_name=settings.EMBEDDING_MODEL,
-            max_tokens=self.max_tokens or 512,
-        )
-        return HybridChunker(tokenizer=tokenizer)
-
-    def _load_chunks_sequential(self, files: list[str]) -> list[FragmentoRecuperado]:
-        """Single-process variant.
-
-        Converts and chunks the whole batch with one chunker. The result
-        doesn't carry per-chunk source info, so we group chunks by their
-        Docling-reported origin filename to assign stable ids. That keeps
-        the chunk_id contract identical to the parallel path.
-        """
-        raw_chunks = iter_docling_chunks(files, self._build_chunker())
-        chunks_per_file: dict[str, int] = {}
-        docs: list[FragmentoRecuperado] = []
-        # Docling tags each chunk with ``dl_meta.origin.filename``
-        # — see docling_chunk_metadata. We resolve that back to the absolute
-        # input path via the discovered file list (name → path).
-        files_by_basename = {Path(f).name: f for f in files}
-        for chunk in raw_chunks:
-            meta = docling_chunk_metadata(chunk)
-            dl_meta = _as_dl_meta(chunk.metadatos.get("dl_meta") if isinstance(chunk.metadatos, dict) else None)
-            origin_name = _origin_filename(dl_meta) or ""
-            source = files_by_basename.get(origin_name, origin_name)
-            idx = chunks_per_file.get(source, 0)
-            chunks_per_file[source] = idx + 1
-            meta["chunk_id"] = _stable_chunk_id(source, idx)
-            meta["source_file"] = source
-            docs.append(FragmentoRecuperado(texto=chunk.texto, metadatos=meta))
-        return docs
-
-    def _load_chunks_parallel(self, files: list[str]) -> list[FragmentoRecuperado]:
-        """Fan files out across `num_workers` processes with work-stealing.
-
-        The pool's initializer loads HybridChunker once per worker process;
-        each `_process_one_file` call then pulls the next pending file from
-        the shared queue (`imap_unordered(..., chunksize=1)`), processes it,
-        and emits `(file, chunks)` to the parent. Workers never sit idle
-        waiting for a peer's huge BOE consolidado to finish, which is the
-        failure mode the round-robin static split used to hit.
-
-        Docling's own ThreadPoolExecutor variant is flagged "no benefit
-        expected without free-threaded python" — the GIL serialises Docling's
-        HTML pipeline. multiprocessing sidesteps the GIL by giving each
-        worker its own interpreter, which is what we want.
-
-        The embedder model is **never** loaded in workers — only in the
-        parent at index-build time. Only the tokenizer-driven chunker lives
-        per-worker.
-        """
-        total = len(files)
-        n_workers = min(self.num_workers, total)
-        logging.info(
-            "Spawning %d Docling workers (work-stealing pool over %d files)",
-            n_workers,
-            total,
-        )
-        ctx = mp.get_context("spawn")  # macOS-safe: avoids fork() + threads issues.
-        all_chunks: list[FragmentoRecuperado] = []
-        processed = 0
-        last_progress_logged = 0
-        # Report every ~2% of files, at most every 100 files, at least every 25.
-        report_every = max(25, min(100, total // 50 or 25))
-        with ctx.Pool(
-            processes=n_workers,
-            initializer=_init_worker,
-            initargs=(self.max_tokens,),
-        ) as pool:
-            for file_path, file_chunks in pool.imap_unordered(_process_one_file, files, chunksize=1):
-                processed += 1
-                all_chunks.extend(file_chunks)
-                if processed - last_progress_logged >= report_every or processed == total:
-                    pct = 100 * processed / total
-                    logging.info(
-                        "Docling progress: %d / %d files (%.1f%%) — %d chunks so far",
-                        processed,
-                        total,
-                        pct,
-                        len(all_chunks),
-                    )
-                    last_progress_logged = processed
-        return all_chunks
-
-    def load_chunks(self) -> list[FragmentoRecuperado]:
-        """Run Docling on every file in ``content_dir`` (no incremental diff)."""
-        files = self.discover_files()
-        return self._run_docling_on(files)
-
-    def _run_docling_on(self, files: list[str]) -> list[FragmentoRecuperado]:
-        """Collect *all* chunks for ``files`` synchronously.
-
-        Kept as a thin wrapper around the streaming primitive for callers
-        that still want the whole-batch shape (smoke tests, the legacy
-        ``load_chunks`` path). New ingest orchestration goes through
-        :meth:`_iter_chunks_streaming` directly so workers never idle between
-        batches.
-        """
-        if not files:
-            return []
-        logging.info(
-            "Converting & chunking %d files with Docling (num_workers=%d)",
-            len(files),
-            self.num_workers,
-        )
-        all_chunks: list[FragmentoRecuperado] = []
-        for _, chunks in self._iter_chunks_streaming(files):
-            all_chunks.extend(chunks)
-        return all_chunks
-
     def _iter_chunks_streaming(self, files: list[str]):
         """Yield ``(file, chunks)`` as Docling workers finish each file.
 
@@ -650,8 +523,7 @@ class DocumentProcessor:
         Used by :meth:`process_documents` to interleave Docling parsing
         and index / manifest checkpointing without any batch-boundary
         synchronisation barrier. The HybridChunker is loaded once per
-        worker for the **entire** iteration (vs once per batch in the
-        legacy batched implementation).
+        worker for the **entire** iteration.
         """
         if not files:
             return
@@ -675,18 +547,6 @@ class DocumentProcessor:
                     )
                     continue
                 yield file_path, chunks
-            return
-
-            # Legacy (unreachable): pre-strategy path kept commented for
-            # reference. Remove once the strategy registry has been in
-            # production for a release without regressions.
-            all_chunks = self._load_chunks_sequential(files)  # pragma: no cover
-            chunks_by_file: dict[str, list[FragmentoRecuperado]] = {}
-            for chunk in all_chunks:
-                src = chunk.metadatos.get("source_file", "")
-                chunks_by_file.setdefault(src, []).append(chunk)
-            for f in files:
-                yield f, chunks_by_file.get(f, [])
             return
 
         total = len(files)
@@ -768,18 +628,15 @@ class DocumentProcessor:
             cids = chunks_by_file.get(path, [])
             sid = strategy_by_file.get(path)
             if sid is None:
-                # Zero-chunk file — ask the registry who claims this path
-                # now so we still record the strategy_id correctly.
-                try:
-                    from asistente.conocimiento.processor.strategies import (
-                        install_default_strategies,
-                        select_strategy,
-                    )
+                # Zero-chunk file: ask the registry who claims this path now, so the entry still records its
+                # strategy. The default strategy claims every file, so there is always an answer.
+                from asistente.conocimiento.processor.strategies import (
+                    install_default_strategies,
+                    select_strategy,
+                )
 
-                    install_default_strategies()
-                    sid = select_strategy(path).strategy_id
-                except Exception:  # noqa: BLE001 — never block the ingest on this
-                    sid = None
+                install_default_strategies()
+                sid = select_strategy(path).strategy_id
             entries[rel] = FileEntry(
                 sha256=sha,
                 size_bytes=size,

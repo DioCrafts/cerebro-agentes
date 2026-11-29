@@ -87,14 +87,14 @@ def test_puntuacion_de_paginas_aeat_y_de_normas() -> None:
     assert m == {"normas": {"LISD": ["21"]}, "aeat": {h: "Quiero un certificado de mi declaración de renta"}}
 
 
-def _buscador(*, k: int = 3, hibrido: bool = False, reranker=None):
+def _buscador(*, k: int = 3, hibrido: bool = False):
     corpus = bench.cargar_corpus(bench.CORPUS_POR_DEFECTO)
     emb = bench.EmbeddingsConCache(bench.EmbeddingsHash())
     indice = bench.construir_indice(corpus, emb)
     return (
         corpus,
         indice,
-        bench.construir_buscador(indice, emb, k=k, primera_etapa=5, hibrido=hibrido, reranker=reranker),
+        bench.construir_buscador(indice, emb, k=k, hibrido=hibrido),
     )
 
 
@@ -120,21 +120,17 @@ def test_la_variante_rrf_fusiona_el_ranking_lexico() -> None:
     hondo = PROFUNDIDAD_FUSION
     lexico = [a.fragmento.chunk_id for a in indice.buscar_lexico(consulta, k=hondo)]
     denso = [a.fragmento.chunk_id for a in indice.buscar_denso(bench.EmbeddingsHash().embed_query(consulta), k=hondo)]
-    fusion = [d.id for d in rrf.primera_etapa(consulta, 5)]
+    fusion = [d.id for d in rrf.ranking(consulta, 5)]
     assert lexico and denso
     # RRF: the first of each ranking is among the fused candidates, and nothing outside both rankings is.
     assert {lexico[0], denso[0]} <= set(fusion) <= set(lexico) | set(denso)
 
 
-def test_las_variantes_pasan_por_el_reranker() -> None:
-    class _Invierte:
-        def reordenar(self, docs, consulta):
-            return list(reversed(docs))
-
-    _, _, sin = _buscador(k=5)
-    _, _, con = _buscador(k=5, reranker=_Invierte())
+def test_la_busqueda_devuelve_la_cabeza_del_ranking() -> None:
+    """Sin segunda etapa, las k que devuelve el buscador son los k primeros de su ranking."""
+    _, _, base = _buscador(k=5)
     consulta = "¿Qué tipo de IVA se aplica al pan?"
-    assert con.invoke(consulta) == list(reversed(sin.invoke(consulta)))
+    assert [d.id for d in base.invoke(consulta)] == [d.id for d in base.ranking(consulta, 5)]
 
 
 def test_wilson() -> None:
@@ -173,35 +169,34 @@ def test_auroc() -> None:
 def test_rango_es_la_posicion_de_la_primera_cita_correcta() -> None:
     corpus, _, base = _buscador()
     consulta = "¿Qué tipo de IVA se aplica al pan?"
-    ranking = base.primera_etapa(consulta, len(corpus))
+    ranking = base.ranking(consulta, len(corpus))
     objetivo = next(i for i, d in enumerate(ranking) if bench.cita_de(d)[1])
     espera = {"norma": str(ranking[objetivo].metadatos["norma"]), "articulo": bench.cita_de(ranking[objetivo])[1]}
-    rango = bench.rango_primera_etapa(base, consulta, espera, profundidad=len(corpus))
+    rango = bench.rango_en_ranking(base, consulta, espera, profundidad=len(corpus))
     assert rango is not None and rango <= objetivo + 1
     assert bench.es_cita_correcta(ranking[rango - 1], espera)
-    assert bench.rango_primera_etapa(base, consulta, {"norma": "LIVA", "articulo": "99999"}) is None
+    assert bench.rango_en_ranking(base, consulta, {"norma": "LIVA", "articulo": "99999"}) is None
 
 
-def test_diagnostico_de_la_primera_etapa() -> None:
+def test_diagnostico_del_ranking() -> None:
     r = bench.ejecutar(variantes=["denso", "rrf", "pageindex"])
-    assert "primera_etapa" not in r["variantes"][2]  # the tree has no first stage
+    assert "ranking" not in r["variantes"][2]  # the tree has no ranking to diagnose
     for variante in r["variantes"][:2]:
-        diag = variante["primera_etapa"]
+        diag = variante["ranking"]
         res = diag["resumen"]
         recall = list(res["recall"].values())
         assert list(res["recall"]) == ["@1", "@3", "@10", "@30", "@50"]
         assert recall == sorted(recall) and all(0 <= x <= 1 for x in recall)
-        fallos = sum(not f["en_k"] for f in variante["filas"] if f["tipo"] == "cita")
-        assert res["fallos_primera_etapa"] + res["fallos_reordenacion"] == fallos
-        for f in diag["filas"]:
-            if f.get("fallo") == "reordenacion":
-                assert f["rango"] is not None and f["rango"] <= diag["primera_etapa"]
+        # A citation in the top-k is, by construction, at most k-th in the ranking.
+        k = r["k"]
+        for fila, f in zip(variante["filas"], diag["filas"], strict=True):
+            if fila["tipo"] == "cita" and fila["en_k"]:
+                assert f["rango"] is not None and f["rango"] <= k
         sep = res["separabilidad_abstencion"]
         assert {"casi", "fuera_de_corpus"} <= set(sep)
         assert sep["casi"]["n"] >= 10 and 0 <= sep["casi"]["denso"] <= 1
-        assert sep["casi"]["reranker"] is None  # no reranker in simulated mode
-    with pytest.raises(ValueError, match="faiss"):
-        bench.ejecutar(variantes=["faiss"])
+    with pytest.raises(ValueError, match="colbert"):
+        bench.ejecutar(variantes=["colbert"])
 
 
 def test_corpus_del_indice_sqlite_con_sus_vectores(tmp_path) -> None:
@@ -234,9 +229,9 @@ def test_cli_imprime_tabla_y_guarda_json(tmp_path) -> None:
     assert res.exit_code == 0, res.output
     assert "| pageindex |" in res.output and "| denso |" in res.output and "| rrf |" in res.output
     datos = json.loads(salida.read_text())
-    assert datos["modo"] == "simulado" and len(datos["variantes"]) == 3 and datos["reranker"] is False
-    assert "Primera etapa de `rrf`" in res.output and "| casi |" in res.output
-    assert datos["variantes"][0]["primera_etapa"]["profundidad"] == 50
+    assert datos["modo"] == "simulado" and len(datos["variantes"]) == 3
+    assert "Ranking de `rrf`" in res.output and "| casi |" in res.output
+    assert datos["variantes"][0]["ranking"]["profundidad"] == 50
     assert datos["pesos_rrf"] == {"denso": 0.9, "lexico": 0.1}
 
 
@@ -247,7 +242,7 @@ def test_recalcular_vectores_mide_otro_modelo_y_lo_compara() -> None:
     assert a["vectores_recalculados"] and a["modelo_embeddings"] == "data/models/a"
     assert a["segundos_indice"] >= 0
     tabla = bench.tabla_comparativa([a, b]).splitlines()
-    assert tabla[0].startswith("| modelo | variante | cita top-1 |") and "recall denso @30" in tabla[0]
+    assert tabla[0].startswith("| modelo | variante | cita top-1 |") and "recall @30" in tabla[0]
     assert tabla[2].startswith("| a | denso |") and tabla[3].startswith("| b | denso |")
     assert len(tabla) == 4
 

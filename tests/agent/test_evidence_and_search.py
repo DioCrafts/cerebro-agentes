@@ -99,23 +99,6 @@ class _Emb:
         return [1.0, 0.0]
 
 
-class _ReversingReranker:
-    def reordenar(self, documents, consulta):
-        return list(reversed(documents))
-
-
-def test_corpus_searcher_unfiltered_path_reranks_and_truncates() -> None:
-    from asistente.conocimiento.indice.buscador import SqliteCorpusSearcher
-
-    indice = _FakeIndice(corpus())
-    searcher = SqliteCorpusSearcher(indice, _Emb(), reranker=_ReversingReranker(), first_stage_k=30)
-
-    docs = searcher.search("vivienda", k=2, filters=SearchFilters())
-
-    assert indice.calls == [30]  # wide first stage for the reranker, no filter → no extra depth
-    assert [doc.metadatos["chunk_id"] for doc in docs] == ["boe-ccaa-01-9", "dgt-v0058-25-3"]
-
-
 def test_corpus_searcher_filtered_path_goes_deeper_and_sanitizes() -> None:
     from asistente.conocimiento.fragmento import FragmentoRecuperado
     from asistente.conocimiento.indice.buscador import SqliteCorpusSearcher
@@ -125,7 +108,7 @@ def test_corpus_searcher_filtered_path_goes_deeper_and_sanitizes() -> None:
         metadatos={"title": "Consulta V1", "source": "dgt-vinculantes/V1.html", "vinculante": True},
     )
     indice = _FakeIndice([*corpus(), poisoned])
-    searcher = SqliteCorpusSearcher(indice, _Emb(), reranker=None)
+    searcher = SqliteCorpusSearcher(indice, _Emb())
 
     docs = searcher.search("declarar", k=5, filters=SearchFilters(binding_only=True))
 

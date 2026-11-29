@@ -22,7 +22,7 @@ representation without re-fetching.
 
 from __future__ import annotations
 
-from collections.abc import Generator
+from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime
 import json
 import os
@@ -292,19 +292,10 @@ class TEACCrawler(scrapy.Spider):
         self.base_url = (base_url or DYCTEA_BASE_URL).rstrip("/")
         os.makedirs(self.folder, exist_ok=True)
 
-    def start_requests(self) -> Generator[scrapy.Request]:
-        # Legacy entry point for scrapy < 2.13.
-        for criterio_id in range(self.start_id, self.end_id + 1):
-            url = f"{self.base_url}/criterio.aspx?{urlencode({'id': criterio_id})}"
-            yield scrapy.Request(
-                url, callback=self.parse_criterio, cb_kwargs={"criterio_id": criterio_id}, errback=self._fallida
-            )
-
     def _fallida(self, failure: Any) -> None:
         peticion_fallida(self, failure)
 
-    async def start(self):
-        # Required entry point for scrapy >= 2.13.
+    async def start(self) -> AsyncIterator[scrapy.Request]:
         for criterio_id in range(self.start_id, self.end_id + 1):
             url = f"{self.base_url}/criterio.aspx?{urlencode({'id': criterio_id})}"
             yield scrapy.Request(

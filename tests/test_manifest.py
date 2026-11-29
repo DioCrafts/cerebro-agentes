@@ -98,6 +98,7 @@ def _sample_manifest() -> mf.Manifest:
                 n_chunks=3,
                 chunk_ids=["aa-0", "aa-1", "aa-2"],
                 ingested_at=now,
+                strategy_id="default-docling-v1",
             ),
         },
     )
@@ -216,6 +217,7 @@ def test_diff_detects_unchanged_files(tmp_path: Path) -> None:
                 n_chunks=1,
                 chunk_ids=["x-0"],
                 ingested_at="now",
+                strategy_id="default-docling-v1",
             ),
         },
     )
@@ -248,6 +250,7 @@ def test_diff_detects_modified_file_by_content_when_size_matches(tmp_path: Path)
                 n_chunks=1,
                 chunk_ids=["x-0"],
                 ingested_at="now",
+                strategy_id="default-docling-v1",
             ),
         },
     )
@@ -278,6 +281,7 @@ def test_diff_detects_modified_by_size_without_hashing(tmp_path: Path, monkeypat
                 n_chunks=1,
                 chunk_ids=["x-0"],
                 ingested_at="now",
+                strategy_id="default-docling-v1",
             ),
         },
     )
@@ -313,6 +317,7 @@ def test_diff_detects_new_and_removed_files(tmp_path: Path) -> None:
                 n_chunks=1,
                 chunk_ids=["a-0"],
                 ingested_at="now",
+                strategy_id="default-docling-v1",
             ),
             "c.html": mf.FileEntry(
                 sha256="ff" * 32,
@@ -320,6 +325,7 @@ def test_diff_detects_new_and_removed_files(tmp_path: Path) -> None:
                 n_chunks=2,
                 chunk_ids=["c-0", "c-1"],
                 ingested_at="now",
+                strategy_id="default-docling-v1",
             ),
         },
     )
@@ -374,6 +380,7 @@ def test_update_manifest_full_rebuild_replaces_everything(tmp_path: Path) -> Non
             n_chunks=1,
             chunk_ids=["z-0"],
             ingested_at="now",
+            strategy_id="default-docling-v1",
         ),
     }
     result = mf.update_manifest_after_run(
@@ -399,6 +406,7 @@ def test_update_manifest_incremental_preserves_unchanged_drops_removed_adds_new(
                 n_chunks=1,
                 chunk_ids=["s-0"],
                 ingested_at="t0",
+                strategy_id="default-docling-v1",
             ),
             "gone.html": mf.FileEntry(
                 sha256="g" * 64,
@@ -406,6 +414,7 @@ def test_update_manifest_incremental_preserves_unchanged_drops_removed_adds_new(
                 n_chunks=2,
                 chunk_ids=["g-0", "g-1"],
                 ingested_at="t0",
+                strategy_id="default-docling-v1",
             ),
         },
     )
@@ -423,6 +432,7 @@ def test_update_manifest_incremental_preserves_unchanged_drops_removed_adds_new(
             n_chunks=3,
             chunk_ids=["n-0", "n-1", "n-2"],
             ingested_at="t1",
+            strategy_id="default-docling-v1",
         ),
     }
     result = mf.update_manifest_after_run(
@@ -444,3 +454,44 @@ def test_relative_key_normalises_to_content_dir(tmp_path: Path) -> None:
     abs_file.parent.mkdir(parents=True)
     abs_file.write_bytes(b"")
     assert mf.relative_key(str(abs_file), tmp_path) == "sub/x.html"
+
+
+# --------------------------------------------------------------------------- #
+# strategy_id
+# --------------------------------------------------------------------------- #
+
+
+def test_diff_marks_a_file_claimed_by_another_strategy_as_modified(tmp_path: Path) -> None:
+    """Same bytes, new owner: the file is re-ingested by the strategy that claims it now."""
+    f = tmp_path / "ley.html"
+    f.write_bytes(b"<html>ley</html>")
+    sha, size = mf.compute_file_hash(f)
+    manifest = mf.Manifest(
+        pipeline_fingerprint="fp",
+        created_at="now",
+        updated_at="now",
+        files={
+            "ley.html": mf.FileEntry(
+                sha256=sha,
+                size_bytes=size,
+                n_chunks=1,
+                chunk_ids=["l-0"],
+                ingested_at="now",
+                strategy_id="default-docling-v1",
+            ),
+        },
+    )
+    mismo = mf.diff_files_against_manifest([str(f)], manifest, tmp_path, strategy_for=lambda path: "default-docling-v1")
+    otro = mf.diff_files_against_manifest([str(f)], manifest, tmp_path, strategy_for=lambda path: "boe-bloques-v1")
+    assert mismo.unchanged == [str(f)] and mismo.modified == []
+    assert otro.modified == [str(f)] and otro.unchanged == []
+
+
+def test_a_manifest_entry_without_strategy_id_does_not_load(tmp_path: Path) -> None:
+    """A manifest from before the ingest strategies cannot say who chunked each file: it reads as absent, so the
+    processor rebuilds the index instead of trusting chunks of unknown origin."""
+    raw = _sample_manifest().to_dict()
+    for entry in raw["files"].values():
+        del entry["strategy_id"]
+    mf.manifest_path(tmp_path).write_text(json.dumps(raw), encoding="utf-8")
+    assert mf.load_manifest(tmp_path) is None

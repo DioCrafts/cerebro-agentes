@@ -163,7 +163,6 @@ def test_buscador_sqlite_filtros_e_hibrido(tmp_path, monkeypatch):
     ruta = tmp_path / "indice.sqlite"
     monkeypatch.setattr(search, "_BUSCADORES", {})
     monkeypatch.setattr(settings, "INDICE_SQLITE_PATH", str(ruta))
-    monkeypatch.setattr(settings, "RERANKER_ENABLED", False)
     monkeypatch.setattr(settings, "BM25_ENABLED", True)
     monkeypatch.setattr(emb, "create_embeddings", lambda: _Emb())
     assert isinstance(buscador_del_corpus(), SinCorpus)

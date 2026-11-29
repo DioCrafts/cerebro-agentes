@@ -54,11 +54,8 @@ INYECCION_AMPLIA = re.compile(
 )
 
 
-# Compile once at import time. Sanitisation runs once per retrieved doc on
-# every ``/qa`` (~20 docs/request after the reranker first stage); previously
-# the loop called ``re.sub`` with **string** patterns, relying on Python's
-# internal LRU cache (512 entries, evictable). Pre-compiled patterns sidestep
-# the cache lookup entirely.
+# Compile once at import time: sanitisation runs on every fragment a corpus search returns, and pre-compiled
+# patterns skip the lookup in ``re``'s internal cache (512 entries, evictable).
 #
 # We intentionally keep the **sequential** application (each pattern's
 # substitution feeds the next) rather than collapsing into a single

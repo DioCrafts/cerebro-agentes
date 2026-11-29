@@ -15,7 +15,7 @@ spec; no changes to the spider itself.
 
 from __future__ import annotations
 
-from collections.abc import Generator
+from collections.abc import AsyncIterator, Generator
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 import json
@@ -205,10 +205,7 @@ class RegionalBoletinCrawler(scrapy.Spider):
         self._specs = _resolve_specs(boletines)
         self._terms: list[str] | None = [t.strip() for t in re.split(r"[,;]", terms) if t.strip()] if terms else None
 
-    def start_requests(self) -> Generator[scrapy.Request]:
-        yield from self._build_search_requests()
-
-    async def start(self):
+    async def start(self) -> AsyncIterator[scrapy.Request]:
         for request in self._build_search_requests():
             yield request
 

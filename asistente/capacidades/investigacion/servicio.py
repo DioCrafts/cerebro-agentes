@@ -72,6 +72,8 @@ PROPOSITO_WEB = "investigacion:web"
 # Characters of each source sent to the synthesis model.
 EXTRACTO: dict[TipoFuente, int] = {"corpus": 2500, "boe": 5000, "web": 5000}
 SIN_RESPUESTA = "No he podido verificar ninguna respuesta con citas literales de las fuentes encontradas."
+# What ``web.leer_bloques`` notes when web_fetch used up its ``max_uses`` (an error block, not an exception).
+TOPE_LECTURAS_SERVIDOR = "lectura web: max_uses_exceeded"
 
 
 def _hoy(ahora: datetime) -> date:
@@ -115,10 +117,15 @@ class Investigador:
     reloj: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
     ajustes_de: Callable[[], Ajustes] = ajustes
     coster: Coster | None = None
+    # The operator runs the research themselves (the CLI, the battery): their explicit order stands for the web
+    # consent a user gives in the app. The operator's switch (``INVESTIGACION_WEB``) still applies.
+    consentimiento_operador: bool = False
 
     # ------------------------------------------------------------------ #
 
     def web_consentida(self, user_id: str | None) -> bool:
+        if self.consentimiento_operador:
+            return True
         return self.almacen is not None and self.almacen.consentimiento_web(user_id)
 
     def _motivo_sin_web(self, aj: Ajustes, user_id: str | None) -> str | None:
@@ -336,7 +343,14 @@ class Investigador:
             ejecucion.avisos.append(
                 f"Se han descartado {resultado.descartados_por_dominio} resultado(s) web de dominios no permitidos."
             )
-        for error in resultado.errores[:3]:
+        # Reaching the reads cap only stops reading: the research goes on with the pages already read (said once).
+        tope = [e for e in resultado.errores if e == TOPE_LECTURAS_SERVIDOR]
+        documentos = resultado.documentos[: lim.lecturas_web]
+        if tope or len(resultado.documentos) > lim.lecturas_web:
+            ejecucion.avisos.append(
+                f"Se alcanzó el máximo de {lim.lecturas_web} páginas web leídas: se sigue con las ya leídas."
+            )
+        for error in [e for e in resultado.errores if e not in tope][:3]:
             ejecucion.avisos.append(f"Web: {error}.")
         ahora = self.reloj()
         fuentes = [
@@ -348,7 +362,7 @@ class Investigador:
                 oficial=es_oficial(documento.url),
                 recuperada_el=documento.recuperado_el or ahora,
             )
-            for documento in resultado.documentos
+            for documento in documentos
         ]
         ejecucion.web.paginas_leidas = len(fuentes)
         return fuentes
