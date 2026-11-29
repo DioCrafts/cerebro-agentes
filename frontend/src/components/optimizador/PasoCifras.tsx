@@ -131,7 +131,7 @@ export function PasoCifras({ o, facts, puedeGuardar, busy, onAbrirLoQueSe }: Pro
       );
     }
     return (
-      <Caja.Fila key={c.name} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+      <Caja.Fila key={c.name} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 sm:gap-x-3">
         <div className="min-w-0">
           <p className="m-0 text-sm">{c.etiqueta}</p>
           <p className="m-0 text-xs text-fg-muted">{c.origen}</p>
@@ -141,7 +141,6 @@ export function PasoCifras({ o, facts, puedeGuardar, busy, onAbrirLoQueSe }: Pro
           <Button
             size="small"
             variant="invisible"
-            className="col-span-2 justify-self-end sm:col-span-1"
             aria-label={`Cambiar ${c.etiqueta.toLowerCase()}`}
             disabled={busy || saving}
             onClick={() => (c.clase === "hijos" ? onAbrirLoQueSe() : acciones.cambiar(c.name))}

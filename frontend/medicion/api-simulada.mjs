@@ -57,7 +57,10 @@ const OBLIGACIONES = [
 
 function caso(id) {
   if (!estado.casos.has(id)) {
+    // Desde la fase 1 el servidor devuelve el expediente de la cuenta (GemeloDigital): `gemelo_id`, no `case_id`.
+    // Se dejan los dos para que la simulación sirva también a mediciones de antes.
     estado.casos.set(id, {
+      gemelo_id: id,
       case_id: id,
       user_id: USUARIO.id,
       status: "open",

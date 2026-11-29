@@ -57,10 +57,9 @@ function Pasos({ actual, calculado, stale, onIr }: { actual: Paso; calculado: bo
               {i > 0 && <span aria-hidden className="hidden h-px w-6 bg-border-default sm:block" />}
               <span
                 aria-hidden
-                className={clsx(
-                  "grid size-5 place-items-center rounded-full border text-xs",
-                  enCurso ? "border-transparent bg-bg-accent-emphasis text-fg-on-emphasis" : "border-border-default text-fg-muted",
-                )}
+                className={clsx("grid size-5 place-items-center rounded-full border text-xs", enCurso ? "border-transparent" : "border-border-default text-fg-muted")}
+                // The current step filled with the accent, as Primer's progress steps (tokens of ui/tema.css).
+                style={enCurso ? { background: "var(--bgColor-accent-emphasis)", color: "var(--fgColor-onEmphasis)" } : undefined}
               >
                 {i < indice ? <CheckIcon size={12} /> : i + 1}
               </span>
