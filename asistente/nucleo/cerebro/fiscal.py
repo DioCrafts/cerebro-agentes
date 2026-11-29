@@ -1,14 +1,13 @@
-"""The tax specialist: the existing advisor, with its rigour intact, as one specialist of the household brain.
+"""The tax specialist of the household brain: the tax loop (``agent/agent.py``) with its rigour intact.
 
-:class:`EspecialistaFiscal` implements ``contrato.Especialista`` around the advisor (``TaxAgent`` / ``TeamAgent``):
-the same loop — corpus search, the tax module's direct tools, the independent verifier with its revisions, the
-critic and the team when a question needs them, the modules' tax proposals (``aceptar_propuesta``) and the
-decisions memory — run WITHOUT the household tools (``consultar_<x>``, tasks, research, planner), because the brain
-coordinates those now. Three hooks of ``TaxAgent`` (``agent/agent.py``) make that possible without touching its
-loop: ``herramientas_del_hogar`` (off), ``_nuevo_ledger`` (the turn's SHARED ledger, through
-:class:`LedgerAnotado`, so fragment ids are unique across every specialist of the turn and this report knows which
-fragments are its own) and ``_aportes_del_turno`` (the encargo, earlier reports and the memory as a DATA block,
-plus the ``pedir_dato`` tool).
+:class:`EspecialistaFiscal` implements ``contrato.Especialista`` around ``TeamAgent``: corpus search, the tax
+module's direct tools, the independent verifier with its revisions, the critic and the team when a question needs
+them, the modules' tax proposals (``aceptar_propuesta``) and the decisions memory. The household tools (tasks,
+research, planner, the other modules' specialists) are the brain's, never this loop's. Each encargo builds its own
+``TeamAgent`` from the base one (:func:`asistente.nucleo.cerebro.construir.construir_asesor_fiscal`) with three
+pieces of the turn: the turn's SHARED ledger, through :class:`LedgerAnotado`, so fragment ids are unique across
+every specialist of the turn and this report knows which fragments are its own; the encargo, earlier reports and
+the memory as a DATA block; and the ``pedir_dato`` tool.
 
 Why the user's question stays the advisor's ``query`` even for a sub-question: ``registrar_hechos`` may only record
 what the USER wrote (``agent/procedencia.py``), and it reads the user's words from ``query`` and the history. The
@@ -57,7 +56,7 @@ from asistente.nucleo.modulos.contrato import Modulo
 logger = logging.getLogger(__name__)
 
 NOMBRE_FISCAL = "Impuestos"
-# The purpose the tax specialist's model calls are metered and routed under: the advisor's, as always.
+# The purpose the tax specialist's model calls are metered and routed under.
 PROPOSITO_FISCAL = "agente"
 DESCRIPCION_FISCAL = (
     "Impuestos de las personas en España: IRPF, deducciones estatales y autonómicas, declaración, autónomos, "
@@ -97,45 +96,35 @@ class LedgerAnotado(EvidenceLedger):
             return list(self._propios)
 
 
-class _AsesorDelCerebro(TeamAgent):
-    """The advisor for one encargo: same loop, no household tools, the turn's ledger and its data block."""
-
-    herramientas_del_hogar = False
-
-    def __init__(
-        self,
-        base: TaxAgent,
-        *,
-        provider: Any,
-        ledger: EvidenceLedger,
-        bloque: str,
-        extras: Sequence[ExtraTool],
-        modo_equipo: str,
-    ) -> None:
-        super().__init__(
-            provider=provider,
-            searcher=base._searcher,
-            verifier=base._verifier,
-            max_steps=base._max_steps,
-            max_revisions=base._max_revisions,
-            default_k=base._default_k,
-            graph=base._graph,
-            mode=modo_equipo,
-            subagent_max_steps=getattr(base, "_subagent_max_steps", None),
-        )
-        self._ledger_turno = ledger
-        self._bloque = bloque
-        self._extras = list(extras)
-
-    def _nuevo_ledger(self) -> EvidenceLedger:
-        return self._ledger_turno
-
-    def _aportes_del_turno(self) -> tuple[str, list[Any]]:
-        return self._bloque, list(self._extras)
+def _asesor_del_encargo(
+    base: TaxAgent,
+    *,
+    provider: Any,
+    ledger: EvidenceLedger,
+    contexto: str,
+    extras: Sequence[ExtraTool],
+    modo_equipo: str,
+) -> TeamAgent:
+    """The tax loop for one encargo: the base advisor's searcher, verifier, graph and budgets, with the turn's
+    provider, ledger, data block and extra tools."""
+    return TeamAgent(
+        provider=provider,
+        searcher=base._searcher,
+        verifier=base._verifier,
+        max_steps=base._max_steps,
+        max_revisions=base._max_revisions,
+        default_k=base._default_k,
+        graph=base._graph,
+        ledger=ledger,
+        contexto=contexto,
+        extras=extras,
+        mode=modo_equipo,
+        subagent_max_steps=getattr(base, "_subagent_max_steps", None),
+    )
 
 
 def _modo_equipo(base: TaxAgent, profundidad: int) -> str:
-    """The base advisor's team mode; a request from another specialist runs the single advisor (cheaper)."""
+    """The base advisor's team mode; a request from another specialist runs without the team (cheaper)."""
     if profundidad > 0 or not isinstance(base, TeamAgent):
         return "never"
     return str(getattr(base, "_mode", "auto"))
@@ -480,18 +469,18 @@ class EspecialistaFiscal:
 
     def resolver(self, contexto: ContextoEncargo, *, directo: bool) -> tuple[AgentResult | None, InformeEspecialista]:
         """Run the advisor for one encargo. ``directo``: the turn's only specialist (paso directo): its events stream
-        as they are and a provider failure propagates exactly as the advisor's always did."""
+        as they are and a provider failure propagates to the brain, which raises it to the caller."""
         inicio = time.monotonic()
         turno = contexto.turno
         ledger = LedgerAnotado(turno.ledger)
         peticiones: list[PeticionDato] = []
-        # A paso directo is the advisor as it always was: no requests to other specialists.
+        # A paso directo is the turn's only specialist: there is nobody to ask.
         extras = [] if directo else self._extras(contexto, peticiones)
-        asesor = _AsesorDelCerebro(
+        asesor = _asesor_del_encargo(
             self._asesor,
             provider=self._proveedor(contexto),
             ledger=ledger,
-            bloque=bloque_encargo(contexto, directo=directo, nombres=self._otros),
+            contexto=bloque_encargo(contexto, directo=directo, nombres=self._otros),
             extras=extras,
             modo_equipo=_modo_equipo(self._asesor, contexto.profundidad),
         )
@@ -516,8 +505,6 @@ class EspecialistaFiscal:
         if resultado.updated_case is not None and inicial is not None:
             final = resultado.updated_case
             turno.expediente.actualizar(lambda actual: _fusionar_caso(actual, inicial, final))
-        for accion in resultado.acciones_propuestas:
-            turno.acciones.anadir(accion)
         with self._lock:
             self._resultados[contexto.encargo.id] = resultado
         return resultado, self._informe(contexto, resultado, ledger, peticiones, inicio)
@@ -599,7 +586,6 @@ class EspecialistaFiscal:
             ),
             fragment_ids=fragment_ids,
             peticiones=peticiones,
-            acciones=[a.id for a in resultado.acciones_propuestas],
             modo=resultado.mode.value,
             avisos=avisos[:20],
             uso=dict(resultado.usage),

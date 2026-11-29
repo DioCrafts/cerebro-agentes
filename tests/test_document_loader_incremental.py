@@ -2,10 +2,9 @@
 
 Stubs ``_iter_chunks_streaming`` (the primary parallelism seam) so we never
 need the heavy Docling stack, but exercises the **real** index (``IndiceHibrido``: sqlite-vec + FTS5) so the
-add/delete semantics that the plan depends on are validated against the actual store, not our wishful thinking.
+add/delete semantics the incremental ingest depends on are validated against the actual store.
 
-Each test is a tiny end-to-end scenario from the section "4.2 Tests de
-integración" of ``docs/incremental_indexing_plan.md``.
+Each test is a tiny end-to-end scenario: first ingest, a file added, modified or removed, a crash between batches.
 """
 
 from __future__ import annotations
@@ -352,10 +351,6 @@ def test_incremental_false_ignores_manifest(corpus, patch_docling, monkeypatch) 
 
     # Full rebuild means ALL files go through Docling (not just b.html).
     assert sorted(docling_calls[-1]) == ["a.html", "b.html"]
-
-
-# (The spy below replaces the earlier _run_docling_on-based pattern; kept for
-# the test that follows because it uses the same fixture context.)
 
 
 # --------------------------------------------------------------------------- #

@@ -1,8 +1,8 @@
 """A household module's specialist, as the brain's collaboration runtime runs it.
 
-``EspecialistaDeModulo(modulo)`` implements ``contrato.Especialista`` for any module that is not the tax advisor. It
-is what ``Coordinador._consultar`` (``agent/especialistas.py``, still used by the legacy single advisor) does for one
-``consultar_<clave>`` call, rebuilt for parallel, collaborating specialists:
+``EspecialistaDeModulo(modulo)`` implements ``contrato.Especialista`` for any module that is not the tax advisor: the
+specialist that ``Coordinador.consultar`` (``agent/especialistas.py``, used by the long-running tasks) runs for one
+question, rebuilt for parallel, collaborating specialists:
 
 * a bounded sub-agent (``team.run_subagent``) whose tools are ONLY the module's tools, ``leer_expediente`` and — when
   the switchboard can still answer — ``pedir_dato``; its system prompt is the ``especialista`` prompt with the
@@ -37,6 +37,7 @@ from typing import Any
 from asistente.capacidades.peticion import contiene_no_confiable
 from asistente.nucleo.agent.especialistas import READ_PROFILE_TOOL
 from asistente.nucleo.agent.especialistas import _render as renderizar_resultado
+from asistente.nucleo.agent.procedencia import ProcedenciaCifras
 from asistente.nucleo.agent.providers.base import ToolCall, ToolSpec
 from asistente.nucleo.agent.team import run_subagent
 from asistente.nucleo.agent.tools import ToolOutcome
@@ -181,6 +182,16 @@ class _Caja:
         self.fragmentos_recibidos: list[str] = []
         self.acciones: list[str] = []
         self.respuestas: list[RespuestaPeticion] = []
+        # The origins this encargo vouches for: the user's words, this specialist's tool figures, the figures it
+        # received and those of the reports it depends on. A calculator refuses any other figure.
+        self.procedencia = ProcedenciaCifras(
+            textos_usuario=lambda: [
+                *self._turno.mensajes_usuario,
+                *(r.origen.cita for r in self._turno.memoria.recuerdos if r.origen.cita),
+            ],
+            cifras=lambda: [*self.cifras, *self.recibidas, *(c for p in self._contexto.previos for c in p.cifras)],
+            ledger=self._turno.ledger,
+        )
 
     # ------------------------------------------------------------------ Toolbox
 
@@ -251,6 +262,7 @@ class _Caja:
             hoy=self._turno.hoy,
             case_id=case.case_id if case is not None else None,
             registrar=registrar if case is not None else None,
+            procedencia=self.procedencia,
         )
 
     def _leer_expediente(self) -> ToolOutcome:

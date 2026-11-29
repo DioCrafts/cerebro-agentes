@@ -15,9 +15,13 @@ def test_adr_0003_has_the_required_sections() -> None:
         "## 6) Riesgos y mitigaciones",
         "## 7) Plan incremental de migración",
         "```mermaid",
-        "CEREBRO_MODO=fiscal",
     ):
         assert marcador in contenido
+
+
+def test_no_document_mentions_the_retired_single_advisor_mode() -> None:
+    for documento in (RAIZ / "docs").rglob("*.md"):
+        assert "CEREBRO_MODO" not in documento.read_text(encoding="utf-8"), documento
 
 
 def test_the_architecture_document_covers_the_gates_cost_and_limits() -> None:

@@ -1,4 +1,4 @@
-from collections.abc import Generator
+from collections.abc import AsyncIterator, Generator
 from datetime import UTC, datetime
 import hashlib
 import os
@@ -136,7 +136,7 @@ class AgenciaTributariaWebCrawler(scrapy.Spider):
         self._paginas = 0
         self._semillas_fallidas: list[dict[str, Any]] = []
 
-    def start_requests(self) -> Generator[scrapy.Request]:
+    async def start(self) -> AsyncIterator[scrapy.Request]:
         for url in self.urls:
             yield scrapy.Request(
                 url, meta=self._get_meta_for_request(url), callback=self.parse, errback=self._semilla_fallida

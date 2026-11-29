@@ -24,10 +24,11 @@ nada ([ADR 0006](adr/0006-un-solo-runtime-propio.md)). Detalle: [arquitectura de
 cerebro](cerebro/arquitectura.md), [colaboración](cerebro/colaboracion.md),
 [memoria](cerebro/memoria.md), [repaso proactivo](cerebro/repaso.md).
 
-### 2. Un ejército investigador
+### 2. Investigación con fuentes
 
-Agentes que buscan, leen y contrastan fuentes primarias (BOE, sedes oficiales, documentos del usuario, la web)
-hasta poder responder con pruebas o decir con honestidad que no se sabe. Para decisiones difíciles, un
+Un investigador que busca en el corpus legal, en el BOE y, si lo activas, en la web, y responde solo con
+afirmaciones que llevan una cita literal comprobada por el código; lo que no puede verificar lo dice. Es el mismo
+que usa la herramienta `investigar` del chat. Para decisiones difíciles, un
 [consejo](consejo/arquitectura.md) de varias IA independientes delibera con críticas anónimas y devuelve
 consenso **y** disenso. Detalle: [investigación](capacidades/investigacion.md).
 
@@ -99,8 +100,8 @@ AEAT, índice del corpus, reglas, calculadoras), que fue el origen del proyecto 
 El asistente ya no es un asesor fiscal con módulos añadidos: es un **cerebro generalista** que entiende la
 pregunta, decide a qué especialistas consultar (en paralelo si son independientes, uno tras otro si uno necesita una
 cifra de otro), une sus informes en una sola respuesta y la comprueba antes de enseñarla. El asesor fiscal es uno de
-sus especialistas, con su rigor intacto (citas del BOE y verificador). `CEREBRO_MODO=hogar` es el modo por defecto;
-`CEREBRO_MODO=fiscal` mantiene el asesor único de siempre.
+sus especialistas, con su rigor intacto (citas del BOE y verificador). Es el único agente que atiende `/agent`: el
+asesor fiscal no tiene entrada propia.
 
 - [**Arquitectura**](cerebro/arquitectura.md): el recorrido de un turno (memoria, intención con reglas primero
   y el modelo pequeño solo si hay duda, paso directo fiscal, colaboración, síntesis), las puertas que lo vigilan, su
@@ -418,7 +419,7 @@ uv run python -m asistente.plataforma.cli.processor \
 ### Actualizaciones (incremental, por defecto)
 
 El processor escribe junto al índice un `manifest.json` que registra
-`(sha256, size, chunk_ids)` por fichero. En runs posteriores, solo se vuelve a
+`(sha256, size, chunk_ids, strategy_id)` por fichero. En runs posteriores, solo se vuelve a
 parsear con Docling + embebir los ficheros **nuevos o modificados**:
 
 ```bash
@@ -430,13 +431,19 @@ uv run python -m asistente.plataforma.cli.processor \
 - **Ficheros nuevos / modificados** → Docling + embebido + alta en `indice.sqlite` (una transacción por lote).
 - **Ficheros eliminados del corpus** → baja de sus `chunk_id` (vector, texto FTS5 y metadatos).
 - **Ficheros sin cambios** → se saltan por completo (no Docling, no embebido).
+- **Ficheros que ahora reclama otra estrategia de ingesta** (mismo contenido, otro `strategy_id`) → se
+  vuelven a procesar con la estrategia nueva, solo esos.
 - **Pipeline fingerprint cambiado** (embedder, `max_tokens` o versión de
   Docling) → reconstrucción full automática con warning, porque mezclar
   vectores de espacios distintos rompería la recuperación silenciosamente.
+- **Manifiesto con entradas sin `strategy_id`** (escrito antes de que existieran las estrategias) → no se carga
+  y la ingesta reconstruye el índice entero, porque nada dice qué estrategia troceó cada fichero.
 
 Resultado: un re-índice diario sobre 11k+ docs colapsa de ~12 h a minutos.
 
-Detalles, casos límite y rationale: [`docs/incremental_indexing_plan.md`](incremental_indexing_plan.md).
+Los casos límite (ficheros que desaparecen a mitad de la ingesta, caídas entre lotes, el cerrojo contra dos
+ingestas a la vez) están documentados en `asistente/conocimiento/processor/manifest.py` y en
+`DocumentProcessor.process_documents` (`document_loader.py`).
 
 ---
 
@@ -514,8 +521,8 @@ curl -X POST "http://127.0.0.1:8000/cases/$CASE/turn" \
 
 ## 🏠 Ámbitos y capacidades
 
-El asesor fiscal es el **asistente central** de la administración del hogar. Lo que sabe hacer se reparte en
-dos clases de piezas, cada una con su contrato:
+El cerebro del hogar es el **asistente central** y el asesor fiscal, uno de sus especialistas. Lo que el asistente
+sabe hacer se reparte en dos clases de piezas, cada una con su contrato:
 
 - **Ámbitos** (dominios): `fiscal`, `luz`, `caducidades`, `ayudas`, `suscripciones`, `hipoteca`… Cada uno es
   dueño de sus **datos** (hechos del expediente), sus **calculadoras** deterministas (herramientas) y sus
@@ -529,18 +536,19 @@ dos clases de piezas, cada una con su contrato:
   pide con `pedir(capacidad, operación, argumentos, contexto)`.
 
 La parte de impuestos es un ámbito más (`fiscal`), sin trato especial por su clave: lo que la hace distinta
-(siempre activa, herramientas directas del asistente, su propia bandeja de avisos) lo **declara**.
+(siempre activa, herramientas directas del especialista fiscal, su propia bandeja de avisos) lo **declara**.
 
 ### Arquitectura
 
 ```
-                       ┌──────────── asistente central (agent/agent.py) ─────────────┐
- pregunta ──► /agent ──►│ herramientas directas de un ámbito (fiscal: calcular_irpf…) │──► respuesta
-                       │ consultar_luz / consultar_hipoteca / …  (una por ámbito)     │    citada [F#]
-                       └──────┬───────────────────────────────────────────────────────┘    y verificada
-                              │ especialista (sub-agente acotado, agent/especialistas.py)
-                              ▼
-                 solo las herramientas del ámbito + leer_expediente
+                       ┌──────────── cerebro del hogar (nucleo/cerebro) ─────────────┐
+ pregunta ──► /agent ──►│ entiende, reparte encargos, une informes, pasa las puertas  │──► respuesta
+                       └──────┬───────────────────────────────┬──────────────────────┘    citada [F#]
+                              │ especialista fiscal           │ especialista de ámbito    y verificada
+                              │ (cerebro/fiscal.py: corpus,   │ (sub-agente acotado,
+                              │  calcular_irpf…, verificador) │  colaboracion/modulos.py)
+                              ▼                               ▼
+                 herramientas directas del ámbito   solo las herramientas del ámbito + leer_expediente
                               │ una herramienta del ámbito pide una capacidad
                               ▼
              capacidades.pedir("navegador", "preparar_descarga_consumo", {...}, contexto)
@@ -559,9 +567,10 @@ La parte de impuestos es un ámbito más (`fiscal`), sin trato especial por su c
   las apaga para todos.
 - **Perfil del hogar** (`modulos/perfil.py`): los hechos del expediente son el perfil que comparten todos
   los ámbitos (`PUT /cases/{id}/facts/{nombre}` valida los de cada uno con su `validar`).
-- **Especialistas** (`agent/especialistas.py`): por cada ámbito activado que tiene especialista el asistente
-  recibe `consultar_<clave>` (sub-agente con sus herramientas y `leer_expediente`; propósito de medición
-  `especialista:<clave>`; cada resultado es un fragmento citable que el verificador comprueba).
+- **Especialistas** (`cerebro/colaboracion/modulos.py`): por cada ámbito activado que tiene especialista, el cerebro
+  puede encargarle una pregunta (sub-agente con sus herramientas, `leer_expediente` y `pedir_dato`; propósito de
+  medición `especialista:<clave>`; cada resultado es un fragmento citable que el verificador comprueba). Las tareas
+  largas consultan al mismo especialista con `agent/especialistas.py`.
 - **Bandeja única** (`proactive/bandeja.py`): `run-daily` ejecuta primero los ámbitos con bandeja propia
   (`fiscal`) y después `avisos` de cada ámbito activado (tipo `modulo:<clave>`, idempotente). `run-weekly`
   escribe el **resumen semanal** sin sumar nunca cifras de ámbitos distintos; la etiqueta de cada aviso sale
@@ -898,11 +907,39 @@ curl -X POST http://127.0.0.1:8000/agent \
    - Con `case_id`: `consultar_expediente`, `registrar_hechos` y
      `evaluar_obligaciones` (motor de reglas determinista).
 2. Redacta la respuesta citando `[F#]` en cada afirmación normativa.
-3. El verificador (`asistente/nucleo/agent/verifier.py`) recibe solo la pregunta,
-   la respuesta y los fragmentos citados, y dictamina cada afirmación:
-   `respaldada` / `parcial` / `no_respaldada`.
-4. Si hay afirmaciones sin respaldo, el agente recibe el dictamen y reescribe
-   (hasta `AGENT_MAX_REVISIONS` veces).
+3. El verificador (`asistente/nucleo/agent/verifier.py`) parte la respuesta en
+   afirmaciones (una por frase, o una por grupo de citas si la frase cita varias
+   fuentes) y comprueba cada una por escalones. Primero, en código: que el `[F#]`
+   exista en el registro de evidencias, que el texto citado estuviera en vigor en
+   la fecha del caso (el ejercicio del expediente; sin expediente, cualquier año
+   que nombre la pregunta o la fecha de hoy) y que la afirmación repita el texto
+   citado casi palabra por palabra, con las mismas cifras y negaciones. Lo que el
+   código no resuelve va a un juez de modelo pequeño (propósito
+   `verificador:juez`), que ve cada afirmación solo junto a los fragmentos que
+   cita.
+4. Si alguna afirmación no pasa, el agente recibe la lista con el motivo de cada
+   una y reescribe (hasta `AGENT_MAX_REVISIONS` veces). En el cerebro, lo que
+   sigue sin pasar después de las revisiones se quita del texto y queda en
+   `claims` marcado como retirado.
+
+Cada elemento de `claims` lleva `text`, `fragment_ids`, `verdict`, `reason`
+(el motivo en palabras del usuario), `method` (`reglas`, `literal` o `juez`),
+`withdrawn` y `sources`, con una entrada por cita: si existe (`exists`), si
+regía en la fecha del caso (`in_force`: verdadero, falso o nulo si no hay
+datos), desde y hasta cuándo rige el texto (`rige`) y una nota.
+
+| `verdict` | Significado |
+|---|---|
+| `respaldada` | El texto citado lo dice. |
+| `parcial` | Lo dice en parte; la afirmación añade, generaliza u omite una condición. |
+| `no_respaldada` | El texto citado no lo dice o lo contradice. |
+| `cita_inexistente` | Ninguno de sus `[F#]` corresponde a una fuente consultada en el turno. |
+| `no_vigente` | Ninguna de sus fuentes regía en la fecha del caso (redacción derogada o posterior, o doctrina superada sin citar la que la supera). |
+| `sin_cita` | Da por cierta una regla sin citar fuente. |
+| `sin_comprobar` | El juez no se pronunció o no se le pudo consultar. |
+
+Se retiran del texto `no_respaldada`, `cita_inexistente`, `no_vigente` y
+`sin_cita`; `parcial` y `sin_comprobar` se quedan, marcadas.
 
 **`mode` de la respuesta:**
 
@@ -1318,7 +1355,7 @@ vigor manda sobre las cifras de la petición (ver «Memoria de decisiones»).
 
 **Dónde se usa**: `POST /planificar` (sin modelo de lenguaje; mismas reglas de acceso que `/optimize`: sesión,
 propiedad del expediente, 404 si no es tuyo, 422 con una frase en español; los datos de hipoteca y ayudas solo si el
-usuario tiene esos módulos activados; no guarda nada), la herramienta del agente `planificar_hogar` (con
+usuario tiene esos módulos activados; no guarda nada), la herramienta del cerebro `planificar_hogar` (con
 expediente y módulos del hogar activados; el plan es un fragmento citable `[F#]`) y el panel **Planificar** de la
 web.
 
@@ -2047,9 +2084,10 @@ aplica si **no la empeora** (`asistente/nucleo/evaluacion/`,
   cifras. Opcionalmente, una rúbrica para un juez LLM que solo cuenta si cita
   literalmente la respuesta. `importar-dgt` añade la categoría `dgt`.
 - **Ejecutar**: `validar` y `run --reproduccion` no usan modelo (los casos con
-  guion se reproducen por el agente, las herramientas y los especialistas
-  reales; los del cerebro, que requieren modelo, se omiten con el motivo);
-  `run [--config variante.json] [--motor cerebro]` usa un proveedor real y da
+  guion se reproducen por el cerebro, con sus herramientas y especialistas
+  reales; los que no tienen guion, que requieren modelo, se omiten con el motivo);
+  `run [--config variante.json] [--motor cerebro]` usa un proveedor real (con `--motor cerebro`, los casos de
+  consejo también van por el cerebro en una pasada) y da
   tasa por categoría, regresiones, coste y latencia.
 - **La puerta**: los *prompts* (también los del cerebro, el repaso y el consejo)
   están versionados por su huella y una variante es lo que el asistente
@@ -2237,48 +2275,23 @@ La evaluación genera:
 - métricas por dimensión (`keyword_score`, `citation_score`, `grounding_score`)
 - detalle por pregunta
 
-### 🤖 Evaluación automatizada con RAGAS (juez LLM local)
+### Comparar configuraciones de la búsqueda
 
-Para comparar dos configuraciones de retrieval (p. ej. reranker on/off, BM25 on/off, contextual embeddings on/off) usamos RAGAS con **juez local MLX** — no llama a OpenAI ni cuesta dinero por evaluación.
+Para comparar dos configuraciones de la búsqueda del corpus (densa o híbrida, pesos de RRF, otro modelo de
+*embeddings*) está el benchmark de recuperación, que no necesita clave de API:
 
 ```bash
-# 1) baseline (config actual)
-INDICE_DIR=./data/indice-test OPENAI_API_KEY=sk-... \
-    uv run python scripts/ragas_eval.py \
-    --out /tmp/hacienda-run/ragas_baseline.json --label baseline
-
-# 2) variante (ej. desactivando reranker)
-RERANKER_ENABLED=false INDICE_DIR=./data/indice-test OPENAI_API_KEY=sk-... \
-    uv run python scripts/ragas_eval.py \
-    --out /tmp/hacienda-run/ragas_no_reranker.json --label no-reranker
-
-# 3) comparar agregados (faith / answer_relevancy / context_precision)
-jq '.ragas.aggregate' /tmp/hacienda-run/ragas_baseline.json
-jq '.ragas.aggregate' /tmp/hacienda-run/ragas_no_reranker.json
+uv run python -m asistente.plataforma.cli.benchmark_recuperacion_fiscal --real --indice data/indice --variantes denso,rrf
 ```
 
-Métricas reportadas (sin ground-truth, todas judge-LLM):
-
-| Métrica | Pregunta que responde |
-|---|---|
-| `faithfulness` | ¿La respuesta se apoya en los contextos recuperados? |
-| `answer_relevancy` | ¿La respuesta aborda la pregunta del usuario? |
-| `context_precision` | ¿Los chunks recuperados eran realmente útiles para responder? |
-
-Notas operativas:
-
-- El juez es **Qwen3-1.7B MLX bf16** (~3 GB). Más lento y menos preciso que `gpt-4o-mini` pero **gratis y consistente entre runs**.
-- Latencia: ~15–25 s por escenario (15 escenarios → ~5 min). Tras el primer escenario el modelo queda cacheado en RAM.
-- A esta escala (15 muestras) los scores son **ruidosos en términos absolutos**; úsalos como señal de **regresión** entre dos configs, no como número de referencia.
-- `--samples-only` salta el paso de juez — útil para iterar el chain sin re-juzgar cada vez.
-- Para ejecutar contra el corpus completo: `INDICE_DIR=./data/indice` (asegúrate de que el índice esté construido).
+Las cifras de cada medición y las decisiones que salieron de ellas están en `docs/cerebro/benchmark-recuperacion.md`.
 
 ---
 
 ## 🔐 Notas de seguridad
 
 - El índice del corpus es un fichero SQLite sin pickle: abrirlo no ejecuta código, así que no hace falta ninguna marca
-  de confianza. El antiguo índice FAISS de LangChain (y `FAISS_TRUSTED_INDEX`) se retiró en noviembre de 2026.
+  de confianza.
 
 ---
 
@@ -2309,7 +2322,7 @@ El estado de cada sesión se persiste en SQLite usando `DECISION_STATE_DB_PATH`.
 
 ## 📌 Roadmap sugerido
 
-- Investigador profundo: búsqueda multi-fuente con verificación cruzada de cada afirmación.
+- Investigación: contrastar cada afirmación con más de una fuente antes de darla por verificada.
 - Llevar las garantías del módulo fiscal (citas, puerta de cifras, vigencia) a todos los módulos.
 - Mejorar observabilidad y métricas de retrieval/grounding.
 - Consolidar pipeline CI para smoke tests de extremo a extremo.

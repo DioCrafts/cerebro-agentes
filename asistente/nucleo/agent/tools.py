@@ -5,10 +5,10 @@ the law says, what the user declared, which rules fire — lives behind a tool,
 so the model orchestrates and reasons but never has to recall a figure.
 
 This file holds only the CORE tools: the corpus search, the doctrine validity graph, the case (read it,
-record facts with their provenance, evaluate the rules) and the household planner. Domain tools come from the
-modules through the registry (``modulos/contrato.py``): a module flagged ``herramientas_directas`` (the tax
-module) has its read-only tools offered right after the corpus search and run with the run's evidence ledger;
-the others are reached through their ``consultar_<clave>`` specialist (``agent/especialistas.py``).
+record facts with their provenance, evaluate the rules). Domain tools come from the modules through the registry
+(``modulos/contrato.py``): a module flagged ``herramientas_directas`` (the tax module) has its read-only tools
+offered right after the corpus search and run with the run's evidence ledger; the other modules are the brain's
+specialists (``cerebro/colaboracion/modulos.py``).
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 from asistente.conocimiento.doctrine.citas import extract_citations, identify_document
 from asistente.conocimiento.doctrine.grafo import DoctrineGraph
 from asistente.nucleo.agent.evidence import SOURCE_TYPES, EvidenceLedger, Fragment
+from asistente.nucleo.agent.lectura_completa import LEER_NORMA_TOOL, leer_norma
 from asistente.nucleo.agent.procedencia import AVISO_SIN_RESPALDO, sin_respaldo
 from asistente.nucleo.agent.providers.base import ToolCall, ToolSpec
 from asistente.nucleo.agent.search import CorpusSearcher, SearchFilters, normalize_date
@@ -31,7 +32,6 @@ from asistente.nucleo.decision.interpreter import _merge_facts
 from asistente.nucleo.decision.rules_engine import evaluate_rules
 from asistente.nucleo.decision.schemas import CaseState, Fact
 from asistente.nucleo.modulos.contrato import ContextoModulo, ResultadoHerramienta
-from asistente.nucleo.planificador.agente import PLANIFICAR_TOOL, planificar_para_agente
 from asistente.nucleo.proactive.jobs import hoy_en_espana
 
 if TYPE_CHECKING:
@@ -344,7 +344,7 @@ class Toolbox:
         self.mensajes_usuario = (
             [m for m in mensajes_usuario if isinstance(m, str)] if mensajes_usuario is not None else None
         )
-        # Tools added by the core for this run (``consultar_<modulo>``…), after the direct and case ones.
+        # Tools added by the caller for this run (the memory, the modules' proposals, ``pedir_dato``…), last.
         self._extra = tuple(extra)
         self._graph = graph
         self._searcher = searcher
@@ -373,37 +373,41 @@ class Toolbox:
         self._record_spec = registrar_hechos_spec(agente.ayuda_registrar_hechos for _modulo, agente in agentes)
 
     def specs(self) -> list[ToolSpec]:
+        from asistente.nucleo.agent.navegacion import especificaciones_navegacion
+
         specs = [SEARCH_TOOL]
         # Reading by identifier needs a corpus indexed by articles (the BOE's blocks): offered when the searcher
         # can do it, right after the search.
         if self._lee_por_articulos():
-            specs.extend([READ_ARTICLE_TOOL, LAW_INDEX_TOOL])
+            specs.extend(
+                [READ_ARTICLE_TOOL, LAW_INDEX_TOOL, *especificaciones_navegacion(self._searcher), LEER_NORMA_TOOL]
+            )
         specs.extend(herramienta.spec for _modulo, herramienta in self._directas.values())
         if self._graph is not None:
             specs.append(VALIDITY_TOOL)
         if self.case is not None:
             specs.extend([READ_CASE_TOOL, self._record_spec, EVALUATE_RULES_TOOL])
-            # The household planner crosses modules: offered with a case when household modules are on.
-            if any(spec.name.startswith("consultar_") for spec, _handler in self._extra):
-                specs.append(PLANIFICAR_TOOL)
         specs.extend(spec for spec, _handler in self._extra)
         if self._allowed is not None:
             specs = [spec for spec in specs if spec.name in self._allowed]
         return specs
 
     def execute(self, call: ToolCall) -> ToolOutcome:
+        from asistente.nucleo.agent.navegacion import manejadores_navegacion
+
         if call.arguments_error:
             return _error(f"No se pudo interpretar la llamada: {call.arguments_error}. Reenvíala con JSON válido.")
         handlers: dict[str, Callable[[dict[str, Any]], ToolOutcome]] = {
             SEARCH_TOOL.name: self._search,
             READ_ARTICLE_TOOL.name: self._read_article,
             LAW_INDEX_TOOL.name: self._law_index,
-            PLANIFICAR_TOOL.name: lambda a: ToolOutcome(*planificar_para_agente(a, case=self.case, ledger=self.ledger)),
+            LEER_NORMA_TOOL.name: lambda a: ToolOutcome(*leer_norma(a, buscador=self._searcher, ledger=self.ledger)),
             VALIDITY_TOOL.name: self._validity,
             READ_CASE_TOOL.name: self._read_case,
             RECORD_FACTS_TOOL.name: self._record_facts,
             EVALUATE_RULES_TOOL.name: self._evaluate_rules,
         }
+        handlers.update(manejadores_navegacion(self._searcher, self.ledger, self._with_validity))
         for nombre, (modulo, herramienta) in self._directas.items():
             handlers.setdefault(nombre, self._directa(modulo, herramienta))
         handlers.update({spec.name: handler for spec, handler in self._extra if spec.name not in handlers})
@@ -413,7 +417,8 @@ class Toolbox:
             or (self._allowed is not None and call.name not in self._allowed)
         ) or (call.name == VALIDITY_TOOL.name and self._graph is None)
         unavailable = unavailable or (
-            call.name in (READ_ARTICLE_TOOL.name, LAW_INDEX_TOOL.name) and not self._lee_por_articulos()
+            call.name in (READ_ARTICLE_TOOL.name, LAW_INDEX_TOOL.name, LEER_NORMA_TOOL.name)
+            and not self._lee_por_articulos()
         )
         if handler is None or unavailable:
             return _error(f"Herramienta no disponible: {call.name}.")

@@ -163,35 +163,35 @@ def test_the_rows_of_a_deleted_account_are_purged(tmp_path: Any, almacen: Almace
     assert almacen.purgar_cuentas_borradas(str(tmp_path / "no-existe.sqlite3")) == 0
 
 
-def test_the_central_agent_offers_and_runs_the_tool_only_when_switched_on(
+def test_the_brain_offers_and_runs_the_tool_only_when_switched_on(
     configurada: Investigador, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from asistente.nucleo.agent.agent import TaxAgent
-    from asistente.nucleo.agent.providers.base import ProviderError
-    from asistente.nucleo.agent.verifier import Verifier
+    from asistente.nucleo.agent.evidence import EvidenceLedger
+    from asistente.nucleo.agent.providers.base import ToolCall
+    from asistente.nucleo.cerebro.contrato import ExpedienteCompartido
+    from asistente.nucleo.cerebro.herramientas import herramientas_del_cerebro
     from asistente.plataforma import settings
-    from tests.agent.fakes import FakeSearcher, ScriptedProvider, corpus, text_turn, tool_turn
+    from tests.agent.fakes import ScriptedProvider
 
-    def verificador() -> Verifier:
-        return Verifier(ScriptedProvider([], [ProviderError("sin verificador")] * 3))  # type: ignore[arg-type]
+    pregunta = "¿Qué documentos pide el pasaporte?"
 
-    apagado = ScriptedProvider([text_turn("Hola.")])
-    TaxAgent(provider=apagado, searcher=FakeSearcher(corpus()), verifier=verificador()).run(
-        "¿Qué documentos pide el pasaporte?"
-    )
-    assert "investigar" not in [t.name for t in apagado.started["tools"]]
-    assert "`investigar`" not in apagado.started["system"]
+    def del_cerebro(proveedor: ScriptedProvider):  # the brain's tools for one turn, without a case
+        return herramientas_del_cerebro(
+            proveedor=proveedor,  # type: ignore[arg-type]
+            expediente=ExpedienteCompartido(None),
+            ledger=EvidenceLedger(),
+            consulta=pregunta,
+            chat_history=[],
+            modulos=None,
+        )
+
+    apagado = del_cerebro(ScriptedProvider([]))
+    assert "investigar" not in apagado.caja.nombres() and "`investigar`" not in apagado.addendum
 
     monkeypatch.setattr(settings, "INVESTIGACION_AGENTE", True)
-    encendido = ScriptedProvider(
-        [tool_turn(("investigar", {"pregunta": "¿Qué documentos pide el pasaporte?"})), text_turn("Hecho.")],
-        [PLAN, SINTESIS_BUENA],
-    )
-    TaxAgent(provider=encendido, searcher=FakeSearcher(corpus()), verifier=verificador()).run(
-        "¿Qué documentos pide el pasaporte?"
-    )
-    assert "investigar" in [t.name for t in encendido.started["tools"]]
-    assert "`investigar`" in encendido.started["system"]
-    (resultado,) = encendido.tool_results
+    proveedor = ScriptedProvider([], [PLAN, SINTESIS_BUENA])
+    encendido = del_cerebro(proveedor)
+    assert "investigar" in encendido.caja.nombres() and "`investigar`" in encendido.addendum
+    resultado = encendido.caja.execute(ToolCall(id="c1", name="investigar", arguments={"pregunta": pregunta}))
     assert not resultado.is_error and resultado.content.startswith(APERTURA)
-    assert [r["schema_name"] for r in encendido.json_requests] == ["investigacion_plan", "investigacion_sintesis"]
+    assert [r["schema_name"] for r in proveedor.json_requests] == ["investigacion_plan", "investigacion_sintesis"]

@@ -1,7 +1,7 @@
-"""The central agent's ``planificar_hogar`` tool: the model states the problem, the planner computes.
+"""The brain's ``planificar_hogar`` tool: the model states the problem, the planner computes.
 
-``agent/tools.py`` registers :data:`PLANIFICAR_TOOL` and calls :func:`planificar_para_agente` with the case and
-the evidence ledger. The plan is registered as one citable fragment ``[F#]`` (source authority CALCULADORA), so
+``cerebro/herramientas.py`` offers :data:`PLANIFICAR_TOOL` and calls :func:`planificar_para_agente` with the case and
+the turn's evidence ledger. The plan is registered as one citable fragment ``[F#]`` (source authority CALCULADORA), so
 the verifier checks the figures of the answer against it like any other calculation.
 """
 

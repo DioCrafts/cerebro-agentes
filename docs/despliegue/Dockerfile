@@ -6,8 +6,8 @@
 # Desde la raíz del repositorio: /.dockerignore deja fuera .git, los entornos virtuales, data/, los
 # modelos y los secretos (.env), así el contexto es pequeño y no se cuela nada privado en una capa.
 #
-# Linux no tiene el embedder MLX: los modelos *-mlx (EMBEDDING_MODEL, RERANKER_MODEL,
-# CONTEXTUAL_MODEL_PATH…) solo funcionan en Apple Silicon. En esta imagen la búsqueda funciona sin ellos
+# Linux no tiene el embedder MLX: los modelos *-mlx (EMBEDDING_MODEL y CONTEXTUAL_MODEL_PATH) solo funcionan en
+# Apple Silicon. En esta imagen la búsqueda funciona sin ellos
 # (léxica); la indexación con embeddings se hace en un Mac.
 #
 # Memoria de conversaciones (Hindsight, docs/cerebro/memoria.md): esta imagen no lleva un servidor de Hindsight.

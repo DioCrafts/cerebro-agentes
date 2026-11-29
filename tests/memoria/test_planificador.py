@@ -7,15 +7,12 @@ from datetime import date
 
 import pytest
 
-from asistente.nucleo.agent.evidence import EvidenceLedger
-from asistente.nucleo.agent.providers.base import ToolCall
-from asistente.nucleo.agent.tools import Toolbox
 from asistente.nucleo.memoria.planificador import ajuste_para_planificador, aplicar_a_la_entrada, planificar_con_memoria
 from asistente.nucleo.memoria.servicio import decisiones_del_caso, registrar
 from asistente.nucleo.planificador import agente
 from asistente.nucleo.planificador.modelos import EntradaPlan
 from tests.auth.conftest import Env
-from tests.planificador.test_agente import ESPECIALISTA, _case, _NoSearch
+from tests.planificador.test_agente import _case, planificar
 from tests.planificador.test_api import PETICION, _caso_con_hipoteca
 from .conftest import HOY
 
@@ -78,12 +75,9 @@ def test_the_agent_tool_never_proposes_a_rejected_lever_even_if_the_call_asks(db
         razon="solo plazo",
         fuente="chat",
     )
-    toolbox = Toolbox(searcher=_NoSearch(), ledger=EvidenceLedger(), case=case, extra=[ESPECIALISTA])
     argumentos = {"importe_disponible": 20000, "gastos_mensuales": 2000, "liquidez_actual": 6000}
     # A figure in the call (the model's, not the user changing their mind) does not bring it back.
-    resultado = toolbox.execute(
-        ToolCall(id="c1", name="planificar_hogar", arguments={**argumentos, "aportacion_maxima_pensiones": 1500})
-    )
+    resultado = planificar({**argumentos, "aportacion_maxima_pensiones": 1500}, case=case)
     assert not resultado.is_error, resultado.content
     supuestos = resultado.content.split("Supuestos:\n", 1)[1]
     assert supuestos.startswith(
@@ -100,9 +94,7 @@ def test_the_agent_tool_never_proposes_a_rejected_lever_even_if_the_call_asks(db
 
     # Without decisions (another case) the same call is the planner's own.
     otro = _case().model_copy(update={"case_id": "c-otro"})
-    libre = Toolbox(searcher=_NoSearch(), ledger=EvidenceLedger(), case=otro, extra=[ESPECIALISTA]).execute(
-        ToolCall(id="c2", name="planificar_hogar", arguments=argumentos)
-    )
+    libre = planificar(argumentos, case=otro)
     assert "memoria de decisiones" not in libre.content and "No se propone" not in libre.content
 
 

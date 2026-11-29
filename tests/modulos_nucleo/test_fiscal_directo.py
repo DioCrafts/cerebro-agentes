@@ -3,7 +3,8 @@
 The central agent's own file (``agent/tools.py``) knows nothing about taxes; the tax tools come from
 ``asistente.ambitos.fiscal`` through the contract's ``herramientas_directas`` flag, and the model is offered
 exactly what it was offered before the move (``tests/fixtures/fiscal/herramientas_agente.json`` was written
-from the code BEFORE the move: same tools, same order, byte-identical specs).
+from the code BEFORE the move: same tools, same order, byte-identical specs; since then only the household planner,
+now the brain's tool, has left the list).
 """
 
 from __future__ import annotations
@@ -98,7 +99,8 @@ def test_the_model_is_offered_the_same_tools_in_the_same_order_byte_for_byte() -
     antes = json.loads(FIXTURE.read_text(encoding="utf-8"))
     extra = [
         (
-            ToolSpec(name="consultar_luz", description="x", input_schema={"type": "object"}),
+            # A tool of the turn (the brain's ``pedir_dato``): extras always go last.
+            ToolSpec(name="pedir_dato", description="x", input_schema={"type": "object"}),
             lambda a: ToolOutcome("", ""),
         )
     ]

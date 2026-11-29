@@ -156,6 +156,17 @@ export const VERDICT_LABEL: Record<ClaimVerdict, string> = {
   respaldada: "Respaldada por la fuente",
   parcial: "Respaldada solo en parte",
   no_respaldada: "Sin respaldo en la fuente",
+  cita_inexistente: "Cita una fuente inexistente",
+  no_vigente: "Norma no vigente en la fecha",
+  sin_cita: "Sin fuente citada",
+  sin_comprobar: "Sin comprobar",
+};
+
+// How a claim was checked, as a short tail after its state.
+export const METHOD_LABEL: Record<NonNullable<ClaimCheck["method"]>, string> = {
+  literal: "el texto citado lo dice literalmente",
+  juez: "revisada por el verificador",
+  reglas: "comprobación automática",
 };
 
 // ---- Case facts ------------------------------------------------------------
@@ -531,20 +542,13 @@ export function activityRows(events: ProgressEvent[]): ActivityRow[] {
         rows.push({ kind: "team", text: "Las fuentes discrepan: pido una segunda investigación al equipo" });
       } else if (event.stage === "critic" && event.status === "start") {
         rows.push({ kind: "team", text: "Revisión adversarial del borrador, como lo haría un inspector" });
-      } else if (event.stage === "specialist" && event.status === "done") {
-        const last = [...rows].reverse().find((r) => r.kind === "team" && r.outcome === undefined && r.text.startsWith("Consulta al especialista"));
-        if (last) last.outcome = "informe recibido";
       } else if (event.stage === "critic" && event.status === "done") {
         const last = rows[rows.length - 1];
         const target = last && last.kind === "team" && last.outcome === undefined ? last : rows.find((r) => r.kind === "team" && r.text.startsWith("Revisión adversarial") && r.outcome === undefined);
         if (target) target.outcome = event.objections ? "con objeciones: reescribo la respuesta" : "sin objeciones";
       }
     } else if (event.type === "tool_call") {
-      if (event.tool.startsWith("consultar_") && !["consultar_expediente", "consultar_vigencia"].includes(event.tool)) {
-        const area = event.tool.slice("consultar_".length).replace(/_/g, " ");
-        const pregunta = typeof event.arguments.pregunta === "string" ? event.arguments.pregunta : undefined;
-        rows.push({ kind: "team", text: `Consulta al especialista en ${area}`, detail: pregunta });
-      } else if (event.agent?.startsWith("especialista_")) {
+      if (event.agent?.startsWith("especialista_")) {
         const area = event.agent.slice("especialista_".length).replace(/_/g, " ");
         rows.push({ kind: "calc", text: event.tool === "leer_expediente" ? `Especialista en ${area}: repasa tus datos` : `Especialista en ${area}: ${event.tool.replace(/_/g, " ")}` });
       } else if (event.tool === "buscar_fuentes") {
@@ -635,14 +639,17 @@ export function sourceAnchorId(scope: string, fragmentId: string): string {
   return `src-${scope}-${fragmentId}`;
 }
 
-/** "4 de 5 afirmaciones comprobadas" for the verdict banner. */
-export function verificationSummary(claims: ClaimCheck[]): string | null {
+/** "4 de 5 afirmaciones comprobadas · 1 retirada" for the verdict banner. Turns stored before claims could be
+ * withdrawn have no `withdrawn` field: read as not withdrawn. */
+export function verificationSummary(claims: Array<Pick<ClaimCheck, "verdict"> & Partial<Pick<ClaimCheck, "withdrawn">>>): string | null {
   if (claims.length === 0) return null;
   const ok = claims.filter((c) => c.verdict === "respaldada").length;
+  const retiradas = claims.filter((c) => c.withdrawn === true).length;
+  const cola = retiradas === 0 ? "" : retiradas === 1 ? " · 1 retirada" : ` · ${retiradas} retiradas`;
   if (ok === claims.length) {
     return claims.length === 1 ? "1 afirmación comprobada" : `${claims.length} afirmaciones comprobadas`;
   }
-  return `${ok} de ${claims.length} afirmaciones comprobadas`;
+  return `${ok} de ${claims.length} afirmaciones comprobadas${cola}`;
 }
 
 

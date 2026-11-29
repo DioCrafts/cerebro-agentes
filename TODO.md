@@ -6,11 +6,12 @@ Lo pendiente tras la ronda del 22 de noviembre de 2026: el plan de rendimiento y
 
 - [ ] Fijar la línea base de la batería con modelo real: confirmar los cambios y lanzar la batería completa sobre ese commit con `--fijar-linea-base` (carga `.env` antes: `set -a; . ./.env; set +a`). El 24 de noviembre la batería pasó 9/13 críticos y, tras los arreglos, los 7 casos afectados pasan 7/7 (detalle en `docs/cerebro/bateria.md`).
 - [x] Investigador sin presupuesto (24 de noviembre): el tope de lecturas abortaba la segunda ronda y el gasto no contaba la web. Lecturas que ya no abortan (tope 25), gasto real con la web incluida y tope de 2,50 € (detalle en `docs/cerebro/bateria.md`).
-- [ ] Abaratar el buscador web del investigador (es lo más caro: lee páginas enteras con el mismo modelo que razona). Probar un modelo pequeño como recolector, porque su texto se descarta, o bajar `MAX_CONTENIDO_TOKENS`; medir con la batería que no se pierden fuentes.
+- [ ] Abaratar el buscador web de la investigación (es lo más caro: lee páginas enteras). Desde el 29 de noviembre se puede poner en un modelo pequeño, porque su texto se descarta (`LLM_ROUTE_INVESTIGACION_WEB=pequeno`). Falta medir con la batería que no se pierden fuentes antes de bajar a `pequeno` el propósito `investigacion:web` en `agent/enrutado.py`; la otra palanca es bajar `MAX_CONTENIDO_TOKENS`.
 - [x] Línea base del buscador del agente sobre 130 consultas (97 con cita, 33 abstenciones, 12 de ellas fiscales «casi»), con recall denso a 50, reparto de fallos entre primera etapa y reranker, y AUROC de las abstenciones. Cifras en `docs/cerebro/benchmark-recuperacion.md` (24 de noviembre).
 - [ ] La variante pageindex con Claude sobre las 130 consultas (`--variantes denso,pageindex`). Necesita `ANTHROPIC_API_KEY`.
 - [ ] Descargar las páginas de la AEAT y reindexar `data/indice`: el índice local no tiene ninguna, así que las 20 consultas de estilo `aeat` no se pueden medir y `test_manifiesto_coincide_con_el_indice_local` falla.
 - [x] Índice en SQLite y fuera FAISS y LangChain (24 de noviembre): migración verificada, la misma medición que con FAISS, búsqueda híbrida RRF activada por defecto (`BM25_ENABLED=true`) y `FAISS_INDEX_PATH` sustituido por `INDICE_DIR`. Detalle en `docs/cerebro/benchmark-recuperacion.md`.
+- [x] Fuera el reranker (29 de noviembre): estaba apagado desde el 26 y nunca compensó en el benchmark (2 consultas netas de 77 sobre Docling; sobre la ley por artículos, primera posición del 56 % al 38 %). Se borraron el módulo, `RERANKER_*` y su variante del benchmark. Con él se fueron los restos de la capa de conocimiento: la ruta antigua del cargador, la compatibilidad con manifiestos sin `strategy_id`, el aviso de `FAISS_INDEX_PATH` y la entrada de scrapy anterior a la 2.13. Detalle en `docs/cerebro/benchmark-recuperacion.md`.
 - [ ] Terminar el índice ampliado (3.310 documentos descargados, solo 200 indexados en `data/faiss-v2`) con 2 o 3 procesos, y medirlo con el benchmark antes de cambiar `INDICE_DIR`. `data/faiss-v2` es FAISS y ya no se puede migrar: hay que construirlo de nuevo con el procesador en un directorio propio (por ejemplo `data/indice-v2`).
 
 ## Memoria de conversaciones (Hindsight)
@@ -20,7 +21,7 @@ Lo pendiente tras la ronda del 22 de noviembre de 2026: el plan de rendimiento y
 
 ## Memoria (sin cambio de resultados)
 
-- [ ] Una sola instancia del modelo de embeddings por proceso. `create_embeddings()` crea un `MLXEmbeddings` nuevo en cada llamada y cada uno carga 1,1 GB con `load()`; se llama desde seis sitios (buscador del asesor, capacidad de investigación, consejo, evaluación, cadena de QA, procesador). Lo mismo para el reranker y el índice FAISS.
+- [x] Una sola instancia del modelo de embeddings por proceso (29 de noviembre): `create_embeddings()` guarda un `MLXEmbeddings` por modelo en una caché de proceso con cerrojo (`test_one_embedder_per_process_and_model`), y el buscador del corpus se comparte igual (`buscador_del_corpus()`). El reranker, la cadena de QA y FAISS, que también cargaban su modelo, ya no existen.
 - [ ] Tope de procesos del procesador según la RAM libre, no según los núcleos. Con 11 procesos de Docling y 3.310 documentos se llenó la memoria del Mac.
 - [ ] Embeddings por tandas a medida que salen los fragmentos, en vez de todos al final.
 - [ ] Tope global de llamadas concurrentes al modelo. `despacho.py`, `team.py` y `consejo/deliberacion.py` crean un hilo por encargo (`max_workers=len(jobs)`).
@@ -29,9 +30,8 @@ Lo pendiente tras la ronda del 22 de noviembre de 2026: el plan de rendimiento y
 
 - [ ] Trocear el HTML consolidado del BOE con lxml por su estructura fija (`h4.titulo_*`, `h4.capitulo_*`, `h4.seccion`, `h5.articulo`) en lugar de Docling. El 95 % de los fragmentos son del BOE; la jerarquía saldría exacta y el indexado mucho más rápido.
 - [ ] Ampliar la caché de prompts: hoy solo se marca el prompt de sistema de Anthropic. Marcar también los bloques estables del investigador y de los especialistas (instrucciones, aviso de seguridad, fuentes que el lector y el crítico releen) y ponerlos delante del prompt.
-- [ ] Activar el enrutado por niveles (`LLM_ROUTING_PROFILE=recomendado`): modelo pequeño o esfuerzo bajo para intención, extracción de hechos, selección de nodos, lector y planificador; modelo grande para síntesis, verificador y crítico. Hoy todo va al mismo modelo con `ANTHROPIC_EFFORT=high`. Es el mayor ahorro y el de más riesgo: solo con la batería en verde.
+- [ ] Activar el enrutado por niveles (`LLM_ROUTING_PROFILE=recomendado`): modelo pequeño o esfuerzo bajo para intención, extracción de hechos, selección de nodos, lector y planificador; modelo grande para síntesis, verificador y crítico, con el esfuerzo que marque la dificultad del turno (tabla en `docs/operacion.md`, «Dificultad del turno»). Hoy todo va al mismo modelo con `ANTHROPIC_EFFORT=high`. Es el mayor ahorro y el de más riesgo: solo con la batería en verde. Antes, medir la batería con modelo real a cada nivel (`LLM_DIFICULTAD_FIJA=baja`, `media`, `alta`) y conectar `enrutado.en_turno` y `enrutado.con_escalado` en el bucle del cerebro, que hoy no los llama.
 - [ ] Caché de resultados de recuperación por pregunta normalizada.
-- [ ] Investigador: segunda ronda solo si el crítico señala lagunas; caché de páginas leídas por URL con fecha de lectura.
 
 ## Tests
 

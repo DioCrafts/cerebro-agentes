@@ -105,7 +105,7 @@ from asistente.ambitos.fiscal.documentos import (
     decode_upload,
 )
 from asistente.ambitos.fiscal.profile import DETALLE_FACT_TYPES, DatosInvalidosError
-from asistente.nucleo.agent.agent import AgentResult, TaxAgent
+from asistente.nucleo.agent.agent import AgentResult
 from asistente.nucleo.agent.providers.base import LLMProvider, ProviderError
 from asistente.nucleo.cerebro.cerebro import Cerebro
 from asistente.nucleo.cerebro.contrato import TurnoConversacion
@@ -130,6 +130,7 @@ from asistente.nucleo.decision.state_store import CaseVersionConflictError
 from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
 from asistente.nucleo.decision.turn_service import process_turn
 from asistente.nucleo.modulos.acciones import AccionPendiente, AccionStore
+from asistente.nucleo.modulos.contrato import Modulo
 from asistente.nucleo.modulos.perfil import TIPO_DE_HECHO, HechoInvalidoError, hecho_de_modulo, normalizar_valor
 from asistente.nucleo.modulos.preferencias import modulos_activos_para_caso
 from asistente.nucleo.proactive.bandeja import avisos_de_modulos, kind_de
@@ -514,10 +515,6 @@ class AgentRequest(BaseModel):
     conversacion_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{8,64}$")
 
 
-# The agent behind /agent: the household brain (CEREBRO_MODO=hogar) or the single tax advisor (fiscal).
-Agente = TaxAgent | Cerebro
-
-
 class AgentResponse(AgentResult):
     case_id: str | None = None
     # True when a tool changed the case and the change was persisted.
@@ -533,14 +530,14 @@ class AgentResponse(AgentResult):
 
 
 @_thread_safe_singleton
-def _build_agent() -> Agente:
-    """Build the agent once (loads the embedder + the corpus index)."""
-    from asistente.nucleo.agent.agent import build_agent
+def _build_agent() -> Cerebro:
+    """Build the household brain once (loads the corpus index and the doctrine graph)."""
+    from asistente.nucleo.cerebro.construir import construir_cerebro
 
-    return build_agent()
+    return construir_cerebro()
 
 
-def get_agent() -> Agente:
+def get_agent() -> Cerebro:
     """FastAPI dependency returning the cached agent; a failed build is a 503.
 
     Kept as a thin wrapper so tests can override it via ``app.dependency_overrides``.
@@ -570,29 +567,19 @@ def _load_agent_case(case_id: str | None, store: SQLiteCaseStateStore, access: C
     return case
 
 
-def _modulos_del_turno(case_id: str | None, access: CaseAccess) -> dict[str, Any]:
-    """``{"modulos": [...]}`` for ``agent.run`` when the user has a module on that the advisor consults through a
-    specialist (``GanchosAgente.especialista``: every household module, not the tax one, whose tools are direct).
-
-    Empty otherwise, so the agent is called exactly as before the modules existed.
-    """
-    from asistente.nucleo.modulos.ganchos import tiene_especialista
-
+def _modulos_del_turno(case_id: str | None, access: CaseAccess) -> list[Modulo]:
+    """The modules the user has on for this turn (the case's, else the account's): the brain consults one specialist
+    per household module and the tax specialist reads the modules' tax proposals."""
     if case_id is not None:
-        modulos = modulos_activos_para_caso(case_id, access.store)
-    else:
-        from asistente.nucleo.modulos.preferencias import modulos_activos_para
+        return modulos_activos_para_caso(case_id, access.store)
+    from asistente.nucleo.modulos.preferencias import modulos_activos_para
 
-        modulos = modulos_activos_para(access.user.id if access.user is not None else None, access.store)
-    return {"modulos": modulos} if any(tiene_especialista(m) for m in modulos) else {}
+    return modulos_activos_para(access.user.id if access.user is not None else None, access.store)
 
 
-def _del_cerebro(agent: Any, conversacion_id: str | None, user_id: str | None) -> dict[str, Any]:
-    """``conversacion_id`` and ``user_id`` for the household brain's ``run`` (its memory is read for the same owner
-    the turn is stored under); nothing for the plain advisor (whose ``run`` has no such arguments), so the legacy
-    mode is called exactly as before."""
-    if not getattr(agent, "ES_CEREBRO", False):
-        return {}
+def _del_cerebro(conversacion_id: str | None, user_id: str | None) -> dict[str, Any]:
+    """``conversacion_id`` and ``user_id`` for the brain's ``run``, when present (its memory is read for the same
+    owner the turn is stored under)."""
     extra: dict[str, Any] = {}
     if conversacion_id:
         extra["conversacion_id"] = conversacion_id
@@ -611,7 +598,7 @@ def _registrar_en_memoria(
 ) -> None:
     """Hand the finished turn to the conversation memory (``ProveedorMemoria.registrar_turno`` of the brain's memory
     service). Only brain turns with a ``conversacion_id``; never fails the request (the memory is optional)."""
-    memoria = getattr(agent, "memoria", None) if getattr(agent, "ES_CEREBRO", False) else None
+    memoria = getattr(agent, "memoria", None)
     if memoria is None or not payload.conversacion_id or result.cerebro is None:
         return
     try:
@@ -655,17 +642,11 @@ def _informe_cerebro_acotado(result: AgentResult) -> dict[str, Any] | None:
 
 
 def _modelos_del_turno(agent: Any, result: AgentResult) -> dict[str, str]:
-    """``{purpose: model}`` for the purposes the turn used: the brain says it; for the plain advisor, its own
-    provider and verifier. Empty when it cannot be read (never fails the turn)."""
+    """``{purpose: model}`` for the purposes the turn used, as the brain reports them. Empty when it cannot be read
+    (never fails the turn)."""
     try:
         modelos_de = getattr(agent, "modelos_del_turno", None)
-        if callable(modelos_de):
-            return dict(modelos_de(result))
-        modelos = {"agente": result.model}
-        verificador = getattr(getattr(getattr(agent, "_verifier", None), "_provider", None), "model", None)
-        if isinstance(verificador, str) and verificador:
-            modelos["verificador"] = verificador
-        return modelos
+        return dict(modelos_de(result)) if callable(modelos_de) else {}
     except Exception:
         _logger.exception("could not read the turn's models for the audit trail")
         return {}
@@ -776,17 +757,15 @@ def _finish_agent_turn(
 @app.post("/agent", response_model=AgentResponse, dependencies=[Depends(require_api_key)])
 def post_agent(
     payload: AgentRequest,
-    agent: Annotated[Agente, Depends(get_agent)],
+    agent: Annotated[Cerebro, Depends(get_agent)],
     store: Annotated[SQLiteCaseStateStore, Depends(get_case_store)],
     access: Annotated[CaseAccess, Depends(get_case_access)],
     acciones: Annotated[AccionStore, Depends(get_accion_store)],
     tareas_de_fondo: BackgroundTasks,
 ) -> AgentResponse:
-    """Tool-using advisor: searches the corpus, cites fragments, verifies claims.
-
-    The model decides what to
-    look up and how often, and every normative claim in the answer is checked
-    against the fragment it cites before the response is labelled ``verified``.
+    """One turn of the household brain: it understands the request, consults the specialists it needs (the tax one
+    searches the corpus and cites fragments) and writes one answer, whose claims are checked against the fragments
+    they cite before the response is labelled ``verified``.
     """
     case = _load_agent_case(payload.case_id, store, access)
     comprobar_pregunta(payload.query)
@@ -799,8 +778,8 @@ def post_agent(
                 payload.query,
                 chat_history=recortar_historial(payload.chat_history),
                 case=case,
-                **_modulos_del_turno(payload.case_id, access),
-                **_del_cerebro(agent, payload.conversacion_id, _usuario_del_turno(access, case)),
+                modulos=_modulos_del_turno(payload.case_id, access),
+                **_del_cerebro(payload.conversacion_id, _usuario_del_turno(access, case)),
             )
     except PresupuestoAgotadoError as exc:
         raise HTTPException(status_code=429, detail=str(exc)) from exc
@@ -850,7 +829,7 @@ _limite_turnos = _LimiteTurnos(AGENT_MAX_TURNOS_SIMULTANEOS)
 async def post_agent_stream(
     payload: AgentRequest,
     request: Request,
-    agent: Annotated[Agente, Depends(get_agent)],
+    agent: Annotated[Cerebro, Depends(get_agent)],
     store: Annotated[SQLiteCaseStateStore, Depends(get_case_store)],
     access: Annotated[CaseAccess, Depends(get_case_access)],
     acciones: Annotated[AccionStore, Depends(get_accion_store)],
@@ -872,7 +851,7 @@ async def post_agent_stream(
     comprobar_pregunta(payload.query)
     historial = recortar_historial(payload.chat_history)
     modulos = await run_in_threadpool(_modulos_del_turno, payload.case_id, access)
-    del_cerebro = _del_cerebro(agent, payload.conversacion_id, _usuario_del_turno(access, case))
+    del_cerebro = _del_cerebro(payload.conversacion_id, _usuario_del_turno(access, case))
 
     def turno(publicar: Callable[[dict[str, Any]], None], cancelacion: threading.Event) -> None:
         def progreso(event: dict[str, Any]) -> None:
@@ -888,7 +867,7 @@ async def post_agent_stream(
                     chat_history=historial,
                     case=case,
                     on_event=progreso,
-                    **modulos,
+                    modulos=modulos,
                     **del_cerebro,
                 )
             response = _finish_agent_turn(payload, case, result, store, acciones, agent)

@@ -11,11 +11,10 @@ PyTorch+MPS on the Qwen3-Embedding-0.6B reference workload (measured). The
 target model must be a locally converted MLX directory — convert with
 ``scripts/convert_to_mlx.py``.
 
-This module deliberately drops every PyTorch / sentence-transformers /
-langchain-huggingface code path that lived here before, so importing this
-module on a non-Apple-Silicon machine will fail at the ``mlx_embeddings``
-import. That's intentional: the rest of the stack (Docling, sqlite-vec) targets
-the same platform, and an embedder mismatch would silently break retrieval.
+There is no PyTorch or sentence-transformers path: building an embedder on a
+non-Apple-Silicon machine fails at the ``mlx_embeddings`` import. That's
+intentional: the rest of the stack (Docling, sqlite-vec) targets the same
+platform, and an embedder mismatch would silently break retrieval.
 """
 
 from __future__ import annotations

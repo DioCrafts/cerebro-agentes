@@ -59,9 +59,7 @@ from asistente.nucleo.evaluacion.modelos_trayectoria import (
 
 _FRAGMENTO_RE = re.compile(r"\[(F\d+)\]")
 _MARCADOR_RE = re.compile(r"\{(cifra|fragmento):([A-Za-z0-9_]+)\}")
-_FRASE_RE = re.compile(r"[^.!?\n]+(?:[.!?]+|$)")
-_RESPUESTA_RE = re.compile(r"<respuesta>\n(.*?)\n</respuesta>", re.DOTALL)
-# The verifier's claim-by-claim protocol: the code splits the answer and asks only about the doubtful claims.
+# The verifier splits the answer itself and asks the judge only about the doubtful claims, one per line.
 _DUDOSA_RE = re.compile(r"^- id=(A\d+) \| cita: (.+)$", re.MULTILINE)
 _USO = {"input_tokens": 0, "output_tokens": 0}
 # Conversations of a script. ``intencion`` holds the plan the intent model would write (one ``datos`` step).
@@ -187,27 +185,16 @@ class ProveedorReproduccion:
             return dict(paso.datos)
         if "afirmaciones" not in propiedades:
             raise ProviderError(f"El modo reproducción no responde a «{schema_name}».")
-        return _veredictos(user, propiedades["afirmaciones"])
+        return _veredictos(user)
 
 
-def _veredictos(user: str, esquema: dict[str, Any]) -> dict[str, Any]:
-    """The verifier's answer with every cited claim supported (this mode does not test the verifier)."""
-    campos = esquema.get("items", {}).get("properties", {})
-    if "id" in campos:
-        # Claim by claim: the code sent only the doubtful claims, one per line.
-        afirmaciones = [
-            {"id": juez_id, "veredicto": "no_normativa" if cita == "sin cita" else "respaldada", "motivo": ""}
-            for juez_id, cita in _DUDOSA_RE.findall(user)
-        ]
-    else:
-        # The extraction protocol (until the claim-by-claim verifier is integrated): every cited sentence.
-        encontrada = _RESPUESTA_RE.search(user)
-        respuesta = encontrada.group(1) if encontrada else ""
-        afirmaciones = [
-            {"texto": frase.strip(), "fragmentos": ids, "veredicto": "respaldada", "motivo": ""}
-            for frase in _FRASE_RE.findall(respuesta)
-            if (ids := _FRAGMENTO_RE.findall(frase))
-        ]
+def _veredictos(user: str) -> dict[str, Any]:
+    """The verifier's judge with every doubtful claim that cites a source supported, and an uncited one marked as not
+    normative (this mode does not test the verifier)."""
+    afirmaciones = [
+        {"id": juez_id, "veredicto": "no_normativa" if cita == "sin cita" else "respaldada", "motivo": ""}
+        for juez_id, cita in _DUDOSA_RE.findall(user)
+    ]
     return {"tipo_respuesta": "respuesta", "declara_falta_de_criterio": False, "afirmaciones": afirmaciones}
 
 

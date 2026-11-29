@@ -26,8 +26,8 @@ Datos (versionados en ``eval_data/recuperacion/``):
 
 Variantes: ``denso`` y ``rrf`` son lo que recupera la herramienta ``buscar_fuentes`` del
 agente (:class:`~asistente.conocimiento.indice.buscador.SqliteCorpusSearcher` sobre un
-``IndiceHibrido`` en memoria: primera etapa densa o fusión RRF de ``sqlite-vec`` y FTS5,
-reranker con ``--real`` y saneado), con ``BM25_ENABLED`` apagado y encendido.
+``IndiceHibrido`` en memoria: búsqueda densa o fusión RRF de ``sqlite-vec`` y FTS5, y
+saneado), con ``BM25_ENABLED`` apagado y encendido.
 ``pageindex`` navega el árbol de headings con un LLM. El buscador del agente no se
 abstiene por sí solo (eso lo decide la puerta de grounding sobre lo que cita el
 modelo), así que sus abstenciones salen a 0 %.
@@ -45,11 +45,10 @@ de razonamiento exige ``--real``.
 Métricas: exactitud de la cita (top-1 y en top-k: norma + artículo),
 abstenciones correctas, falsas abstenciones, latencia (medida y estimada con
 LLM real) y coste por consulta (tokens × precio configurable). Además, para cada
-buscador (``primera_etapa``): recall de la primera etapa a 1, 3, 10, 30 y 50;
-cuántos fallos son de la primera etapa (la cita no llega a los candidatos del
-reranker) y cuántos de la reordenación; y el AUROC con que la similitud densa y la
-puntuación del reranker separan las consultas con respuesta de las abstenciones,
-por estilo (``fuera_de_corpus`` frente a ``casi``).
+buscador (``ranking``): el recall del ranking a 1, 3, 10, 30 y 50 (en qué puesto
+queda la cita correcta, también cuando no entra en las k que se devuelven) y el
+AUROC con que la similitud densa separa las consultas con respuesta de las
+abstenciones, por estilo (``fuera_de_corpus`` frente a ``casi``).
 """
 
 from __future__ import annotations
@@ -82,7 +81,6 @@ if TYPE_CHECKING:
     from asistente.conocimiento.indice.almacen import IndiceHibrido
     from asistente.conocimiento.indice.buscador import SqliteCorpusSearcher
     from asistente.conocimiento.llm.embeddings import Embedder
-    from asistente.nucleo.agent.search import Reordenador
 
 RAIZ = Path(__file__).resolve().parents[3]
 CORPUS_POR_DEFECTO = RAIZ / "eval_data" / "recuperacion" / "corpus_fiscal.jsonl"
@@ -319,9 +317,8 @@ def construir_indice(
 class RecuperadorAgente:
     """A ``denso`` / ``rrf`` variant: exactly what the agent's ``buscar_fuentes`` tool retrieves.
 
-    :class:`SqliteCorpusSearcher` with no filters: the ``primera_etapa`` first candidates (dense, or the RRF of
-    dense and FTS5), reordered by the cross-encoder when there is one (``--real`` with ``RERANKER_ENABLED``), the
-    first ``k`` sanitized. It never abstains on its own: in the agent, abstaining is the grounding gate's call.
+    :class:`SqliteCorpusSearcher` with no filters: the first ``k`` of the ranking (dense, or the RRF of dense and
+    FTS5), sanitized. It never abstains on its own: in the agent, abstaining is the grounding gate's call.
     """
 
     def __init__(self, buscador: SqliteCorpusSearcher, k: int = 3) -> None:
@@ -333,7 +330,8 @@ class RecuperadorAgente:
 
         return list(self.buscador.search(consulta, k=self.k, filters=SearchFilters()))
 
-    def primera_etapa(self, consulta: str, profundidad: int) -> list[FragmentoRecuperado]:
+    def ranking(self, consulta: str, profundidad: int) -> list[FragmentoRecuperado]:
+        """The first ``profundidad`` of the same ranking, unfiltered and unsanitized (diagnosis)."""
         return self.buscador.primera_etapa(consulta, profundidad)
 
 
@@ -343,8 +341,6 @@ def construir_buscador(
     *,
     k: int,
     hibrido: bool = False,
-    primera_etapa: int = 30,
-    reranker: Reordenador | None = None,
     peso_denso: float = 0.9,
     peso_lexico: float = 0.1,
 ) -> RecuperadorAgente:
@@ -353,8 +349,6 @@ def construir_buscador(
     buscador = SqliteCorpusSearcher(
         indice,
         embeddings,
-        reranker=reranker,
-        first_stage_k=primera_etapa,
         hibrido=hibrido,
         peso_denso=peso_denso,
         peso_lexico=peso_lexico,
@@ -363,19 +357,17 @@ def construir_buscador(
 
 
 # --------------------------------------------------------------------------
-# Primera etapa: dónde queda la cita correcta antes del reranker
+# Ranking: en qué puesto queda la cita correcta
 # --------------------------------------------------------------------------
 
-#: Profundidades a las que se mide el recall de la primera etapa. 30 es lo que ve el reranker del agente
-#: (``RERANKER_FIRST_STAGE_K``); 50, el margen que tendría una primera etapa más honda.
+#: Profundidades a las que se mide el recall del ranking. 3 y 6 rondan las k del agente; 30 y 50 dicen si una cita
+#: que no entra está cerca o no aparece.
 PROFUNDIDADES = (1, 3, 10, 30, 50)
 
 
-def rango_primera_etapa(
-    recuperador: RecuperadorAgente, consulta: str, espera: dict, profundidad: int = 50
-) -> int | None:
-    """Posición (desde 1) del primer fragmento correcto en la primera etapa, o ``None`` si queda más abajo."""
-    for posicion, doc in enumerate(recuperador.primera_etapa(consulta, profundidad), start=1):
+def rango_en_ranking(recuperador: RecuperadorAgente, consulta: str, espera: dict, profundidad: int = 50) -> int | None:
+    """Posición (desde 1) del primer fragmento correcto en el ranking, o ``None`` si queda más abajo."""
+    for posicion, doc in enumerate(recuperador.ranking(consulta, profundidad), start=1):
         if es_cita_correcta(doc, espera):
             return posicion
     return None
@@ -399,38 +391,25 @@ def auroc(positivos: Sequence[float], negativos: Sequence[float]) -> float | Non
     return round(ganados / (len(positivos) * len(negativos)), 3)
 
 
-def diagnosticar_primera_etapa(
+def diagnosticar_ranking(
     recuperador: RecuperadorAgente,
     indice: IndiceHibrido,
     embeddings: Embedder,
     consultas: Sequence[dict],
-    filas_variante: Sequence[dict],
     *,
-    primera_etapa: int,
     profundidad: int = 50,
 ) -> dict:
-    """Recall de la primera etapa por profundidad, a quién atribuir cada fallo y si la puntuación separa las
-    abstenciones.
-
-    ``filas_variante`` son las filas de la misma variante, alineadas con ``consultas``. Un fallo (la cita no
-    está entre las k que se devuelven) es de la primera etapa si la cita correcta no llega a los
-    ``primera_etapa`` candidatos que ve el reranker, y de la reordenación si llega y aun así no sube a las k
-    primeras.
-    """
+    """Recall del ranking por profundidad y si la similitud densa separa las abstenciones."""
     filas: list[dict[str, Any]] = []
-    for q, variante in zip(consultas, filas_variante, strict=True):
+    for q in consultas:
         fila: dict[str, Any] = {
             "id": q["id"],
             "tipo": q["tipo"],
             "estilo": q.get("estilo", "original"),
             "sim_max": similitud_maxima(indice, embeddings, q["consulta"]),
-            "score_reranker": variante.get("score_reranker"),
         }
         if q["tipo"] == "cita":
-            fila["rango"] = rango_primera_etapa(recuperador, q["consulta"], q["espera"], profundidad)
-            if not variante["en_k"]:
-                fuera = fila["rango"] is None or fila["rango"] > primera_etapa
-                fila["fallo"] = "primera_etapa" if fuera else "reordenacion"
+            fila["rango"] = rango_en_ranking(recuperador, q["consulta"], q["espera"], profundidad)
         filas.append(fila)
 
     citas = [f for f in filas if f["tipo"] == "cita"]
@@ -450,22 +429,14 @@ def diagnosticar_primera_etapa(
         separabilidad[estilo] = {
             "n": len(negativos),
             "denso": auroc([f["sim_max"] for f in citas], [f["sim_max"] for f in negativos]),
-            "reranker": auroc(
-                [f["score_reranker"] for f in citas if f["score_reranker"] is not None],
-                [f["score_reranker"] for f in negativos if f["score_reranker"] is not None],
-            ),
         }
-    fallos = [f["fallo"] for f in citas if "fallo" in f]
     return {
         "profundidad": profundidad,
-        "primera_etapa": primera_etapa,
         "resumen": {
             "recall": recall(citas),
             "recall_por_estilo": {
                 e: recall([f for f in citas if f["estilo"] == e]) for e in sorted({f["estilo"] for f in citas})
             },
-            "fallos_primera_etapa": fallos.count("primera_etapa"),
-            "fallos_reordenacion": fallos.count("reordenacion"),
             "separabilidad_abstencion": separabilidad,
         },
         "filas": filas,
@@ -506,8 +477,6 @@ def evaluar_variante(nombre: str, recuperador: Recuperador, consultas: Sequence[
             "tokens": consumo.tokens_entrada + consumo.tokens_salida,
             "coste": precios.coste(consumo),
         }
-        score = (docs[0].metadatos or {}).get("_rerank_score") if docs else None
-        fila["score_reranker"] = round(float(score), 4) if isinstance(score, int | float) else None
         if q["tipo"] == "cita":
             fila["top1"] = bool(docs) and es_cita_correcta(docs[0], q["espera"])
             fila["en_k"] = any(es_cita_correcta(d, q["espera"]) for d in docs)
@@ -584,15 +553,13 @@ def ejecutar(
     precios: Precios | None = None,
     indice: Path | None = None,
     aeat: bool = True,
-    primera_etapa: int = 30,
-    reranker: Reordenador | None = None,
     profundidad: int = 50,
     peso_denso: float = 0.9,
     peso_lexico: float = 0.1,
     recalcular_vectores: bool = False,
     modelo_embeddings: str | None = None,
 ) -> dict:
-    """Run every variant over the same corpus and queries; the searchers carry their first-stage diagnosis.
+    """Run every variant over the same corpus and queries; the searchers carry their ranking diagnosis.
 
     ``recalcular_vectores`` ignores the vectors stored in the index and embeds the corpus with ``embeddings``:
     that is how another embedding model is measured on the same chunks. ``modelo_embeddings`` only labels the
@@ -622,15 +589,11 @@ def ejecutar(
                 emb,
                 k=k,
                 hibrido=v == "rrf",
-                primera_etapa=primera_etapa,
-                reranker=reranker,
                 peso_denso=peso_denso,
                 peso_lexico=peso_lexico,
             )
             r = evaluar_variante(v, rec, consultas, precios)
-            r["primera_etapa"] = diagnosticar_primera_etapa(
-                rec, almacen, emb, consultas, r["filas"], primera_etapa=primera_etapa, profundidad=profundidad
-            )
+            r["ranking"] = diagnosticar_ranking(rec, almacen, emb, consultas, profundidad=profundidad)
         else:
             base = construir_buscador(almacen, emb, k=k)
             r = evaluar_variante(
@@ -649,8 +612,6 @@ def ejecutar(
         "segundos_indice": round(segundos_indice, 1),
         "consultas": len(consultas),
         "k": k,
-        "primera_etapa": primera_etapa,
-        "reranker": reranker is not None,
         "pesos_rrf": {"denso": peso_denso, "lexico": peso_lexico},
         "precios_por_millon_tokens": {"entrada": precios.entrada_por_millon, "salida": precios.salida_por_millon},
         "latencia_llm_ms_supuesta": precios.latencia_llm_ms,
@@ -695,37 +656,37 @@ def tabla_markdown(resultado: dict) -> str:
                 + " |"
             )
     for v in resultado["variantes"]:
-        if "primera_etapa" in v:
-            out.extend(_tabla_primera_etapa(v["variante"], v["primera_etapa"]))
+        if "ranking" in v:
+            out.extend(_tabla_ranking(v["variante"], v["ranking"]))
     return "\n".join(out)
 
 
 def tabla_comparativa(resultados: Sequence[dict]) -> str:
     """One row per embedding model and searcher variant, to choose a model at a glance.
 
-    The first-stage recall is the part the embedder decides alone; top-1 and top-k already include the reranker.
+    The recall columns say how deep the right citation sits in the ranking, also when it misses the top-k.
     """
-    filas = [(r, v) for r in resultados for v in r["variantes"] if "primera_etapa" in v]
+    filas = [(r, v) for r in resultados for v in r["variantes"] if "ranking" in v]
     if not filas:
         return ""
-    cols = list(filas[0][1]["primera_etapa"]["resumen"]["recall"])
+    cols = list(filas[0][1]["ranking"]["resumen"]["recall"])
     estilos = list(filas[0][1]["resumen"]["por_estilo"])
     out = [
         "| modelo | variante | cita top-1 | cita en top-k (IC 95 %) | "
-        + " | ".join(f"recall denso {c}" for c in cols)
-        + " | fallos 1.ª etapa / reordenación | "
+        + " | ".join(f"recall {c}" for c in cols)
+        + " | "
         + " | ".join(f"{e} top-1 / top-k" for e in estilos)
         + " | s indexar corpus |",
-        "|" + "---|" * (6 + len(cols) + len(estilos)),
+        "|" + "---|" * (5 + len(cols) + len(estilos)),
     ]
     for r, v in filas:
-        res, diag = v["resumen"], v["primera_etapa"]["resumen"]
+        res, diag = v["resumen"], v["ranking"]["resumen"]
         nombre = Path(r.get("modelo_embeddings") or "vectores del índice").name
         out.append(
             f"| {nombre} | {v['variante']} | {_pct(res['cita_top1'])} | "
             f"{_pct(res['cita_en_k'])} ({_ic(res['cita_en_k_ic95'])}) | "
             + " | ".join(_pct(diag["recall"].get(c, 0.0)) for c in cols)
-            + f" | {diag['fallos_primera_etapa']} / {diag['fallos_reordenacion']} | "
+            + " | "
             + " | ".join(
                 f"{_pct(x['top1'])} / {_pct(x['en_k'])}" if (x := res["por_estilo"].get(e)) else "—" for e in estilos
             )
@@ -738,26 +699,22 @@ def _auc(x: float | None) -> str:
     return "—" if x is None else f"{x:.2f}"
 
 
-def _tabla_primera_etapa(variante: str, diag: dict) -> list[str]:
+def _tabla_ranking(variante: str, diag: dict) -> list[str]:
     r = diag["resumen"]
     cols = list(r["recall"])
     out = [
-        f"\nPrimera etapa de `{variante}` (antes del reranker, que recibe {diag['primera_etapa']} candidatos):",
+        f"\nRanking de `{variante}` (puesto de la cita correcta, hasta {diag['profundidad']}):",
         "\n| estilo | " + " | ".join(f"recall {c}" for c in cols) + " |",
         "|" + "---|" * (1 + len(cols)),
         "| todas | " + " | ".join(_pct(r["recall"][c]) for c in cols) + " |",
     ]
     for estilo, rec in r["recall_por_estilo"].items():
         out.append(f"| {estilo} | " + " | ".join(_pct(rec.get(c, 0.0)) for c in cols) + " |")
-    out.append(
-        f"\nFallos de `{variante}`: {r['fallos_primera_etapa']} en la primera etapa (la cita no llega a los "
-        f"candidatos), {r['fallos_reordenacion']} en la reordenación (llega y no sube al top-k)."
-    )
     if r["separabilidad_abstencion"]:
-        out.append("\n| abstenciones | n | AUROC sim. densa | AUROC reranker |")
-        out.append("|---|---|---|---|")
+        out.append("\n| abstenciones | n | AUROC sim. densa |")
+        out.append("|---|---|---|")
         for estilo, x in r["separabilidad_abstencion"].items():
-            out.append(f"| {estilo} | {x['n']} | {_auc(x['denso'])} | {_auc(x['reranker'])} |")
+            out.append(f"| {estilo} | {x['n']} | {_auc(x['denso'])} |")
         out.append(
             "\nAUROC: 1 = un umbral separa las consultas con respuesta de las que no la tienen; 0,5 = no las distingue."
         )
@@ -813,7 +770,7 @@ class _OpenAITexto:
 @click.option(
     "--real",
     is_flag=True,
-    help="Embeddings del proyecto, reranker si RERANKER_ENABLED y LLM real como selector de pageindex.",
+    help="Embeddings del proyecto y LLM real como selector de pageindex.",
 )
 @click.option(
     "--proveedor",
@@ -836,12 +793,6 @@ class _OpenAITexto:
     help="Con --indice, incluye las páginas de la AEAT como competidoras.",
 )
 @click.option(
-    "--primera-etapa",
-    default=None,
-    type=int,
-    help="Candidatos densos antes del reranker (por defecto, RERANKER_FIRST_STAGE_K, como el agente).",
-)
-@click.option(
     "--escribir-manifiesto",
     type=click.Path(path_type=Path),
     default=None,
@@ -851,7 +802,7 @@ class _OpenAITexto:
     "--profundidad",
     default=50,
     show_default=True,
-    help="Hasta qué posición del ranking denso se busca la cita correcta (recall de la primera etapa).",
+    help="Hasta qué posición del ranking se busca la cita correcta (recall del ranking).",
 )
 @click.option("--peso-denso", type=float, default=None, help="Peso del ranking denso en RRF (BM25_DENSE_WEIGHT).")
 @click.option("--peso-lexico", type=float, default=None, help="Peso del ranking FTS5 en RRF (BM25_BM25_WEIGHT).")
@@ -867,7 +818,7 @@ class _OpenAITexto:
     multiple=True,
     help=(
         "Con --real: directorio de un modelo MLX de embeddings con el que recalcular los vectores del corpus. "
-        "Repetible: mide cada modelo sobre los mismos fragmentos, con el mismo reranker, y termina con una tabla "
+        "Repetible: mide cada modelo sobre los mismos fragmentos y termina con una tabla "
         "comparativa."
     ),
 )
@@ -881,7 +832,6 @@ def cli(
     indice: Path | None,
     k: int,
     aeat: bool,
-    primera_etapa: int | None,
     escribir_manifiesto: Path | None,
     profundidad: int,
     peso_denso: float | None,
@@ -904,21 +854,14 @@ def cli(
         escribir_manifiesto.write_text(json.dumps(manifiesto, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         click.echo(f"{sum(map(len, manifiesto['normas'].values()))} artículos, {len(manifiesto['aeat'])} páginas AEAT")
         return
-    if primera_etapa is None:
-        primera_etapa = settings.RERANKER_FIRST_STAGE_K
     lista = [v.strip() for v in variantes.split(",") if v.strip()]
     embeddings = None
     selector = None
-    reranker = None
     if real:
         from asistente.conocimiento.llm.embeddings import create_embeddings
 
         # With --modelo-embeddings each model brings its own embedder: do not load the default one too.
         embeddings = None if modelos_embeddings else create_embeddings()
-        if settings.RERANKER_ENABLED:
-            from asistente.conocimiento.llm.reranker import desde_ajustes
-
-            reranker = desde_ajustes()
         if "pageindex" in lista:
             # Only the tree needs the LLM: the searchers run with the local models and no API key.
             selector = SelectorLLM(_ClaudeTexto() if proveedor == "anthropic" else _OpenAITexto())
@@ -932,8 +875,6 @@ def cli(
         "precios": Precios(precio_entrada, precio_salida, latencia_llm_ms),
         "indice": indice,
         "aeat": aeat,
-        "primera_etapa": primera_etapa,
-        "reranker": reranker,
         "profundidad": profundidad,
         "peso_denso": settings.BM25_DENSE_WEIGHT if peso_denso is None else peso_denso,
         "peso_lexico": settings.BM25_BM25_WEIGHT if peso_lexico is None else peso_lexico,

@@ -19,6 +19,7 @@ export type RiskLevel = Esquemas["RiskLevel"];
 export type Citation = Esquemas["AgentCitation"];
 export type ClaimCheck = Esquemas["ClaimCheck"];
 export type ClaimVerdict = ClaimCheck["verdict"];
+export type SourceCheck = Esquemas["SourceCheck"];
 export type ToolTraceEntry = Esquemas["ToolTraceEntry"];
 export type AgentResponse = Respuesta<"/agent", "post">;
 
@@ -56,7 +57,7 @@ export type ProgressEvent =
   | { type: "tool_call"; tool: string; arguments: Record<string, unknown>; agent?: string }
   | { type: "tool_result"; tool: string; summary: string; is_error: boolean; agent?: string }
   // Team mode (complex questions): planner, researchers and critic at work.
-  | { type: "team"; stage: string; agent: string; status: string; complex?: boolean; objections?: boolean; modulo?: string }
+  | { type: "team"; stage: string; agent: string; status: string; complex?: boolean; objections?: boolean }
   | { type: "verifying"; citations: number }
   | { type: "revising"; problems: number }
   // The household brain: its plan (again on a replan), each specialist's run, requests between them, the synthesis

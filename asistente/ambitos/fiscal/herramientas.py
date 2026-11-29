@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime
+from decimal import Decimal
 import json
 import logging
 import re
@@ -24,7 +25,12 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from asistente.ambitos.fiscal.calculo.actividad import ActividadInput, calcular_rendimiento_actividad
+from asistente.ambitos.fiscal.calculo.actividad import (
+    ActividadInput,
+    RetencionProfesionalInput,
+    calcular_rendimiento_actividad,
+    calcular_retencion_profesional,
+)
 from asistente.ambitos.fiscal.calculo.autonomos_params import ejercicios_autonomos_disponibles
 from asistente.ambitos.fiscal.calculo.beneficios import evaluar_beneficios
 from asistente.ambitos.fiscal.calculo.calendario import aviso_festivos, proximos_vencimientos
@@ -64,6 +70,7 @@ from asistente.ambitos.fiscal.especificaciones import (
     OBLIGACION_TOOL,
     OPTIMIZE_TOOL,
     PATRIMONIO_TOOL,
+    RETENCION_PROFESIONAL_TOOL,
     SOCIEDADES_PAGO_TOOL,
     SOCIEDADES_TOOL,
 )
@@ -85,7 +92,7 @@ from asistente.ambitos.fiscal.profile import (
 from asistente.nucleo.agent.evidence import EvidenceLedger
 from asistente.nucleo.decision.fact_extractor import EXPECTED_FACT_TYPE
 from asistente.nucleo.decision.schemas import CaseState, Fact, parse_fiscal_year
-from asistente.nucleo.modulos.contrato import ContextoModulo, HerramientaModulo, ResultadoHerramienta
+from asistente.nucleo.modulos.contrato import CifraHerramienta, ContextoModulo, HerramientaModulo, ResultadoHerramienta
 from asistente.nucleo.proactive.jobs import hoy_en_espana
 
 logger = logging.getLogger(__name__)
@@ -128,6 +135,15 @@ def _ejercicio_explicito(valor: Any) -> int | None:
     if isinstance(valor, str) and re.fullmatch(r"\s*\d{4}\s*", valor):
         return int(valor)
     raise DatosInvalidosError(f"'ejercicio' debe ser un año de cuatro cifras (recibido: {valor!r}).")
+
+
+def _valor_es(valor: Any) -> str:
+    """A result field for the text: a ``Decimal`` with a decimal comma and no grouping («1234,56», «0,15»)."""
+    if isinstance(valor, Decimal):
+        return format(valor, "f").replace(".", ",")
+    if isinstance(valor, bool):
+        return "true" if valor else "false"
+    return str(valor)
 
 
 class EjecucionFiscal:
@@ -186,6 +202,9 @@ class EjecucionFiscal:
                 "Impuesto sobre Sucesiones y Donaciones",
                 ejercicios_isd_disponibles(),
                 "sucesiones",
+            ),
+            RETENCION_PROFESIONAL_TOOL.name: lambda a: self._autonomo(
+                a, RetencionProfesionalInput, calcular_retencion_profesional, "Retención de profesionales"
             ),
             BENEFITS_TOOL.name: self._benefits,
             OPTIMIZE_TOOL.name: self._optimize,
@@ -320,17 +339,28 @@ class EjecucionFiscal:
         except ValueError as exc:  # unavailable year or community, inconsistent figures
             return _error(str(exc))
         lines = [f"{titulo} — ejercicio {datos['ejercicio']}"]
+        cifras: list[CifraHerramienta] = []
         for linea in getattr(result, "lineas", None) or []:
             ref = f" ({linea.referencia})" if linea.referencia else ""
             lines.append(f"  {linea.concepto}: {money(linea.importe)}{ref}")
+            cifras.append(
+                CifraHerramienta(
+                    concepto=str(linea.concepto)[:200],
+                    valor=linea.importe,
+                    unidad="EUR",
+                    ejercicio=datos["ejercicio"],
+                    literal=money(linea.importe),
+                )
+            )
         resumen = {
             k: v
-            for k, v in result.model_dump(mode="json").items()
+            for k, v in result.model_dump().items()
             if k not in ("lineas", "avisos", "parametros_no_verificados", "fuente", "no_modelado")
             and v is not None
             and not isinstance(v, dict | list)
         }
-        lines.append("Resultado: " + "; ".join(f"{k} = {v}" for k, v in resumen.items()))
+        # Spanish decimals (a comma), never the JSON dot: the figures reader takes «15.000» for fifteen thousand.
+        lines.append("Resultado: " + "; ".join(f"{k} = {_valor_es(v)}" for k, v in resumen.items()))
         if getattr(result, "avisos", None):
             lines.append("Avisos (lo que este cálculo no cubre o da por supuesto):")
             lines.extend(f"  * {aviso}" for aviso in result.avisos)
@@ -348,7 +378,9 @@ class EjecucionFiscal:
             },
         )
         return ResultadoHerramienta(
-            contenido=f"[{fragment.fragment_id}] " + "\n".join(lines), resumen=f"{titulo}: {fragment.fragment_id}"
+            contenido=f"[{fragment.fragment_id}] " + "\n".join(lines),
+            resumen=f"{titulo}: {fragment.fragment_id}",
+            cifras=tuple(cifras),
         )
 
     def _joint(self, arguments: dict[str, Any]) -> ResultadoHerramienta:

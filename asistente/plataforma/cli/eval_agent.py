@@ -77,18 +77,19 @@ def build(dgt_dir: Path, out_path: Path, sample: int, since_year: int, seed: int
 
 
 def _agent_system(exclude_source: bool) -> SystemUnderTest:
-    from asistente.nucleo.agent.agent import AgentMode, TaxAgent, build_agent
+    from asistente.nucleo.agent.agent import AgentMode
+    from asistente.nucleo.agent.search import buscador_del_corpus
+    from asistente.nucleo.cerebro.construir import construir_cerebro
+    from asistente.nucleo.cerebro.contrato import MemoriaNula
 
-    base = build_agent()
+    # The production brain without conversation memory: a golden case is a single question, never a conversation.
+    buscador = buscador_del_corpus()
+    base = construir_cerebro(buscador=buscador, memoria=MemoriaNula())
 
     def run(case: GoldenCase) -> SystemAnswer:
         agent = base
         if exclude_source:
-            agent = TaxAgent(
-                provider=base._provider,
-                searcher=ExcludingSearcher(base._searcher, case.case_id),
-                verifier=base._verifier,
-            )
+            agent = construir_cerebro(buscador=ExcludingSearcher(buscador, case.case_id), memoria=MemoriaNula())
         result = agent.run(case.question)
         return SystemAnswer(
             answer=result.answer,

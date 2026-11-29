@@ -15,8 +15,8 @@ import threading
 from typing import Any
 
 # [F3], [F3, F7], [F3][F7] — tolerant about spacing and separators.
-_CITATION_GROUP_RE = re.compile(r"\[\s*(F\d+(?:\s*[,;y]\s*F\d+)*)\s*\]", re.IGNORECASE)
-_FRAGMENT_ID_RE = re.compile(r"F\d+", re.IGNORECASE)
+CITATION_GROUP_RE = re.compile(r"\[\s*(F\d+(?:\s*[,;y]\s*F\d+)*)\s*\]", re.IGNORECASE)
+FRAGMENT_ID_RE = re.compile(r"F\d+", re.IGNORECASE)
 
 # source_authority (crawler sidecar) → coarse source category the agent filters by.
 SOURCE_TYPES = ("normativa", "jurisprudencia", "doctrina_administrativa", "aeat")
@@ -201,7 +201,7 @@ class EvidenceLedger:
 def extract_cited_ids(answer: str) -> list[str]:
     """Fragment ids cited in ``answer``, in first-appearance order, deduplicated."""
     seen: dict[str, None] = {}
-    for group in _CITATION_GROUP_RE.finditer(answer):
-        for fragment_id in _FRAGMENT_ID_RE.findall(group.group(1)):
+    for group in CITATION_GROUP_RE.finditer(answer):
+        for fragment_id in FRAGMENT_ID_RE.findall(group.group(1)):
             seen.setdefault(fragment_id.upper(), None)
     return list(seen)

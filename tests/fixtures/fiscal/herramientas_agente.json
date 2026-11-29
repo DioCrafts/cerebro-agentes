@@ -990,6 +990,47 @@
    }
   },
   {
+   "name": "calcular_retencion_profesional",
+   "description": "Da el porcentaje de retención del IRPF que un profesional pone en sus facturas a empresas y otros profesionales (art. 95.1 RIRPF): el general, el reducido de inicio de actividad, los supuestos del cuarto párrafo (recaudadores municipales, mediadores de seguros, delegados de loterías y actividades de la letra d) con las cifras del año anterior) y la rebaja de Ceuta y Melilla. Devuelve el tipo en % y lo que no se ha comprobado. Para la cuota retenida de una factura, aplica ese % con la calculadora.",
+   "input_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "ejercicio": {
+      "type": "integer"
+     },
+     "inicio_actividad": {
+      "type": "boolean",
+      "description": "El usuario dice que le corresponde el tipo de inicio de actividad (año de inicio y los dos siguientes, sin actividad profesional el año anterior, comunicado al pagador)."
+     },
+     "supuesto": {
+      "type": "string",
+      "enum": [
+       "recaudador_municipal",
+       "mediador_seguros",
+       "delegado_loterias",
+       "actividad_ingresos_reducidos"
+      ],
+      "description": "Uno de los supuestos del cuarto párrafo del art. 95.1 RIRPF."
+     },
+     "ceuta_melilla": {
+      "type": "boolean",
+      "description": "Rendimientos con derecho a la deducción del art. 68.4 LIRPF."
+     },
+     "integros_actividades_letra_d": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Rendimientos íntegros del AÑO ANTERIOR de las actividades de la letra d), en euros."
+     },
+     "integros_actividades_y_trabajo": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Rendimientos íntegros del AÑO ANTERIOR de actividades económicas y del trabajo, en euros."
+     }
+    }
+   }
+  },
+  {
    "name": "listar_beneficios_fiscales",
    "description": "Revisa el catálogo de reducciones, mínimos y deducciones ESTATALES del IRPF contra la situación del usuario y devuelve, para cada uno, si ya está aplicado, si está disponible (con el ahorro estimado por la calculadora), o qué dato falta para saberlo. Es el punto de partida para responder a «¿cómo pago menos?». No incluye deducciones autonómicas: el resultado indica cómo buscarlas. Admite los mismos `datos` que calcular_irpf.",
    "input_schema": {
@@ -2373,6 +2414,47 @@
    }
   },
   {
+   "name": "calcular_retencion_profesional",
+   "description": "Da el porcentaje de retención del IRPF que un profesional pone en sus facturas a empresas y otros profesionales (art. 95.1 RIRPF): el general, el reducido de inicio de actividad, los supuestos del cuarto párrafo (recaudadores municipales, mediadores de seguros, delegados de loterías y actividades de la letra d) con las cifras del año anterior) y la rebaja de Ceuta y Melilla. Devuelve el tipo en % y lo que no se ha comprobado. Para la cuota retenida de una factura, aplica ese % con la calculadora.",
+   "input_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "ejercicio": {
+      "type": "integer"
+     },
+     "inicio_actividad": {
+      "type": "boolean",
+      "description": "El usuario dice que le corresponde el tipo de inicio de actividad (año de inicio y los dos siguientes, sin actividad profesional el año anterior, comunicado al pagador)."
+     },
+     "supuesto": {
+      "type": "string",
+      "enum": [
+       "recaudador_municipal",
+       "mediador_seguros",
+       "delegado_loterias",
+       "actividad_ingresos_reducidos"
+      ],
+      "description": "Uno de los supuestos del cuarto párrafo del art. 95.1 RIRPF."
+     },
+     "ceuta_melilla": {
+      "type": "boolean",
+      "description": "Rendimientos con derecho a la deducción del art. 68.4 LIRPF."
+     },
+     "integros_actividades_letra_d": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Rendimientos íntegros del AÑO ANTERIOR de las actividades de la letra d), en euros."
+     },
+     "integros_actividades_y_trabajo": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Rendimientos íntegros del AÑO ANTERIOR de actividades económicas y del trabajo, en euros."
+     }
+    }
+   }
+  },
+  {
    "name": "listar_beneficios_fiscales",
    "description": "Revisa el catálogo de reducciones, mínimos y deducciones ESTATALES del IRPF contra la situación del usuario y devuelve, para cada uno, si ya está aplicado, si está disponible (con el ahorro estimado por la calculadora), o qué dato falta para saberlo. Es el punto de partida para responder a «¿cómo pago menos?». No incluye deducciones autonómicas: el resultado indica cómo buscarlas. Admite los mismos `datos` que calcular_irpf.",
    "input_schema": {
@@ -2997,156 +3079,7 @@
    }
   },
   {
-   "name": "planificar_hogar",
-   "description": "Planificador determinista del hogar: dado el dinero que el hogar puede destinar este año (y/o un excedente mensual) busca el MEJOR REPARTO entre amortizar la hipoteca (reducir plazo o cuota, con la comisión legal), aportar a planes de pensiones (cada cónyuge), un donativo dentro del presupuesto que diga el usuario y mantener liquidez (con un colchón de emergencia). Calcula las interacciones: el IRPF de cada combinación con el optimizador fiscal (incluida la deducción por vivienda anterior a 2013), los intereses y comisiones con el módulo de hipoteca, y si el plan cambia alguna ayuda pública (con el módulo de ayudas, si está activado). Objetivo: posición neta al final del horizonte frente a dejar el dinero líquido a la rentabilidad que diga el usuario; las pensiones se muestran como diferimiento y como ahorro definitivo. Úsala para «tengo X €, ¿amortizo, aporto al plan o los guardo?». Tú solo formulas el problema con lo que diga el usuario (importe, horizonte, colchón, rentabilidad alternativa, restricciones): NO inventes cifras ni supuestos, y no recomiendes inversiones. Traslada los supuestos y lo no modelado del resultado. Los datos fiscales, de la hipoteca y de las ayudas salen del expediente.",
-   "input_schema": {
-    "type": "object",
-    "additionalProperties": false,
-    "properties": {
-     "importe_disponible": {
-      "type": "number",
-      "minimum": 0,
-      "description": "Dinero que el hogar puede destinar ahora, en euros."
-     },
-     "excedente_mensual": {
-      "type": "number",
-      "minimum": 0,
-      "description": "Lo que ahorra cada mes y se sumaría hasta diciembre."
-     },
-     "horizonte_anos": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 30,
-      "description": "Años del horizonte."
-     },
-     "rentabilidad_alternativa_pct": {
-      "type": "number",
-      "minimum": -20,
-      "maximum": 30,
-      "description": "Rentabilidad anual neta (en %) que el usuario obtendría con el dinero que no use. Solo la que él diga."
-     },
-     "colchon_objetivo": {
-      "type": "number",
-      "minimum": 0,
-      "description": "Colchón de emergencia que quiere mantener, en euros."
-     },
-     "gastos_mensuales": {
-      "type": "number",
-      "minimum": 0,
-      "description": "Gastos del hogar al mes (para el colchón por meses)."
-     },
-     "meses_colchon": {
-      "type": "integer",
-      "minimum": 0,
-      "maximum": 36
-     },
-     "liquidez_actual": {
-      "type": "number",
-      "minimum": 0,
-      "description": "Ahorros líquidos que ya tiene aparte de ese dinero."
-     },
-     "penalizacion_liquidez": {
-      "type": "number",
-      "minimum": 0,
-      "description": "Euros a restar por cada euro por debajo del colchón; sin ella el colchón es un límite."
-     },
-     "tipo_rescate_pct": {
-      "type": "number",
-      "minimum": 0,
-      "description": "Tipo marginal que espera pagar al rescatar el plan de pensiones, en %."
-     },
-     "valorar_pensiones": {
-      "type": "string",
-      "enum": [
-       "diferimiento",
-       "definitivo"
-      ]
-     },
-     "aportacion_maxima_pensiones": {
-      "type": "number",
-      "minimum": 0,
-      "description": "Máximo que el usuario aportaría a su plan."
-     },
-     "aportacion_maxima_pensiones_conyuge": {
-      "type": "number",
-      "minimum": 0,
-      "description": "Lo mismo para el cónyuge."
-     },
-     "acepta_iliquidez": {
-      "type": "boolean",
-      "description": "false si no quiere inmovilizar dinero."
-     },
-     "donativo_previsto": {
-      "type": "number",
-      "minimum": 0,
-      "description": "Donativo que quiere hacer con ese dinero."
-     },
-     "presupuesto_donativos": {
-      "type": "number",
-      "minimum": 0,
-      "description": "Lo máximo que donaría."
-     },
-     "parte_hipoteca_conyuge": {
-      "type": "number",
-      "minimum": 0,
-      "maximum": 1,
-      "description": "Parte de la hipoteca que paga el cónyuge (0,5 si la pagan a medias)."
-     },
-     "excluidas": {
-      "type": "array",
-      "items": {
-       "type": "string",
-       "enum": [
-        "amortizar_hipoteca",
-        "plan_pensiones_contribuyente",
-        "plan_pensiones_conyuge",
-        "donativo"
-       ]
-      },
-      "description": "Palancas que el usuario ha descartado."
-     },
-     "modalidades_excluidas": {
-      "type": "array",
-      "items": {
-       "type": "string",
-       "enum": [
-        "plazo",
-        "cuota"
-       ]
-      }
-     },
-     "tributacion_excluida": {
-      "type": "array",
-      "items": {
-       "type": "string",
-       "enum": [
-        "conjunta",
-        "individual"
-       ]
-      },
-      "description": "Formas de declarar que el usuario ha descartado."
-     },
-     "proteger_ayudas": {
-      "type": "boolean",
-      "description": "false para permitir planes que reduzcan una ayuda que hoy le corresponde."
-     },
-     "ejercicio": {
-      "type": "integer",
-      "description": "Año fiscal. Por defecto, el del expediente o el actual."
-     },
-     "datos": {
-      "type": "object",
-      "description": "Cifras fiscales del usuario que añadir o corregir."
-     },
-     "conyuge": {
-      "type": "object",
-      "description": "Cifras fiscales del cónyuge."
-     }
-    }
-   }
-  },
-  {
-   "name": "consultar_luz",
+   "name": "pedir_dato",
    "description": "x",
    "input_schema": {
     "type": "object"

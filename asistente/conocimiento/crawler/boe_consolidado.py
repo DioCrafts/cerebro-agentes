@@ -22,7 +22,7 @@ three tributos with autonomic competence:
 
 from __future__ import annotations
 
-from collections.abc import Generator
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 import json
 import os
@@ -136,18 +136,7 @@ class BOECCAACrawler(scrapy.Spider):
         self._http: list[dict[str, Any]] = []
         self._red = 0
 
-    def start_requests(self) -> Generator[scrapy.Request]:
-        for ccaa_key in self._targets:
-            urls = build_code_urls(ccaa_key, base_url=self.base_url)
-            yield scrapy.Request(
-                urls["pdf"],
-                callback=self.parse_pdf,
-                cb_kwargs={"ccaa_key": ccaa_key, "catalog_url": urls["catalog"]},
-                errback=self.handle_error,
-                dont_filter=True,
-            )
-
-    async def start(self):
+    async def start(self) -> AsyncIterator[scrapy.Request]:
         for ccaa_key in self._targets:
             urls = build_code_urls(ccaa_key, base_url=self.base_url)
             yield scrapy.Request(

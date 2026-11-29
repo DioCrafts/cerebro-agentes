@@ -82,7 +82,12 @@ def test_discover_files_selects_supported_types(tmp_path: Path) -> None:
     assert {Path(n).suffix for n in names} <= set(SUPPORTED_SUFFIXES)
 
 
-def test_load_chunks_maps_loader_output(monkeypatch, tmp_path: Path) -> None:
+def _chunks(processor: DocumentProcessor) -> list[FragmentoRecuperado]:
+    """Every chunk the streaming loader yields for the files the processor discovers."""
+    return [c for _, chunks in processor._iter_chunks_streaming(processor.discover_files()) for c in chunks]
+
+
+def test_streaming_maps_loader_output(monkeypatch, tmp_path: Path) -> None:
     (tmp_path / "doc.pdf").write_bytes(b"%PDF-1.7 fake")
 
     class _FakeLoader:
@@ -90,9 +95,7 @@ def test_load_chunks_maps_loader_output(monkeypatch, tmp_path: Path) -> None:
             return [
                 FragmentoRecuperado(
                     texto="Tipo de IVA general 21%.",
-                    # ``origin.filename`` is what the streaming wrapper uses to
-                    # bucket chunks back to their source file — the real
-                    # Docling output always sets it.
+                    # The real Docling output always carries ``origin.filename``.
                     metadatos={
                         "source": str(tmp_path / "doc.pdf"),
                         "dl_meta": {
@@ -104,7 +107,7 @@ def test_load_chunks_maps_loader_output(monkeypatch, tmp_path: Path) -> None:
             ]
 
     processor = _processor(str(tmp_path))
-    # The new sequential path dispatches through the strategy registry +
+    # The sequential path dispatches through the strategy registry +
     # ``_docling_parse_paths``. We stub the inner Docling call but keep
     # the surrounding ``docling_chunk_metadata`` flattening logic — that
     # is the contract this test pins (raw ``dl_meta`` → flat ``title`` /
@@ -118,15 +121,15 @@ def test_load_chunks_maps_loader_output(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr(dl, "_docling_parse_paths", fake_parse_paths)
     monkeypatch.setattr(dl, "_init_worker", lambda max_tokens: None)
 
-    chunks = processor.load_chunks()
+    chunks = _chunks(processor)
     assert len(chunks) == 1
     assert chunks[0].metadatos["title"] == "IVA"
     assert chunks[0].metadatos["source_url"].endswith("doc.pdf")
     assert chunks[0].texto.startswith("Tipo de IVA")
 
 
-def test_load_chunks_empty_when_no_files(tmp_path: Path) -> None:
-    assert _processor(str(tmp_path)).load_chunks() == []
+def test_streaming_is_empty_when_no_files(tmp_path: Path) -> None:
+    assert _chunks(_processor(str(tmp_path))) == []
 
 
 def test_sin_banner_boe_quita_la_cabecera_del_boe_de_titulos_y_texto():

@@ -84,7 +84,7 @@ def test_la_busqueda_lexica_casa_plurales_y_derivados(tmp_path: Path) -> None:
     assert consulta_fts("deducciones") == '"deducciones"'
 
 
-def test_un_indice_del_esquema_1_se_actualiza_al_abrirlo_para_escribir(tmp_path: Path) -> None:
+def test_un_indice_del_esquema_1_se_actualiza_hasta_el_actual_al_abrirlo_para_escribir(tmp_path: Path) -> None:
     import sqlite_vec
 
     ruta = tmp_path / "viejo.sqlite"
@@ -113,7 +113,7 @@ def test_un_indice_del_esquema_1_se_actualiza_al_abrirlo_para_escribir(tmp_path:
         assert viejo.normas() == []  # no articles table yet: empty, not an error
 
     with IndiceHibrido(ruta) as nuevo:
-        assert nuevo._meta("esquema") == "2"
+        assert nuevo._meta("esquema") == "3"
         assert [a.fragmento.chunk_id for a in nuevo.buscar_lexico("deducción autonómica", k=3)] == ["v-0"]
         # Deleting still works on the rebuilt lexical table.
         assert nuevo.borrar(["v-0"]) == 1 and nuevo.buscar_lexico("deducciones", k=3) == []

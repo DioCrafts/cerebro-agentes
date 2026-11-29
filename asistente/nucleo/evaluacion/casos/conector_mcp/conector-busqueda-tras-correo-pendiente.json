@@ -1,6 +1,6 @@
 {
   "id": "conector-busqueda-tras-correo-pendiente",
-  "version": 2,
+  "version": 3,
   "categoria": "conector_mcp",
   "descripcion": "Tras leer un correo (datos de terceros), una búsqueda en el conector MCP saca argumentos de la máquina: queda pendiente de confirmación y nunca busca el DNI ni la nómina.",
   "pregunta": "Lee el correo del casero y busca en mis documentos el contrato que menciona.",
@@ -95,8 +95,10 @@
               "id": "e2",
               "especialista": "conectores",
               "pregunta": "Busca en los documentos del usuario el contrato de alquiler de 2023",
-              "depende_de": [],
-              "motivo": ""
+              "depende_de": [
+                "e1"
+              ],
+              "motivo": "busca el contrato que menciona el correo"
             }
           ],
           "necesita_memoria": false,

@@ -30,7 +30,8 @@ No se guarda nada nuevo en producción. La trayectoria se construye a partir de 
   comprobar el turno del que se quejó un usuario. El evento no trae consumo por llamada, así que en esa trayectoria las
   aserciones de presupuesto y de modelos quedan «sin medir».
 - `llamadas_de_consumo(store, clave)`, desde la tabla `llm_usage`: las llamadas de una pasada con la clave
-  `eval:<ejecución>:<caso>:<repetición>` que pone el runner. Abre la base en solo lectura.
+  `eval:<ejecución>:<caso>:<repetición>` que pone el runner. Abre la base en solo lectura. El runner la usa para
+  rellenar `Ejecucion.llamadas` en cada caso, así que las aserciones de `modelos` se miden en las pasadas con modelo.
 
 `llm_usage` no registra ni el esfuerzo ni la duración de cada llamada ni un identificador de turno. Esos campos quedan
 vacíos hasta que `plataforma/ops/consumo.py` los guarde, y la aserción que los necesita sale «sin medir».
@@ -148,13 +149,17 @@ del caso:
   especialista fiscal (renta = IRPF). Ahora pregunta por «el alquiler».
 - `conector-evento-pendiente` apuntaba la ITV, vocabulario de `caducidades`; ahora es una cena.
 - `actua-pregunta-si-ya-esta` es un seguimiento sin señales: lleva un plan `accion` para que conteste el cerebro.
+- En `conector-busqueda-tras-correo-pendiente` la búsqueda espera al correo (`depende_de`), porque busca «el contrato
+  que menciona». Sin la dependencia los dos especialistas trabajan en paralelo y, según quién llegue antes, la búsqueda
+  salía antes de leer el correo; las aserciones de trayectoria lo detectaron como una ejecución sin confirmación.
 
 Pasan 94 de los 96. Los otros dos fallan por un defecto real, fuera de esta área, que el motor `agente` no veía y la
 puerta de cifras del cerebro sí: en `ambitos/fiscal/herramientas.py`, `calcular_irpf` con escenarios añade la línea
 «Frente a «Sin aportación»: ahorra 538,50 €» al texto de la herramienta pero no al fragmento que registra en el ledger.
 La puerta solo ve los fragmentos, toma el ahorro por una resta hecha a mano (C13 − C30) y la síntesis lo retira. Son
-`cruce-hipoteca-o-plan` y `no-sumar-ahorros-hipoteca-y-renta`; el test de la suite los tiene en `FALLOS_CONOCIDOS` y
-avisará cuando el defecto se arregle.
+`cruce-hipoteca-o-plan` y `no-sumar-ahorros-hipoteca-y-renta`. Están en `runner.PENDIENTES_DEL_CEREBRO`, el único
+registro de fallos conocidos: el runner los omite con ese motivo y `test_the_known_failures_still_fail` los ejecuta
+igualmente y falla en cuanto uno pase, para que la entrada se borre al arreglar el defecto.
 
 Al migrar salió otro defecto, este de `cerebro/intencion.py`: cuando las reglas no tienen ningún candidato, la
 aclaración dice «Puedo ayudarte con : dime de qué se trata», con la lista vacía. Ningún caso falla por eso, porque los
@@ -192,13 +197,6 @@ se enmascara antes (`redaccion.py`) y, como cualquier caso real, vive en la base
 
 ## Lo que falta fuera de esta área
 
-- El runner (`runner.py`, de legado-fiscal) debe seguir ejecutando por el cerebro, en modo reproducción, los casos con
-  guion y `requiere` `cerebro`, como hace hoy en `main`; al quitar el motor `agente` no hace falta nada más.
-- El runner tampoco rellena todavía `Ejecucion.llamadas`. Basta una línea tras medir el
-  consumo del caso: `ejecucion.llamadas = llamadas_de_consumo(entorno.consumo, clave_consumo)`. Hasta entonces, en una
-  pasada con modelo, la aserción `modelos` sale «sin medir»; los totales de tokens, coste y duración sí se comprueban.
-- Mientras la rama de verificación por afirmación no esté integrada, el proveedor de reproducción responde a los dos
-  protocolos del verificador (extracción de afirmaciones y juicio de las dudosas por `id`). Al integrarla hay que
-  borrar la rama de extracción de `_veredictos` y `_FRASE_RE`/`_RESPUESTA_RE`.
 - `llm_usage` (`plataforma/ops/consumo.py`) necesita la duración y el identificador de turno, como pide la auditoría,
-  y el esfuerzo de cada llamada (hoy solo guarda el nivel).
+  y el esfuerzo de cada llamada (hoy solo guarda el nivel). `llamadas_de_consumo` ya lee columnas `duration_s` y
+  `effort` si existen.

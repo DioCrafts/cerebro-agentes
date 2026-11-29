@@ -30,7 +30,7 @@ def suite_copia(tmp_path: Path) -> Path:
     destino = tmp_path / "casos"
     destino.mkdir()
     shutil.copy(s.CASOS_DIR / "suite.json", destino / "suite.json")
-    for nombre in ("modulo/hipoteca-proxima-cuota.json", "confirmacion_actua/actua-baja-queda-pendiente.json"):
+    for nombre in ("modulo/hipoteca-proxima-cuota.json", "calculo_fiscal/modelo-303-trimestre.json"):
         (destino / nombre).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(s.CASOS_DIR / nombre, destino / nombre)
     return destino

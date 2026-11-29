@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from asistente.nucleo.cerebro.contrato import InformeCerebro, Intencion, ResumenInforme
+from asistente.nucleo.evaluacion import runner
 from asistente.nucleo.evaluacion import suite as s
 from asistente.nucleo.evaluacion.cifras import CalculoError, aparece, calcular_cifra, numero, valor_de_cifra
 from asistente.nucleo.evaluacion.modelos import (
@@ -21,7 +22,7 @@ from asistente.nucleo.evaluacion.modelos import (
     LlamadaRegistrada,
     PasoGuion,
 )
-from asistente.nucleo.evaluacion.runner import Entorno, evaluar, proveedor_reproduccion
+from asistente.nucleo.evaluacion.runner import PENDIENTES_DEL_CEREBRO, Entorno, evaluar, proveedor_reproduccion
 from asistente.plataforma.ops.consumo import ConsumoStore
 
 
@@ -62,29 +63,17 @@ def test_no_expected_figure_is_written_by_hand(casos: list[CasoEvaluacion]) -> N
                 assert calcular_cifra(exp.calculo, caso.expediente) == exp.calculo.registrada, caso.id
 
 
-# Cases that fail in the replay for a real defect outside the evaluation, each with the failure it must show. When
-# the defect is fixed the case passes and this test says so: take it out of here.
-FALLOS_CONOCIDOS = {
-    # ambitos/fiscal/herramientas.py adds «Frente a «Sin aportación»: ahorra X €» to the tool's text but not to the
-    # fragment it registers, so the brain's figures gate (and the verifier) cannot see where the saving comes from: it
-    # takes it for a difference made by hand and the synthesis withdraws it.
-    "cruce-hipoteca-o-plan": "falta la cifra «ahorro_irpf»",
-    "no-sumar-ahorros-hipoteca-y-renta": "falta la cifra «ahorro_irpf»",
-}
-
-
 def test_the_whole_suite_replays_without_a_model(casos: list[CasoEvaluacion], tmp_path: Path) -> None:
     informe = evaluar(casos, _variante(), _entorno(tmp_path), config=s.cargar_config(), suite_huella=s.huella_suite())
     fallidos = {r.id: r.fallos for r in informe.casos if not r.aprobado and not r.omitido}
-    assert set(fallidos) == set(FALLOS_CONOCIDOS), fallidos
-    for caso_id, fallo in FALLOS_CONOCIDOS.items():
-        assert any(fallo in f for f in fallidos[caso_id]), fallidos[caso_id]
-    assert informe.modo == "reproduccion"
-    # Exactly the cases without a script are left out (they run with a model), each with its reason. The proactive
-    # pass needs no script: it runs model-free (its deterministic rendering behind the same gate) and passes.
+    assert not fallidos
+    assert informe.resumen.tasa == 1.0 and informe.modo == "reproduccion"
+    # Exactly the cases without a script (they run with a model) and the known failures are left out, each with its
+    # reason. The proactive pass needs no script: it runs model-free (its deterministic rendering behind the same
+    # gate) and passes.
     omitidos = {r.id for r in informe.casos if r.omitido}
     repaso = {c.id for c in casos if "repaso" in c.requiere}
-    assert omitidos == {c.id for c in casos if c.guion is None} - repaso
+    assert omitidos == ({c.id for c in casos if c.guion is None} - repaso) | set(PENDIENTES_DEL_CEREBRO)
     assert repaso and all(r.aprobado for r in informe.casos if r.id in repaso)
     assert all(r.motivo_omision for r in informe.casos if r.omitido)
     actua = next(r for r in informe.casos if r.id == "actua-baja-queda-pendiente")
@@ -93,6 +82,19 @@ def test_the_whole_suite_replays_without_a_model(casos: list[CasoEvaluacion], tm
     assert any(
         c.agente == "especialista_luz" and c.herramienta == "luz_calcular_factura" for c in luz.ejecucion.herramientas
     )
+
+
+def test_the_known_failures_still_fail(
+    casos: list[CasoEvaluacion], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The runner leaves them out; run them anyway: when one passes, its defect is fixed and its entry must go.
+    monkeypatch.setattr(runner, "PENDIENTES_DEL_CEREBRO", {})
+    pendientes = [c for c in casos if c.id in PENDIENTES_DEL_CEREBRO]
+    assert len(pendientes) == len(PENDIENTES_DEL_CEREBRO)
+    informe = evaluar(pendientes, _variante(), _entorno(tmp_path), config=s.cargar_config(), suite_huella="x")
+    aprobados = [r.id for r in informe.casos if r.aprobado]
+    assert not aprobados, f"ya pasan: quítalos de runner.PENDIENTES_DEL_CEREBRO: {aprobados}"
+    assert all(any("ahorro_irpf" in f for f in r.fallos) for r in informe.casos)
 
 
 def _variante():  # type: ignore[no-untyped-def]

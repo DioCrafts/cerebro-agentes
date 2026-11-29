@@ -14,6 +14,8 @@ Hybrid, cheapest first:
    * greetings, thanks and «¿qué puedes hacer?» → ``charla``;
    * tasks and reminders anywhere, or an imperative at the start («prepara…», «da de baja…») → ``accion`` (a
      question like «¿cuándo se presenta…?» is not an order);
+   * an order that names what exactly one active module's acting tools do (``…_dar_de_baja`` and «da de baja el
+     gimnasio») goes to that module, even when a switched-off module's vocabulary matched it too;
    * a short follow-up («¿y en 2024?», «sí, úsalo») with no signal of its own inherits the previous question's
      route, so an answer to the assistant's question reaches the specialist who asked it.
 
@@ -33,6 +35,12 @@ Hybrid, cheapest first:
    disagree). Below the brain's threshold the result is a clarification: ONE question to the user (``aclaracion``,
    no encargos) instead of a guess.
 
+4. **Difficulty** (:func:`senales_de_dificultad`): cheap signals of how hard the turn is — the plan's domains, the
+   taxes and autonomous communities named (and the case's), a year before the norm in force, terms that point to
+   norms that may disagree or to several scenarios, and the intent's confidence. ``agent/enrutado.py`` scores them
+   (:func:`~asistente.nucleo.agent.enrutado.evaluar_dificultad`) into a level with its reason, kept in
+   :attr:`Comprension.dificultad`. It routes the turn only while a routing profile is active.
+
 Nothing here raises on bad input or a failing model: understanding degrades to rules, then to a clarification.
 """
 
@@ -40,6 +48,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import date
 from functools import lru_cache
 import json
 import logging
@@ -50,6 +59,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import ValidationError
 
 from asistente.conocimiento.llm.security import neutralizar_inyeccion
+from asistente.nucleo.agent.enrutado import Dificultad, SenalesDificultad, evaluar_dificultad
 from asistente.nucleo.cerebro.contrato import (
     CLAVE_FISCAL,
     MAX_ENCARGOS,
@@ -97,18 +107,31 @@ class FichaEspecialista:
     descripcion: str
     etiquetas: tuple[str, ...] = ()  # labels of the module's own facts («Potencia contratada»…)
     hechos: tuple[str, ...] = ()  # names of the module's own facts (a prior when the case has them)
+    # Words of the names of the module's tools that act outside the app (``efecto="actua"``), without the module
+    # prefix: ``prueba_actua_dar_de_baja`` → «baja». An order that names one of them is something it can do.
+    acciones: tuple[str, ...] = ()
 
     @classmethod
     def de(cls, especialista: Any, modulo: Any | None = None) -> FichaEspecialista:
         """From a ``contrato.Especialista`` (and its module, when there is one)."""
         hechos = tuple(getattr(modulo, "hechos", ()) or ()) if modulo is not None else ()
+        herramientas = tuple(getattr(modulo, "herramientas", ()) or ()) if modulo is not None else ()
         clave = str(especialista.clave)
+        acciones: dict[str, None] = {}
+        for herramienta in herramientas:
+            if getattr(herramienta, "efecto", "lectura") != "actua":
+                continue
+            nombre = str(getattr(getattr(herramienta, "spec", None), "name", "")).removeprefix(f"{clave}_")
+            for palabra in plano(nombre.replace("_", " ")).split():
+                if len(palabra) >= 4 and palabra not in _STOP:
+                    acciones.setdefault(palabra, None)
         return cls(
             clave=clave,
             nombre=str(getattr(especialista, "nombre", clave)),
             descripcion=" ".join(str(getattr(especialista, "descripcion", "")).split()),
             etiquetas=tuple(str(getattr(h, "etiqueta", "")) for h in hechos if getattr(h, "etiqueta", "")),
             hechos=tuple(str(h.nombre) for h in hechos if str(getattr(h, "nombre", "")).startswith(f"{clave}_")),
+            acciones=tuple(acciones),
         )
 
 
@@ -419,6 +442,8 @@ class Comprension:
     modelo_consultado: bool = False
     motivo: str = ""
     uso: dict[str, int] = field(default_factory=dict)
+    # How hard the turn is, with its reason (agent/enrutado.py): what routes it when a routing profile is active.
+    dificultad: Dificultad | None = None
 
 
 def _confianza(top: float, segundo: float) -> float:
@@ -591,6 +616,20 @@ def por_reglas(
         tipo: TipoIntencion = "accion" if s.accion else "ambito"
         confianza = _confianza(top, segundo)
         return s, _Regla(intencion(tipo, [top_clave], confianza), [top_clave], respaldo, "un ámbito claro")
+
+    # An order that only one active module can carry out: words of its acting tools are in the message («da de baja
+    # el gimnasio» and a module with a ``…_dar_de_baja`` tool) and no other active domain is strong. It goes to that
+    # module even when a switched-off module's vocabulary matched too: the active one can do it.
+    if s.accion == "imperativo":
+        palabras = set(plano(consulta).split())
+        capaces = {f.clave: sorted(palabras.intersection(f.acciones)) for f in fichas}
+        capaces = {clave: nombradas for clave, nombradas in capaces.items() if nombradas}
+        if len(capaces) == 1 and set(fuertes) <= set(capaces):
+            clave, nombradas = next(iter(capaces.items()))
+            s.coincidencias.setdefault(clave, []).extend(f"acción: {p}" for p in nombradas)
+            return s, _Regla(
+                intencion("accion", [clave], 0.75), [clave], respaldo, "orden que solo puede cumplir un módulo activo"
+            )
 
     if not candidatos and s.inactivos and max(s.inactivos.values()) >= UMBRAL_DOMINIO:
         clave_off = max(s.inactivos.items(), key=lambda par: par[1])[0]
@@ -819,6 +858,188 @@ def _con_aclaracion(
     )
 
 
+# --------------------------------------------------------------------------------------------------------------
+# Difficulty signals (the criterion itself lives in agent/enrutado.py: evaluar_dificultad)
+# --------------------------------------------------------------------------------------------------------------
+
+# Taxes, by the name the trace shows. A term is a whole word; «*» matches any ending. Only unambiguous names: a bare
+# «renta» or «plusvalía» says nothing about which tax (benefits, IRPF gains…).
+_TRIBUTOS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("IRPF", ("irpf", "impuesto sobre la renta", "declaracion de la renta", "renta de las personas fisicas")),
+    ("IVA", ("iva", "impuesto sobre el valor anadido")),
+    ("Sociedades", ("impuesto de sociedades", "impuesto sobre sociedades")),
+    ("Patrimonio", ("impuesto de patrimonio", "impuesto sobre el patrimonio", "impuesto del patrimonio")),
+    ("Grandes fortunas", ("grandes fortunas",)),
+    ("ISD", ("isd", "sucesiones", "impuesto de donaciones", "impuesto sobre donaciones", "herencia*", "hered*")),
+    ("ITP-AJD", ("itp", "ajd", "transmisiones patrimoniales", "actos juridicos documentados")),
+    ("IRNR", ("irnr", "no residentes", "renta de no residentes")),
+    ("IBI", ("ibi", "impuesto de bienes inmuebles", "impuesto sobre bienes inmuebles")),
+    ("Plusvalía municipal", ("plusvalia municipal", "iivtnu", "incremento de valor de los terrenos")),
+    ("IAE", ("iae", "impuesto de actividades economicas", "impuesto sobre actividades economicas")),
+    ("IVTM", ("ivtm", "impuesto de circulacion", "impuesto de vehiculos")),
+)
+
+# Autonomous communities (and the two cities), by name; the foral ones have their own tax law.
+_COMUNIDADES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("Andalucía", ("andalucia", "andaluz*", "sevilla", "malaga")),
+    ("Aragón", ("aragon", "zaragoza")),
+    ("Asturias", ("asturias", "principado de asturias")),
+    ("Illes Balears", ("baleares", "illes balears", "islas baleares", "mallorca")),
+    ("Canarias", ("canarias", "islas canarias", "tenerife", "gran canaria")),
+    ("Cantabria", ("cantabria",)),
+    ("Castilla y León", ("castilla y leon",)),
+    ("Castilla-La Mancha", ("castilla la mancha",)),
+    ("Cataluña", ("cataluna", "catalunya", "barcelona")),
+    ("Comunitat Valenciana", ("comunidad valenciana", "comunitat valenciana", "valencia", "alicante")),
+    ("Extremadura", ("extremadura",)),
+    ("Galicia", ("galicia",)),
+    ("Madrid", ("madrid", "comunidad de madrid")),
+    ("Región de Murcia", ("murcia", "region de murcia")),
+    ("Navarra", ("navarra", "comunidad foral de navarra")),
+    (
+        "País Vasco",
+        ("pais vasco", "euskadi", "alava", "araba", "gipuzkoa", "guipuzcoa", "bizkaia", "vizcaya", "bilbao"),
+    ),
+    ("La Rioja", ("la rioja",)),
+    ("Ceuta", ("ceuta",)),
+    ("Melilla", ("melilla",)),
+)
+_FORALES = frozenset({"Navarra", "País Vasco"})
+
+# Norms that may disagree: case law, administrative doctrine, prevalence, double taxation.
+_CONFLICTO = (
+    "contradic*",
+    "sentencia*",
+    "jurisprudencia",
+    "supremo",
+    "tribunal constitucional",
+    "teac",
+    "tear",
+    "tribunal economico administrativo",
+    "consulta vinculante",
+    "consultas vinculantes",
+    "doctrina",
+    "prevalec*",
+    "colision",
+    "choca*",
+    "incompatib*",
+    "doble imposicion",
+    "convenio de doble",
+    "discrepa*",
+    "criterio de hacienda",
+    "criterio de la aeat",
+    "inconstitucional*",
+)
+
+# Wording that points to an older version of the norm than the one in force.
+_NORMA_ANTERIOR = (
+    "transitori*",
+    "derogad*",
+    "antes de la reforma",
+    "ley anterior",
+    "normativa anterior",
+    "redaccion anterior",
+    "norma vigente entonces",
+    "vigente en aquel",
+    "vigente en ese",
+    "prescri*",
+)
+
+# Several calculations compared in one answer.
+_ESCENARIOS = (
+    "conjunta o individual",
+    "individual o conjunta",
+    "compar*",
+    "que me conviene",
+    "me conviene mas",
+    "que conviene mas",
+    "que sale mejor",
+    "sale mas a cuenta",
+    "mejor opcion",
+    "escenario*",
+    "simula*",
+    "alternativa*",
+    "en vez de",
+    "en lugar de",
+    "diferencia entre",
+)
+
+# A year the case refers to: after a word that dates it, never an amount («2000 euros»).
+_ANIO = re.compile(
+    r"(?<![a-z0-9ñ])(?:en|de|del|desde|hasta|ejercicio|ano|campana|periodo|durante|antes de)\s+(?:el\s+)?"
+    r"((?:19[89]|20[0-9])[0-9])(?![a-z0-9ñ])(?!\s*(?:euros?|eur|€))"
+)
+
+
+@lru_cache(maxsize=1)
+def _patrones_dificultad() -> dict[str, Any]:
+    def compilar(terminos: Iterable[str]) -> tuple[tuple[str, re.Pattern[str]], ...]:
+        return tuple((t, _patron(plano_termino(t))) for t in terminos)
+
+    return {
+        "tributos": tuple((nombre, compilar(ts)) for nombre, ts in _TRIBUTOS),
+        "comunidades": tuple((nombre, compilar(ts)) for nombre, ts in _COMUNIDADES),
+        "conflicto": compilar(_CONFLICTO),
+        "norma_anterior": compilar(_NORMA_ANTERIOR),
+        "escenarios": compilar(_ESCENARIOS),
+    }
+
+
+def _nombrados(texto: str, tabla: Iterable[tuple[str, tuple[tuple[str, re.Pattern[str]], ...]]]) -> list[str]:
+    return [nombre for nombre, patrones in tabla if any(p.search(texto) for _, p in patrones)]
+
+
+def _terminos(texto: str, patrones: Iterable[tuple[str, re.Pattern[str]]]) -> list[str]:
+    """The words of the text each term matched («prevalec*» → «prevalece»), once each, in table order."""
+    vistos: dict[str, None] = {}
+    for _, patron in patrones:
+        encontrado = patron.search(texto)
+        if encontrado:
+            vistos.setdefault(encontrado.group(0), None)
+    return list(vistos)
+
+
+def _comunidad_del_caso(case: CaseState | None) -> list[str]:
+    if case is None:
+        return []
+    valores = [str(h.value) for h in case.facts if h.name == "comunidad_autonoma" and isinstance(h.value, str)]
+    return _nombrados(" ".join(plano(v) for v in valores), _patrones_dificultad()["comunidades"])
+
+
+def senales_de_dificultad(
+    consulta: str,
+    comprension: Comprension,
+    *,
+    case: CaseState | None = None,
+    hoy: date | None = None,
+) -> SenalesDificultad:
+    """The cheap signals of this turn's difficulty: the plan, the rules' signals and plain patterns over the text.
+
+    Domains are the plan's specialists (or, with no plan yet, the rules' candidates); the case adds its
+    autonomous community and tax year. No model is called.
+    """
+    texto = plano(consulta[:_MAX_PREGUNTA])
+    patrones = _patrones_dificultad()
+    intencion = comprension.intencion
+    dominios = list(dict.fromkeys(e.especialista for e in intencion.encargos)) or comprension.senales.candidatos()
+    comunidades = list(dict.fromkeys([*_nombrados(texto, patrones["comunidades"]), *_comunidad_del_caso(case)]))
+    anios = [int(a) for a in _ANIO.findall(texto)]
+    if case is not None and re.fullmatch(r"(19|20)\d\d", case.tax_period.strip()):
+        anios.append(int(case.tax_period.strip()))
+    return SenalesDificultad(
+        dominios=tuple(dominios),
+        tributos=tuple(_nombrados(texto, patrones["tributos"])),
+        comunidades=tuple(comunidades),
+        forales=tuple(c for c in comunidades if c in _FORALES),
+        anios=tuple(dict.fromkeys(anios)),
+        norma_anterior=tuple(_terminos(texto, patrones["norma_anterior"])),
+        conflicto=tuple(_terminos(texto, patrones["conflicto"])),
+        escenarios=tuple(_terminos(texto, patrones["escenarios"])),
+        confianza=intencion.confianza,
+        anio_actual=(hoy or date.today()).year,
+    )
+
+
 class Entendimiento:
     """Understanding for one set of active specialists. :meth:`entender` never raises."""
 
@@ -830,6 +1051,7 @@ class Entendimiento:
         umbral: float = UMBRAL_POR_DEFECTO,
         usar_modelo: bool = True,
         vocab: Vocabulario | None = None,
+        hoy: Callable[[], date] | None = None,
     ) -> None:
         self._fichas = list(fichas)
         self._por_clave = {f.clave: f for f in self._fichas}
@@ -837,6 +1059,7 @@ class Entendimiento:
         self._umbral = umbral
         self._usar_modelo = usar_modelo
         self._vocab = vocab or vocabulario()
+        self._hoy = hoy
 
     def entender(
         self,
@@ -844,6 +1067,26 @@ class Entendimiento:
         *,
         chat_history: Sequence[Mapping[str, Any]] | None = None,
         case: CaseState | None = None,
+    ) -> Comprension:
+        """The plan for ``consulta`` with the turn's difficulty and its reason (logged and kept in the result)."""
+        comprension = self._comprender(consulta, chat_history=chat_history, case=case)
+        hoy = self._hoy() if self._hoy is not None else None
+        try:
+            comprension.dificultad = evaluar_dificultad(
+                senales_de_dificultad(consulta, comprension, case=case, hoy=hoy)
+            )
+        except ValueError:  # an invalid LLM_DIFICULTAD_FIJA: the turn goes on without a difficulty, loudly
+            logger.exception("turn difficulty not computed")
+            return comprension
+        logger.info("turn difficulty: %s", comprension.dificultad.motivo)
+        return comprension
+
+    def _comprender(
+        self,
+        consulta: str,
+        *,
+        chat_history: Sequence[Mapping[str, Any]] | None,
+        case: CaseState | None,
     ) -> Comprension:
         s, regla = por_reglas(consulta, self._fichas, chat_history=chat_history, case=case, vocab=self._vocab)
         if regla.intencion is not None:
@@ -928,6 +1171,7 @@ __all__ = [
     "plano",
     "por_reglas",
     "senales",
+    "senales_de_dificultad",
     "validar_del_modelo",
     "vocabulario",
 ]

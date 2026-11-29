@@ -1,16 +1,17 @@
 from fastapi.testclient import TestClient
 
-from asistente.nucleo.agent.agent import TaxAgent
 from asistente.nucleo.agent.providers.base import ProviderError
 from asistente.plataforma.api.api import app, get_agent
 from asistente.plataforma.api.sse import leer_eventos
-from .fakes import FakeSearcher, ScriptedProvider, corpus, text_turn, tool_turn, verdict
+from tests.cerebro.fakes import cerebro
+from .fakes import ScriptedProvider, text_turn, tool_turn, verdict
 
 client = TestClient(app)
 
 
 def _override(provider: ScriptedProvider) -> None:
-    app.dependency_overrides[get_agent] = lambda: TaxAgent(provider=provider, searcher=FakeSearcher(corpus()))
+    """The brain, its tax specialist scripted (a tax question goes straight to it: paso directo)."""
+    app.dependency_overrides[get_agent] = lambda: cerebro(fiscal=provider, modelo_intencion=False)
 
 
 def teardown_function() -> None:
@@ -28,7 +29,9 @@ def test_agent_endpoint_returns_verified_answer_with_citations_and_trace() -> No
         )
     )
 
-    response = client.post("/agent", json={"query": "¿Plazo para reinvertir?"})
+    response = client.post(
+        "/agent", json={"query": "¿Qué plazo tengo para reinvertir en vivienda habitual a efectos del IRPF?"}
+    )
 
     assert response.status_code == 200
     body = response.json()
@@ -65,7 +68,7 @@ def test_agent_endpoint_persists_case_changes_and_audits() -> None:
         )
     )
 
-    response = client.post("/agent", json={"query": "Vivo en Madrid", "case_id": case_id})
+    response = client.post("/agent", json={"query": "Vivo en Madrid, ¿dónde presento el IRPF?", "case_id": case_id})
 
     assert response.status_code == 200
     body = response.json()
@@ -90,7 +93,7 @@ def test_agent_endpoint_errors() -> None:
             raise ProviderError("Claude: credenciales no válidas")
 
     _override(Failing([]))
-    failed = client.post("/agent", json={"query": "¿IVA?"})
+    failed = client.post("/agent", json={"query": "¿Qué tipo de IVA lleva el pan?"})
     # The provider's own text goes to the log, the user reads a fixed message (docs/seguridad.md, S-11).
     assert failed.status_code == 503 and "credenciales" not in failed.json()["detail"]
     assert "el modelo no ha respondido" in failed.json()["detail"]
@@ -117,7 +120,10 @@ def test_agent_endpoint_returns_case_obligations_after_rules_run() -> None:
         )
     )
 
-    body = client.post("/agent", json={"query": "Trabajo en España en 2025", "case_id": case_id}).json()
+    body = client.post(
+        "/agent",
+        json={"query": "Trabajo en España en 2025, ¿tengo que hacer la declaración del IRPF?", "case_id": case_id},
+    ).json()
 
     assert [o["obligation_id"] for o in body["obligations"]] == ["obl_irpf_candidate"]
     assert body["obligations"][0]["due_date"] == "2026-06-30"
@@ -143,10 +149,13 @@ def test_agent_stream_emits_progress_then_one_result() -> None:
         )
     )
 
-    events = _stream({"query": "¿Plazo para reinvertir?"})
+    events = _stream({"query": "¿Qué plazo tengo para reinvertir en vivienda habitual a efectos del IRPF?"})
 
     progress = [e["data"] for e in events if e["event"] == "progress"]
+    # The brain's plan, then the tax specialist's run (paso directo) between its start and its end.
     assert [p["type"] for p in progress] == [
+        "plan",
+        "especialista",
         "thinking",
         "tool_call",
         "tool_result",
@@ -154,16 +163,19 @@ def test_agent_stream_emits_progress_then_one_result() -> None:
         "text_delta",
         "text_delta",
         "verifying",
+        "especialista",
     ]
+    assert progress[0]["intencion"]["encargos"][0]["especialista"] == "fiscal"
+    assert (progress[1]["estado"], progress[-1]["estado"]) == ("start", "done")
     # The draft answer is streamed chunk by chunk before it is verified.
-    assert progress[4]["text"] + progress[5]["text"] == "El plazo es de dos años [F2]."
-    assert progress[1] == {
+    assert progress[6]["text"] + progress[7]["text"] == "El plazo es de dos años [F2]."
+    assert progress[3] == {
         "type": "tool_call",
         "tool": "buscar_fuentes",
         "arguments": {"consulta": "plazo reinversión"},
     }
-    assert progress[2]["summary"].startswith("3 fragmentos")
-    assert progress[6] == {"type": "verifying", "citations": 1}
+    assert progress[4]["summary"].startswith("3 fragmentos")
+    assert progress[8] == {"type": "verifying", "citations": 1}
 
     assert [e["event"] for e in events if e["event"] != "progress"] == ["result"]
     result = events[-1]["data"]
@@ -177,7 +189,7 @@ def test_agent_stream_reports_provider_failure_as_terminal_error_line() -> None:
             raise ProviderError("Claude: límite de peticiones alcanzado")
 
     _override(Failing([]))
-    events = _stream({"query": "¿IVA?"})
+    events = _stream({"query": "¿Qué tipo de IVA lleva el pan?"})
     assert events[-1]["event"] == "error"
     assert events[-1]["data"]["status"] == 503 and "límite" not in events[-1]["data"]["detail"]
     assert "el modelo no ha respondido" in events[-1]["data"]["detail"]
@@ -205,7 +217,10 @@ def test_agent_response_exposes_case_facts_and_user_can_delete_one() -> None:
             [verdict("pregunta_aclaratoria")],
         )
     )
-    body = client.post("/agent", json={"query": "Trabajo en España en 2025", "case_id": case_id}).json()
+    body = client.post(
+        "/agent",
+        json={"query": "Trabajo en España en 2025, ¿tengo que hacer la declaración del IRPF?", "case_id": case_id},
+    ).json()
     assert {f["name"] for f in body["facts"]} == {
         "residencia_fiscal",
         "periodo_fiscal",

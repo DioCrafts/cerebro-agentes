@@ -138,8 +138,8 @@ def planificar(provider: LLMProvider, query: str, case: CaseState | None) -> Pla
 
 
 class LockedSearcher:
-    """Serialises corpus searches: the embedder and the reranker are not safe to
-    call from two threads, while the researchers' LLM calls are."""
+    """Serialises corpus searches: the embedder is not safe to call from two
+    threads, while the researchers' LLM calls are."""
 
     def __init__(self, inner: CorpusSearcher) -> None:
         self._inner = inner

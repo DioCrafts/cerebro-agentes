@@ -66,9 +66,10 @@ def test_a_model_run_is_metered_and_reported(casos: list[CasoEvaluacion], tmp_pa
     assert informe.modo == "modelo" and (informe.proveedor, informe.modelo) == ("reproduccion", "claude-opus-5-5")
     assert informe.resumen.total == 5 and informe.resumen.aprobados == 4
     assert informe.resumen.coste_usd > 0
-    # The scripted verifier reports no usage: each call is counted without cost (a lower bound, said so). It runs on
-    # every answer that cites a source, so not on the case that answers «No lo sé.».
-    assert informe.resumen.llamadas_sin_coste == 4 and "cota inferior" in formatear(informe)
+    # The scripted verifier's judge reports no usage: its calls are counted without cost (a lower bound, said so).
+    # It is asked only about doubtful claims, so not on every case.
+    sin_coste = informe.resumen.llamadas_sin_coste
+    assert 0 < sin_coste < informe.resumen.llamadas_modelo and "cota inferior" in formatear(informe)
     assert all(r.ejecucion.coste_usd and r.ejecucion.llamadas_modelo >= 2 for r in informe.casos)
     assert informe.resumen.por_categoria["modulo"].tasa == pytest.approx(2 / 3, abs=1e-3)
     assert informe.huellas_prompts["agente"] and informe.prompts["agente"] == VARIANTE_BASE.prompts["agente"]
@@ -78,7 +79,7 @@ def test_a_model_run_is_metered_and_reported(casos: list[CasoEvaluacion], tmp_pa
     entorno = _entorno(tmp_path, {})
     _run(casos[:1], VARIANTE_BASE, entorno)
     propositos = {a.clave for a in entorno.consumo.resumen(desde=hoy_madrid(), hasta=hoy_madrid()).por_proposito}
-    assert {"agente", "verificador"} <= propositos
+    assert {"agente", "verificador:juez"} <= propositos
     texto = formatear(informe)
     assert "caducidades-dni" in texto and "Coste:" in texto and "(crítica)" in texto
 

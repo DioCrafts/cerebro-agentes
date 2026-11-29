@@ -1,18 +1,18 @@
 """El buscador del corpus que usa el agente, sobre ``IndiceHibrido`` (un fichero SQLite).
 
-Dos etapas. La primera trae ``first_stage_k`` candidatos: con ``BM25_ENABLED`` es híbrida, una fusión RRF del
-ranking denso (``sqlite-vec``) y del léxico (FTS5) con los pesos ``BM25_DENSE_WEIGHT`` / ``BM25_BM25_WEIGHT``;
-sin él, solo densa. La segunda, si hay reranker, los reordena y se queda con los ``k`` primeros. El texto
-recuperado se sanea antes de devolverlo, porque es entrada no fiable para el modelo.
+Una sola etapa: con ``BM25_ENABLED`` es híbrida, una fusión RRF del ranking denso (``sqlite-vec``) y del léxico
+(FTS5) con los pesos ``BM25_DENSE_WEIGHT`` / ``BM25_BM25_WEIGHT``; sin él, solo densa. Se devuelven los ``k``
+primeros. El texto recuperado se sanea antes de devolverlo, porque es entrada no fiable para el modelo.
 
-Entre las dos etapas va la vigencia. Los artículos indexados por bloques del BOE llevan desde cuándo rige su
+Antes del corte va la vigencia. Los artículos indexados por bloques del BOE llevan desde cuándo rige su
 texto y, si ya no rige, hasta cuándo. Sin fecha, la búsqueda devuelve solo lo que está en vigor hoy. Con
 ``filters.vigente_en`` devuelve la ley tal como estaba ese día: el fragmento de un artículo reformado después se
 cambia por la versión que regía entonces, leída de la tabla de preceptos del índice, y el de un artículo que aún
 no existía se descarta.
 
 El buscador da también la lectura por identificador que usan las herramientas del agente: un artículo entero en
-una fecha (``leer_precepto``), el índice de una norma (``indice_de_norma``) y las normas disponibles (``normas``).
+una fecha (``leer_precepto``), el índice de una norma (``indice_de_norma``), las normas disponibles (``normas``) y
+el grafo de la norma (``navegador``: remisiones, desarrollo reglamentario, doctrina y búsqueda literal).
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from typing import Any
 
 from asistente.conocimiento.fragmento import FragmentoRecuperado
 from asistente.conocimiento.indice.almacen import Acierto, IndiceHibrido, NormaIndexada, Precepto
+from asistente.conocimiento.indice.grafo import NavegadorNorma
 
 logger = logging.getLogger(__name__)
 
@@ -46,8 +47,6 @@ class SqliteCorpusSearcher:
         indice: IndiceHibrido,
         embeddings: Any,
         *,
-        reranker: Any | None = None,
-        first_stage_k: int = 30,
         hibrido: bool = False,
         peso_denso: float = 1.0,
         peso_lexico: float = 1.0,
@@ -56,13 +55,12 @@ class SqliteCorpusSearcher:
         self._max_por_articulo = max_por_articulo
         self._indice = indice
         self._embeddings = embeddings
-        self._reranker = reranker
-        self._first_stage_k = first_stage_k
         self._hibrido = hibrido
         self._peso_denso = peso_denso
         self._peso_lexico = peso_lexico
-        # UN cerrojo para todos los que llaman (el agente, los hilos del investigador, el consejo): el embedder y
-        # el reranker no admiten dos hilos a la vez, y el buscador es compartido por todo el proceso.
+        self._navegador: NavegadorNorma | None = None
+        # UN cerrojo para todos los que llaman (el agente, los hilos del investigador, el consejo): el embedder no
+        # admite dos hilos a la vez, y el buscador es compartido por todo el proceso.
         self._cerrojo = threading.Lock()
 
     @property
@@ -82,16 +80,9 @@ class SqliteCorpusSearcher:
             # abstiene en las preguntas de normativa) y el resto de especialistas sigue disponible.
             logger.warning("No hay índice del corpus en %s: se busca sin corpus.", ruta)
             return SinCorpus()
-        reranker = None
-        if settings.RERANKER_ENABLED:
-            from asistente.conocimiento.llm.reranker import desde_ajustes
-
-            reranker = desde_ajustes()
         return cls(
             IndiceHibrido(ruta),
             create_embeddings(),
-            reranker=reranker,
-            first_stage_k=settings.RERANKER_FIRST_STAGE_K,
             hibrido=settings.BM25_ENABLED,
             peso_denso=settings.BM25_DENSE_WEIGHT,
             peso_lexico=settings.BM25_BM25_WEIGHT,
@@ -132,7 +123,7 @@ class SqliteCorpusSearcher:
         return docs[:cupo]
 
     def primera_etapa(self, query: str, profundidad: int) -> list[FragmentoRecuperado]:
-        """Los ``profundidad`` primeros candidatos de la primera etapa, sin reranker ni filtros (diagnóstico)."""
+        """Los ``profundidad`` primeros candidatos del ranking, sin filtros (diagnóstico)."""
         with self._cerrojo:
             return self._candidatos(query, profundidad, profundidad, None, None)
 
@@ -140,19 +131,16 @@ class SqliteCorpusSearcher:
         from asistente.conocimiento.llm.security import sanitize_context_documents
         from asistente.nucleo.agent.search import build_filter_predicate
 
-        first_stage_k = max(k, self._first_stage_k) if self._reranker is not None else k
-        profundidad = first_stage_k
+        profundidad = k
         predicado = None
         fecha = getattr(filters, "vigente_en", None)
         if not filters.is_empty():
             predicado = build_filter_predicate(filters)
-            profundidad = max(first_stage_k * 20, PROFUNDIDAD_CON_FILTRO)
+            profundidad = max(k * 20, PROFUNDIDAD_CON_FILTRO)
         with self._cerrojo:
-            docs = self._candidatos(query, first_stage_k, profundidad, fecha, predicado)
-            if self._reranker is not None and docs:
-                docs = list(self._reranker.reordenar(docs, query))
+            docs = self._candidatos(query, k, profundidad, fecha, predicado)
         # El texto recuperado es entrada no fiable para el modelo: se limpia el señuelo de inyección.
-        return list(sanitize_context_documents(list(docs[:k])))
+        return list(sanitize_context_documents(docs))
 
     def _sin_repetir_articulo(self, docs: list[FragmentoRecuperado]) -> list[FragmentoRecuperado]:
         """``docs`` en su orden, con a lo sumo ``max_por_articulo`` fragmentos de cada artículo (los mejor
@@ -243,6 +231,12 @@ class SqliteCorpusSearcher:
         if articulo is not None:
             return self._indice.versiones(norma_id, numero=articulo)
         return self._indice.versiones(norma_id, titulo=disposicion) if disposicion is not None else []
+
+    def navegador(self) -> NavegadorNorma:
+        """El grafo de la norma de este índice: remisiones, desarrollo, doctrina y búsqueda literal."""
+        if self._navegador is None:
+            self._navegador = NavegadorNorma(self._indice)
+        return self._navegador
 
     def indice_de_norma(self, norma: str) -> list[Precepto]:
         norma_id = self._indice.resolver_norma(norma)

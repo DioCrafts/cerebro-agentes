@@ -1,6 +1,6 @@
 # ADR 0003: Cerebro del hogar — un generalista que entiende, consulta a especialistas y responde con cifras trazables
 
-- **Estado**: Aprobado (en producción con `CEREBRO_MODO=hogar`; el modo `fiscal` se mantiene como legado)
+- **Estado**: Aprobado (en producción; desde el 29 de noviembre de 2026 el cerebro es el único agente del chat)
 - **Fecha**: 2026-11-18
 - **Decisores**: Plataforma del asistente
 - **Ámbito**: Orquestación de la conversación (`asistente/nucleo/cerebro`), API `/agent`, interfaz del chat
@@ -26,7 +26,7 @@ nada comprobaba que la respuesta final no sumara cifras de dos módulos que ning
    dos especialistas («en total ahorras 2.350 €») o una cifra atribuida al especialista equivocado pasaban.
 5. **Sin memoria de conversaciones** ni forma de preguntar a otro especialista por un dato.
 
-## 3) Decisión: un cerebro generalista con especialistas, puertas deterministas y modo legado
+## 3) Decisión: un cerebro generalista con especialistas y puertas deterministas
 
 - **Cerebro** (`Cerebro.run`, misma firma que el asesor más `conversacion_id`, mismo `AgentResult` más
   `cerebro: InformeCerebro`): memoria → entendimiento → vías rápidas → colaboración → síntesis → puertas.
@@ -44,7 +44,9 @@ nada comprobaba que la respuesta final no sumara cifras de dos módulos que ning
   afirmaciones citadas. Revisiones acotadas; si persiste el fallo, la cifra se retira con aviso o se muestran los
   informes por separado: nunca una cifra equivocada con seguridad. El modo final nunca es mejor que el del peor
   especialista.
-- **Modo legado**: `CEREBRO_MODO=fiscal` sirve el asesor único exactamente como antes; sus pruebas siguen.
+- **Un solo agente**: `/agent` sirve siempre el cerebro. El asesor fiscal no tiene entrada propia; lo construye
+  `cerebro/construir.py` como especialista. La variable que permitía servirlo solo, como salida de emergencia, se
+  retiró el 29 de noviembre de 2026.
 
 ```mermaid
 flowchart LR
@@ -88,16 +90,17 @@ flowchart LR
 | Inyección desde informes, correo o memoria | Todo llega como DATOS neutralizados (`neutralizar_inyeccion`); el encargo nunca pasa por «palabras del usuario». |
 | Coste descontrolado | Llamadas medidas por propósito, presupuesto por pregunta, réplicas y revisiones acotadas, paralelismo limitado. |
 | Una pieza opcional falla (memoria, modelo de intención) | Se degrada a reglas, a memoria vacía, al despacho secuencial; el turno nunca falla por ella. |
-| Regresión del asesor fiscal | Paso directo idéntico; ganchos de `TaxAgent` con valores por defecto del comportamiento anterior; modo legado probado. |
+| Regresión del asesor fiscal | Paso directo idéntico: el especialista fiscal conserva el bucle, el verificador, el crítico y el equipo del asesor. |
 
 ## 7) Plan incremental de migración (sin detener funcionalidad actual)
 
 1. Contrato compartido (`cerebro/contrato.py`) y ganchos del asesor con valores por defecto neutros.
-2. Entendimiento, especialista fiscal, cerebro y API (`conversacion_id`, informe del cerebro) con `CEREBRO_MODO`.
+2. Entendimiento, especialista fiscal, cerebro y API (`conversacion_id`, informe del cerebro).
 3. Colaboración en paralelo, puerta de cifras y memoria de conversaciones.
 4. Interfaz: plan en vivo, «Consulté a…», «¿De dónde sale cada cifra?».
 5. Evaluación: el informe del cerebro entra en los casos capturados; un cambio de prompt o modelo solo se acepta si no
    empeora la evaluación.
-6. `CEREBRO_MODO=fiscal` queda como salida de emergencia mientras la evaluación del cerebro madura.
+6. Retirada del asesor único como punto de entrada (29 de noviembre de 2026): el especialista fiscal solo vive
+   dentro del cerebro y el bucle del asesor ya no ofrece herramientas del hogar.
 
 Detalle técnico: [docs/cerebro/arquitectura.md](../cerebro/arquitectura.md).
