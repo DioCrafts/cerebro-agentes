@@ -15,12 +15,9 @@ from asistente.conocimiento.boe.bloques import (  # noqa: E402
     numero_de_articulo,
     trocear,
 )
+from asistente.conocimiento.boe.cargar import cargar_norma  # noqa: E402
 from asistente.conocimiento.boe.referencias import referencias  # noqa: E402
-from asistente.conocimiento.processor.strategies.boe_bloques import (  # noqa: E402
-    BoeBloquesStrategy,
-    cargar_norma,
-    fragmentos_de,
-)
+from asistente.conocimiento.processor.strategies.boe_bloques import BoeBloquesStrategy, fragmentos_de  # noqa: E402
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "boe_bloques" / "BOE-A-2099-1.boe.xml"
 
