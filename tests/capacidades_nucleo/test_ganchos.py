@@ -174,5 +174,8 @@ def test_every_current_domain_is_v2_and_declares_its_integrations() -> None:
     assert ganchos_de(reg.get("luz")).entradas == {"potencia_contratada": "hecho:luz_potencia_p1_kw"}
     assert [p.destino for p in ganchos_de(reg.get("hipoteca")).puentes] == ["fiscal"]
     assert ganchos_de(reg.get("ayudas")).tarea_diaria is not None
-    # The capabilities' chat fronts declare no hooks (they get the defaults).
-    assert not _es_v2(reg.get("correo")) and not _es_v2(reg.get("navegador"))
+    # The mail module declares its events and its erasure (nothing reads v1 attributes since 0a6d6de); the
+    # browser's chat front declares no hooks (it gets the defaults).
+    correo = ganchos_de(reg.get("correo"))
+    assert _es_v2(reg.get("correo")) and correo.borrar_datos_de_caso is not None and correo.eventos.tipos
+    assert not _es_v2(reg.get("navegador"))
