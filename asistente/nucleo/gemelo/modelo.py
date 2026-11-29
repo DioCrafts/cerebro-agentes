@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 import copy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 import json
@@ -376,6 +376,12 @@ class GemeloDigital:
         return actualizada
 
     def _proyectar_hechos_a_grafo(self, hechos: Sequence[Fact]) -> None:
+        """Project ``hechos`` (the twin's whole fact list) onto its general entities and ``hechos_dominio``.
+
+        The projection is derived data: a fact that is no longer in ``hechos`` (the user deleted it) leaves every
+        place it was projected to, or ``hechos_planos`` and the profile would still serve it.
+        """
+        self._retirar_proyecciones_sin_hecho({f.name for f in hechos})
         atributos_persona = dict(
             self.entidades["titular_principal"].atributos if "titular_principal" in self.entidades else {}
         )
@@ -428,6 +434,24 @@ class GemeloDigital:
                 dominio=dom,
                 atributos=prev_atrib,
             )
+
+    def _retirar_proyecciones_sin_hecho(self, nombres: set[str]) -> None:
+        proyectadas = ("titular_principal", "hogar_principal", *(f"ambito_{p}" for p in _MAPA_DOMINIO_PREFIJO))
+        for ent_id in proyectadas:
+            entidad = self.entidades.get(ent_id)
+            if entidad is None:
+                continue
+            atributos = {k: v for k, v in entidad.atributos.items() if k in nombres}
+            if len(atributos) == len(entidad.atributos):
+                continue
+            if atributos:
+                self.entidades[ent_id] = replace(entidad, atributos=atributos)
+            else:
+                del self.entidades[ent_id]
+                self.relaciones = [r for r in self.relaciones if ent_id not in (r.origen_id, r.destino_id)]
+        sueltos = self.metadatos_dominio.get("hechos_dominio")
+        if sueltos:
+            self.metadatos_dominio["hechos_dominio"] = {k: v for k, v in sueltos.items() if k in nombres}
 
     def hechos_planos(self) -> dict[str, Any]:
         """Non-clinical attributes merged from ``entidades`` and ``facts``."""
