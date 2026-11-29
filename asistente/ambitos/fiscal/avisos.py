@@ -106,11 +106,15 @@ def _tiene_ingresos(facts: dict[str, Any]) -> bool:
 
 
 def _hechos_de_modulos() -> frozenset[str]:
-    """Names of the facts the household modules own (empty if the registry cannot be loaded)."""
+    """Names of the facts the OTHER household modules own (empty if the registry cannot be loaded).
+
+    Since the tax domain became a module (0a6d6de) the registry also lists its own facts; those are exactly the ones
+    the tax plan depends on, so they are left out here.
+    """
     try:
         from asistente.nucleo.modulos.registro import registro
 
-        return frozenset(registro().hechos())
+        return frozenset(nombre for nombre, (modulo, _hecho) in registro().hechos().items() if modulo.clave != "fiscal")
     except Exception:
         logger.exception("Could not load the household modules' facts")
         return frozenset()
