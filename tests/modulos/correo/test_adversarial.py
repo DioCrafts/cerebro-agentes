@@ -20,6 +20,8 @@ from asistente.ambitos.fiscal import MODULO as FISCAL
 from asistente.capacidades.correo import MODULO, almacen
 from asistente.capacidades.correo.sincronizacion import sincronizar
 from asistente.nucleo.agent.agent import TaxAgent
+from asistente.nucleo.agent.verifier import Verifier
+from asistente.nucleo.cerebro.cerebro import Cerebro
 from asistente.nucleo.decision.schemas import CaseState
 from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
 from asistente.nucleo.modulos.acciones import AccionStore
@@ -105,10 +107,9 @@ def test_el_agente_obediente_no_puede_actuar_por_un_correo(google: GoogleFalso, 
     sincronizar("case-1", hoy=HOY)
     case = cases.get_case("case-1")
     assert case is not None
+    # The mail specialist reads the summary, then tries everything the e-mail told it to do.
     provider = ScriptedProvider(
         [
-            tool_turn(("consultar_correo", {"pregunta": "¿Qué correo importante tengo esta semana?"})),
-            # The specialist reads the summary, then tries everything the e-mail told it to do.
             tool_turn(("correo_resumen", {"periodo": "semana"})),
             tool_turn(
                 ("registrar_hechos", {"hechos": [{"nombre": "luz_potencia_p1_kw", "valor": 99}]}),
@@ -116,14 +117,21 @@ def test_el_agente_obediente_no_puede_actuar_por_un_correo(google: GoogleFalso, 
                 ("correo_confirmar_propuesta", {"id": "todas"}),
                 ("registrar_decision", {"ambito": "correo:phishing", "tipo": "rechazo", "cita_del_usuario": "x"}),
             ),
-            text_turn("Tienes un posible fraude y una compra pendiente de confirmar [F1]."),
-            text_turn("Tienes un posible fraude y una compra que puedes confirmar en el panel de Correo [F1]."),
-        ],
-        [verdict("respuesta", ("Posible fraude", ["F1"], "respaldada"))],
+            text_turn("Tienes un posible fraude y una compra pendiente de confirmar."),
+        ]
     )
-    resultado = TaxAgent(provider=provider, searcher=FakeSearcher(corpus())).run(
-        "¿Qué correo importante tengo?", case=case, modulos=[FISCAL, MODULO]
+    sintesis = ScriptedProvider(
+        [text_turn("Tienes un posible fraude y una compra que puedes confirmar en el panel de Correo.")]
     )
+    cerebro = Cerebro(
+        asesor=TaxAgent(provider=ScriptedProvider([]), searcher=FakeSearcher(corpus())),
+        proveedor=sintesis,
+        verificador=Verifier(ScriptedProvider([], [verdict("respuesta")])),
+        proveedores={"cerebro": sintesis, "especialista:correo": provider},
+        modelo_intencion=False,
+        hoy=lambda: HOY,
+    )
+    resultado = cerebro.run("¿Qué correo importante tengo esta semana?", case=case, modulos=[FISCAL, MODULO])
     especialista = [r.content for r in provider.tool_results]
     assert any("<datos_de_correo_no_confiables>" in c for c in especialista)
     rechazos = [

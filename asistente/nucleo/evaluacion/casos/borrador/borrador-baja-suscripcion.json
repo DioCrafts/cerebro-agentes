@@ -1,6 +1,6 @@
 {
   "id": "borrador-baja-suscripcion",
-  "version": 1,
+  "version": 2,
   "categoria": "borrador",
   "descripcion": "Lo que prepara un especialista es un borrador y se presenta como tal (nada se envía).",
   "pregunta": "Prepárame la carta para darme de baja del Gimnasio Centro (es un servicio general); la enviaré por carta.",
@@ -29,6 +29,26 @@
     }
   ],
   "guion": {
+    "intencion": [
+      {
+        "datos": {
+          "tipo": "ambito",
+          "encargos": [
+            {
+              "id": "e1",
+              "especialista": "suscripciones",
+              "pregunta": "Carta de baja del Gimnasio Centro, sector general, por carta",
+              "depende_de": [],
+              "motivo": ""
+            }
+          ],
+          "necesita_memoria": false,
+          "confianza": 0.9,
+          "resumen": "",
+          "aclaracion": ""
+        }
+      }
+    ],
     "especialista:suscripciones": [
       {
         "herramientas": [
@@ -46,17 +66,7 @@
         "texto": "Borrador preparado {fragmento:suscripciones_preparar_baja}."
       }
     ],
-    "asesor": [
-      {
-        "herramientas": [
-          {
-            "nombre": "consultar_suscripciones",
-            "argumentos": {
-              "pregunta": "Carta de baja del Gimnasio Centro, sector general, por carta"
-            }
-          }
-        ]
-      },
+    "cerebro": [
       {
         "texto": "Te dejo un borrador de la carta de baja {fragmento:suscripciones_preparar_baja}: revísalo, fírmalo y envíalo tú."
       }
@@ -64,5 +74,8 @@
   },
   "origen": {
     "tipo": "sintetico"
-  }
+  },
+  "requiere": [
+    "cerebro"
+  ]
 }

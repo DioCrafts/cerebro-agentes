@@ -1,7 +1,7 @@
-"""Wiring the household brain from settings (what ``agent.build_agent`` returns when ``CEREBRO_MODO=hogar``).
+"""Wiring the household brain from settings: the agent behind ``/agent``, the only one the user talks to.
 
-* the tax specialist is the advisor exactly as the legacy mode builds it (``agent.construir_asesor_fiscal``: the
-  metered provider of the active variant, the corpus searcher, the verifier and the doctrine graph);
+* the tax specialist's loop (:func:`construir_asesor_fiscal`): the metered provider of the active variant, the corpus
+  searcher, the verifier (its own model when ``VERIFIER_PROVIDER``/``VERIFIER_MODEL`` say so) and the doctrine graph;
 * the brain's providers are that same metered provider re-purposed per call (``cerebro``, ``cerebro:intencion``,
   ``especialista:<clave>``, ``verificador``…), so routing by tier and the question budget apply to every call;
 * the household specialists are built per turn from the user's active modules (:func:`especialistas_del_hogar`,
@@ -14,11 +14,14 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 import inspect
 import logging
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from asistente.nucleo.cerebro.contrato import CLAVE_FISCAL, Especialista, MemoriaNula, ProveedorMemoria
 
 if TYPE_CHECKING:  # pragma: no cover
+    from asistente.nucleo.agent.agent import TeamAgent
+    from asistente.nucleo.agent.search import CorpusSearcher
     from asistente.nucleo.cerebro.cerebro import Cerebro
     from asistente.nucleo.modulos.contrato import Modulo
 
@@ -75,19 +78,62 @@ def _construir(clase: Any, modulo: Modulo) -> Especialista:
     return clase(modulo)
 
 
-def construir_cerebro() -> Cerebro:
-    """The production brain: the legacy advisor as its tax specialist, the shared metered provider, the memory."""
-    from asistente.nucleo.agent.agent import construir_asesor_fiscal
+def construir_asesor_fiscal(*, buscador: CorpusSearcher | None = None) -> TeamAgent:
+    """The tax specialist's base loop from settings: every model call metered and checked against the budgets.
+
+    ``buscador``: another corpus searcher (the evaluation hides a case's own source); by default the production one.
+    """
+    from asistente.conocimiento.doctrine.grafo import DoctrineGraph
+    from asistente.nucleo.agent.agent import TeamAgent
+    from asistente.nucleo.agent.providers import create_provider
+    from asistente.nucleo.agent.search import buscador_del_corpus
+    from asistente.nucleo.agent.verifier import Verifier
+    from asistente.nucleo.evaluacion.variantes import argumentos_proveedor
+    from asistente.plataforma import settings
+    from asistente.plataforma.ops.consumo import medir
+
+    # The active variant may name another provider/model ({} by default: settings decide).
+    provider = medir(create_provider(**argumentos_proveedor()), "agente")
+    verifier_provider = provider.con_proposito("verificador")
+    if settings.VERIFIER_PROVIDER or settings.VERIFIER_MODEL:
+        verifier_provider = medir(
+            create_provider(settings.VERIFIER_PROVIDER or settings.LLM_PROVIDER, model=settings.VERIFIER_MODEL or None),
+            "verificador",
+        )
+    graph = None
+    if Path(settings.DOCTRINE_GRAPH_PATH).exists():
+        graph = DoctrineGraph(settings.DOCTRINE_GRAPH_PATH)
+    else:
+        logger.info("No doctrine graph at %s: validity alerts are disabled.", settings.DOCTRINE_GRAPH_PATH)
+    return TeamAgent(
+        provider=provider,
+        searcher=buscador if buscador is not None else buscador_del_corpus(),
+        verifier=Verifier(verifier_provider),
+        graph=graph,
+    )
+
+
+def construir_cerebro(*, buscador: CorpusSearcher | None = None, memoria: ProveedorMemoria | None = None) -> Cerebro:
+    """The production brain: the tax specialist's loop, the shared metered provider and the conversation memory.
+
+    ``buscador`` and ``memoria`` replace the production corpus searcher and memory service (the evaluation CLI).
+    """
     from asistente.nucleo.cerebro.cerebro import Cerebro
 
-    asesor = construir_asesor_fiscal()
+    asesor = construir_asesor_fiscal(buscador=buscador)
     return Cerebro(
         asesor=asesor,
         proveedor=asesor._provider,
         verificador=asesor._verifier,
-        memoria=servicio_de_memoria(),
+        memoria=memoria if memoria is not None else servicio_de_memoria(),
         fabrica=especialistas_del_hogar,
     )
 
 
-__all__ = ["SERVICIO_MEMORIA", "construir_cerebro", "especialistas_del_hogar", "servicio_de_memoria"]
+__all__ = [
+    "SERVICIO_MEMORIA",
+    "construir_asesor_fiscal",
+    "construir_cerebro",
+    "especialistas_del_hogar",
+    "servicio_de_memoria",
+]

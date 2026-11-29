@@ -205,7 +205,10 @@ def problemas_de_guion(caso: CasoEvaluacion) -> list[str]:
 
 
 def comprobar(caso: CasoEvaluacion, ejecucion: Ejecucion, esperadas: CifrasEsperadas) -> list[str]:
-    """Failed deterministic expectations, in Spanish (empty = the run satisfies them all)."""
+    """Failed deterministic expectations and trajectory assertions, in Spanish (empty = the run satisfies them all).
+
+    The trajectory assertions (``caso.trayectoria``) read the run's trajectory (:func:`.trayectoria.capturar`); a run
+    that failed outright is not checked against them (its failure is already reported)."""
     fallos: list[str] = []
     if ejecucion.error:
         fallos.append(f"la ejecución falló: {ejecucion.error}")
@@ -217,9 +220,10 @@ def comprobar(caso: CasoEvaluacion, ejecucion: Ejecucion, esperadas: CifrasEsper
     cerebro = ejecucion.cerebro
 
     def consultado(modulo: str) -> bool:
-        if any(c.herramienta == f"consultar_{modulo}" and c.agente == "asesor" for c in llamadas):
+        """The brain consulted the specialist: its report says so, or the specialist's own calls are in the trace."""
+        if cerebro is not None and modulo in especialistas_consultados(cerebro):
             return True
-        return cerebro is not None and modulo in especialistas_consultados(cerebro)
+        return any(c.agente == f"especialista_{modulo}" for c in llamadas)
 
     for exp in caso.expectativas:
         if isinstance(exp, ExpHerramientaLlamada):
@@ -290,6 +294,10 @@ def comprobar(caso: CasoEvaluacion, ejecucion: Ejecucion, esperadas: CifrasEsper
             from asistente.nucleo.evaluacion.consejo_eval import comprobar_consejo
 
             fallos.extend(comprobar_consejo(exp, caso, ejecucion))
+    if caso.trayectoria and not ejecucion.error:
+        from asistente.nucleo.evaluacion.trayectoria import capturar, fallos_de_trayectoria
+
+        fallos.extend(fallos_de_trayectoria(caso, capturar(caso, ejecucion)))
     return fallos
 
 
@@ -496,9 +504,10 @@ def validar(directorio: Path = CASOS_DIR, *, casos: Sequence[CasoEvaluacion] | N
         informe.con_guion += caso.guion is not None
         for requisito in caso.requiere:
             informe.con_requisitos[requisito] = informe.con_requisitos.get(requisito, 0) + 1
-        if not caso.requiere and caso.guion is None and caso.origen.tipo == "sintetico":
+        if not caso.requiere:
             informe.errores.append(
-                f"{caso.id}: un caso sintético sin «requiere» necesita un guion de referencia (CI lo reproduce sin modelo)"
+                f"{caso.id}: el caso no dice qué lo ejecuta («requiere»: cerebro, repaso o consejo); los casos con "
+                "guion se reproducen sin modelo por el cerebro"
             )
         esperadas = cifras_esperadas(caso)
         informe.errores.extend(f"{caso.id}: {e}" for e in esperadas.errores)

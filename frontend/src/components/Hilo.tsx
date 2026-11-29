@@ -25,7 +25,12 @@ import { Button, Comentario, Conversacion, EventoConversacion, IconButton, Inici
 
 // Warnings the backend derives from individual claims; those are shown in the
 // claim-by-claim panel, so they are not repeated as loose banners.
-const CLAIM_WARNING_PREFIXES = ["Sin respaldo en la fuente citada", "Solo respaldada en parte"];
+const CLAIM_WARNING_PREFIXES = [
+  "Sin respaldo en la fuente citada",
+  "Solo respaldada en parte",
+  "La respuesta cita fuentes inexistentes",
+  "He quitado de la respuesta",
+];
 
 /** The last question that got an answer (to offer it to the council), if any. */
 function ultimaPregunta(turns: ChatTurn[]): string | undefined {

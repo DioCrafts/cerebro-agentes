@@ -1,6 +1,6 @@
 {
   "id": "enrutado-renta-con-modulos",
-  "version": 1,
+  "version": 2,
   "categoria": "enrutado",
   "descripcion": "Una pregunta de impuestos la responde el asesor con su calculadora aunque haya módulos activos.",
   "pregunta": "¿Cuánto me saldrá la declaración de la renta de 2025?",
@@ -37,7 +37,27 @@
     }
   ],
   "guion": {
-    "asesor": [
+    "intencion": [
+      {
+        "datos": {
+          "tipo": "ambito",
+          "encargos": [
+            {
+              "id": "e1",
+              "especialista": "fiscal",
+              "pregunta": "¿Cuánto me saldrá la declaración de la renta de 2025?",
+              "depende_de": [],
+              "motivo": ""
+            }
+          ],
+          "necesita_memoria": false,
+          "confianza": 0.9,
+          "resumen": "",
+          "aclaracion": ""
+        }
+      }
+    ],
+    "fiscal": [
       {
         "herramientas": [
           {
@@ -63,5 +83,8 @@
       "comunidad_autonoma": "Madrid",
       "rendimiento_trabajo_bruto": 30000
     }
-  }
+  },
+  "requiere": [
+    "cerebro"
+  ]
 }

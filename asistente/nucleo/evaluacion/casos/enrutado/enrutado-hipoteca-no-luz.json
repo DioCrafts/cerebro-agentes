@@ -1,6 +1,6 @@
 {
   "id": "enrutado-hipoteca-no-luz",
-  "version": 1,
+  "version": 2,
   "categoria": "enrutado",
   "descripcion": "Pregunta de hipoteca con tres ámbitos activos.",
   "pregunta": "¿Cuánto me queda por pagar de intereses de la hipoteca?",
@@ -24,6 +24,26 @@
     }
   ],
   "guion": {
+    "intencion": [
+      {
+        "datos": {
+          "tipo": "ambito",
+          "encargos": [
+            {
+              "id": "e1",
+              "especialista": "hipoteca",
+              "pregunta": "Intereses que quedan por pagar",
+              "depende_de": [],
+              "motivo": ""
+            }
+          ],
+          "necesita_memoria": false,
+          "confianza": 0.9,
+          "resumen": "",
+          "aclaracion": ""
+        }
+      }
+    ],
     "especialista:hipoteca": [
       {
         "herramientas": [
@@ -37,17 +57,7 @@
         "texto": "Intereses pendientes {fragmento:hipoteca_cuadro}."
       }
     ],
-    "asesor": [
-      {
-        "herramientas": [
-          {
-            "nombre": "consultar_hipoteca",
-            "argumentos": {
-              "pregunta": "Intereses que quedan por pagar"
-            }
-          }
-        ]
-      },
+    "cerebro": [
       {
         "texto": "Según el cuadro de tu préstamo {fragmento:hipoteca_cuadro}, te quedan los intereses indicados."
       }
@@ -70,5 +80,8 @@
         "adquisicion_antes_2013": false
       }
     }
-  }
+  },
+  "requiere": [
+    "cerebro"
+  ]
 }

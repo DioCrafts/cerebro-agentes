@@ -7,8 +7,8 @@ to consult (in parallel when they are independent, one after another when one ne
 their reports into one answer, and **checks** that answer before the user sees it. The tax advisor is one of its
 specialists, with its rigour intact: the same loop, the same BOE citations, the same verifier.
 
-`CEREBRO_MODO=hogar` (the default) serves the brain; `CEREBRO_MODO=fiscal` serves the single advisor exactly as it
-was (the legacy mode, still tested). Decision record: [ADR 0003](../adr/0003-cerebro-del-hogar.md).
+The brain is the only agent behind `/agent`: the advisor has no entry of its own, and `cerebro/construir.py` builds it
+as the tax specialist. Decision record: [ADR 0003](../adr/0003-cerebro-del-hogar.md).
 
 ## Map
 
@@ -89,13 +89,17 @@ flowchart TD
 * **the past** («lo que te dije», «la otra vez» → `necesita_memoria`; «¿qué te dije de…?» → `memoria`);
 * **small talk** (a short message made only of greeting/thanks words, or «¿qué puedes hacer?»);
 * **actions** — tasks and reminders anywhere in the message; an imperative only at its start («prepara…», «da de
-  baja…», after «por favor» / «puedes»…), so «¿cuándo se presenta el 303?» is a question, not an order;
+  baja…», after «por favor» / «puedes» / «quiero»…), so «¿cuándo se presenta el 303?» is a question, not an order;
+* **orders a module can carry out** — when an order names what the acting tools (`efecto="actua"`) of exactly one
+  active module do (the words of the tool name without the module prefix: `prueba_actua_dar_de_baja` → «baja»), and
+  no other active domain is strong, it goes to that module, even if a switched-off module's vocabulary matched too;
 * **follow-ups** — a short elliptical message («¿y en 2024?», «sí, úsalo») with no signal of its own inherits the
   previous question's route: an answer to the advisor's question («¿lo uso para tu deducción?») reaches the advisor,
   whose `aceptar_propuesta` checks the user's literal yes.
 
 The rules are **confident** when one domain scores ≥ 3 and every other one is weak (< 2) or both weaker than 3 and
-at most half of it; or for small talk, a memory question, a task, a switched-off module, an inherited follow-up.
+at most half of it; or for small talk, a memory question, a task, an order only one active module can carry out
+(confidence 0.75), a switched-off module, an inherited follow-up.
 Their confidence is `min(0.97, 0.55 + 0.08·top) × (1 − 0.5·second/top)`: explainable term by term
 (`Senales.explicacion()` → `fiscal=4 (deduc*); suscripciones=2 (gimnasio)`). The calibration table
 (`tests/cerebro/test_intencion_tabla.py`, 61 Spanish phrasings) pins what they decide.
@@ -112,21 +116,24 @@ Below `CEREBRO_UMBRAL_CONFIANZA` (0.45) the result is ONE clarifying question in
 
 ## The tax specialist
 
-`EspecialistaFiscal` runs the advisor through three hooks of `TaxAgent` whose defaults keep the legacy advisor
-byte for byte:
+`EspecialistaFiscal` builds one `TeamAgent` per encargo from the base advisor (`construir_asesor_fiscal`: the
+metered provider, the corpus searcher, the verifier and the doctrine graph) and hands it three pieces of the turn:
 
-* `herramientas_del_hogar = False` — no `consultar_<x>`, tasks, research or planner: the brain coordinates those;
-* `_nuevo_ledger()` → the turn's **shared** ledger through `LedgerAnotado`, so fragment ids are unique across every
+* `ledger` — the turn's **shared** ledger through `LedgerAnotado`, so fragment ids are unique across every
   specialist of the turn, the tax answer may cite another specialist's `[F#]`, and the report knows its own ids;
-* `_aportes_del_turno()` → the encargo, earlier reports and the memory as a DATA block, plus `pedir_dato`.
+* `contexto` — the encargo, earlier reports and the memory as a DATA block, placed before the user's question;
+* `extras` — the tools of the turn, today `pedir_dato`.
+
+The tax loop never offers household tools: tasks, research, the planner and the other modules' specialists are the
+brain's (`cerebro/herramientas.py`, `colaboracion/modulos.py`).
 
 The user's question stays the advisor's `query` even for a sub-question: `registrar_hechos` records only what the
 user wrote and reads it from `query` and the history; an encargo is model-written and may carry other specialists'
 figures, so it travels in the data block and can never become «the user's words». Case changes are merged into the
 shared case (only the facts the advisor changed; a parallel specialist's facts are kept). `aceptar_propuesta` stays
 in the tax specialist: a module's proposal is a value for a TAX fact, offered when it matters to a tax question and
-used by its calculators. A request from another specialist runs the single advisor (no team), without requests of
-its own at the maximum depth. Its report carries `modo`, the warnings, the trace, its fragments and the figures of
+used by its calculators. A request from another specialist runs without the team, and without requests of its own at
+the maximum depth. Its report carries `modo`, the warnings, the trace, its fragments and the figures of
 its own calculations (read with `colaboracion.cifras.extraer_cifras`).
 
 ## The gates, and why
@@ -134,7 +141,7 @@ its own calculations (read with `colaboracion.cifras.extraer_cifras`).
 | Gate | Checks | Why |
 |---|---|---|
 | Figures (`colaboracion.revisar_cifras`, deterministic, free) | every number of the draft is a specialist's or a brain tool's figure, the user's own words (this conversation's messages and the literal quotes the remembered items rest on) or the literal of a source cited in the same sentence; no figure is a sum/difference (or ×12, ÷12) of different specialists' figures no tool combined; whose figure the answer says it is, is right; every `[F#]` exists | The synthesis is the one place where a model holds figures from several calculators at once: an «obvious» total («entre las dos cosas ahorras 2.350 €») or a mis-attributed figure would appear there. Code checks it, not the prompt. |
-| Verifier (the advisor's `Verifier`, one call) | every claim citing a fragment says what the fragment says | A restated legal rule must still say what its source says; a calculation's figure must match its line. |
+| Verifier (`agent.verifier`, claim by claim) | each claim's `[F#]` exists, its source applied on the case date (the case's tax year), and the cited text says it: literally (code) or by the small judge (`verificador:juez`, at most one call) | A restated legal rule must still say what its source says; a calculation's figure must match its line; a rule repealed before the case date is not the rule of the case. |
 
 The figures gate runs first: a draft with an invented figure is rewritten before a verifier call is spent on it.
 Revision messages are precise (the gate's own message per kind of violation, and the verifier's claim-by-claim
@@ -142,6 +149,9 @@ reasons). After `CEREBRO_MAX_REVISIONES`:
 
 * a figure still without origin is **withdrawn** from the text (`[cifra retirada: no sale de ningún cálculo]`) with
   a warning; an inexistent `[F#]` is removed; the mode is at most `partially_verified`;
+* a claim that is unsupported, cites a source the turn does not hold, rests on a source not in force on the case
+  date, or states a rule without a source is **cut** from the text (`retirar_afirmaciones`), with a warning; it stays
+  in `claims` with `withdrawn: true` and its reason, and the interface shows it struck through;
 * when nothing of the draft survives the verifier, or the synthesis model fails / the budget runs out after the
   reports arrived, the **specialists' own reports are shown as they are** (their figures are their tools');
 * the final mode is never better than the worst specialist's (`tope_de_informes`: a partially verified or
@@ -182,7 +192,6 @@ one per chat) for the conversation memory.
 
 | Setting | Default | What |
 |---|---|---|
-| `CEREBRO_MODO` | `hogar` | `hogar`: the brain; `fiscal`: the single advisor as it was. |
 | `CEREBRO_UMBRAL_CONFIANZA` | `0.45` | Below it, one clarifying question. |
 | `CEREBRO_INTENCION_MODELO` | `true` | `false`: rules only (no `cerebro:intencion` call ever). |
 | `CEREBRO_MAX_PASOS` | `6` | Model steps of the synthesis (tools included). |

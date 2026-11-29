@@ -1,5 +1,5 @@
-"""The central agent's ``planificar_hogar`` tool: the model states the problem, the planner computes, and the
-plan is one citable fragment."""
+"""The brain's ``planificar_hogar`` tool: the model states the problem, the planner computes, and the plan is one
+citable fragment. The tax loop never offers it (the brain does, in ``cerebro/herramientas.py``)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ import json
 import pytest
 
 from asistente.nucleo.agent.evidence import EvidenceLedger
-from asistente.nucleo.agent.providers.base import ToolCall, ToolSpec
 from asistente.nucleo.agent.tools import Toolbox, ToolOutcome
 from asistente.nucleo.decision.fact_extractor import EXPECTED_FACT_TYPE
 from asistente.nucleo.decision.schemas import CaseState, Fact, FactValueType
@@ -53,11 +52,15 @@ def _case() -> CaseState:
     return CaseState(case_id="c-plan", user_id="u", jurisdiction="ES", tax_period="2026", facts=facts)
 
 
-# A household module's specialist, as the core adds it when the user has modules on.
-ESPECIALISTA = (
-    ToolSpec(name="consultar_hipoteca", description="x", input_schema={"type": "object"}),
-    lambda arguments: ToolOutcome(content="x", summary="x"),
-)
+def planificar(arguments: dict, ledger: EvidenceLedger | None = None, *, case: CaseState | None = None) -> ToolOutcome:
+    """One ``planificar_hogar`` call as the brain's tool box runs it (on :func:`_case` unless another is given)."""
+    return ToolOutcome(
+        *agente.planificar_para_agente(
+            arguments,
+            case=case if case is not None else _case(),
+            ledger=ledger if ledger is not None else EvidenceLedger(),
+        )
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -68,27 +71,19 @@ def hoy_fijo(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_the_tool_is_offered_and_registers_the_plan_as_evidence(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(agente, "_modulos_activos", lambda case: {"fiscal", "hipoteca"})
     ledger = EvidenceLedger()
-    toolbox = Toolbox(searcher=_NoSearch(), ledger=ledger, case=_case(), extra=[ESPECIALISTA])
-    assert PLANIFICAR_TOOL.name in {spec.name for spec in toolbox.specs()}
-    # Without household modules (or without a case) the advisor offers exactly the tools it always did.
+    # The tax loop's tool box never offers the planner, with or without a case.
     assert PLANIFICAR_TOOL.name not in {
         spec.name for spec in Toolbox(searcher=_NoSearch(), ledger=ledger, case=_case()).specs()
     }
-    assert PLANIFICAR_TOOL.name not in {
-        spec.name for spec in Toolbox(searcher=_NoSearch(), ledger=ledger, extra=[ESPECIALISTA]).specs()
-    }
-    resultado = toolbox.execute(
-        ToolCall(
-            id="c1",
-            name="planificar_hogar",
-            arguments={
-                "importe_disponible": 20000,
-                "horizonte_anos": 5,
-                "rentabilidad_alternativa_pct": 2,
-                "gastos_mensuales": 2000,
-                "liquidez_actual": 6000,
-            },
-        )
+    resultado = planificar(
+        {
+            "importe_disponible": 20000,
+            "horizonte_anos": 5,
+            "rentabilidad_alternativa_pct": 2,
+            "gastos_mensuales": 2000,
+            "liquidez_actual": 6000,
+        },
+        ledger,
     )
     assert not resultado.is_error, resultado.content
     assert resultado.content.startswith("[F1] Plan del hogar 2026")
@@ -100,8 +95,7 @@ def test_the_tool_is_offered_and_registers_the_plan_as_evidence(monkeypatch: pyt
 
 def test_without_the_mortgage_module_the_loan_is_not_read(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(agente, "_modulos_activos", lambda case: {"fiscal"})
-    toolbox = Toolbox(searcher=_NoSearch(), ledger=EvidenceLedger(), case=_case())
-    resultado = toolbox.execute(ToolCall(id="c1", name="planificar_hogar", arguments={"importe_disponible": 5000}))
+    resultado = planificar({"importe_disponible": 5000})
     assert not resultado.is_error
     assert "Módulo no activado" not in resultado.content  # the text says the cause by its id
     assert "modulo_inactivo" in resultado.content
@@ -109,15 +103,8 @@ def test_without_the_mortgage_module_the_loan_is_not_read(monkeypatch: pytest.Mo
 
 def test_rejected_levers_and_bad_input(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(agente, "_modulos_activos", lambda case: {"fiscal", "hipoteca"})
-    toolbox = Toolbox(searcher=_NoSearch(), ledger=EvidenceLedger(), case=_case())
-    resultado = toolbox.execute(
-        ToolCall(
-            id="c1",
-            name="planificar_hogar",
-            arguments={"importe_disponible": 5000, "excluidas": ["amortizar_hipoteca"]},
-        )
-    )
+    resultado = planificar({"importe_disponible": 5000, "excluidas": ["amortizar_hipoteca"]})
     assert not resultado.is_error
     assert "Amortizar hipoteca (restricciones): La has descartado (usuario)." in resultado.content
-    malo = toolbox.execute(ToolCall(id="c2", name="planificar_hogar", arguments={"horizonte_anos": 0}))
+    malo = planificar({"horizonte_anos": 0})
     assert malo.is_error and "Datos del plan no válidos" in malo.content

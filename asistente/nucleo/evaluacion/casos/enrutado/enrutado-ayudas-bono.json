@@ -1,6 +1,6 @@
 {
   "id": "enrutado-ayudas-bono",
-  "version": 1,
+  "version": 2,
   "categoria": "enrutado",
   "descripcion": "El bono social es una ayuda: lo comprueba el especialista de ayudas.",
   "pregunta": "¿Puedo pedir el bono social eléctrico con mis ingresos?",
@@ -19,6 +19,26 @@
     }
   ],
   "guion": {
+    "intencion": [
+      {
+        "datos": {
+          "tipo": "ambito",
+          "encargos": [
+            {
+              "id": "e1",
+              "especialista": "ayudas",
+              "pregunta": "Bono social eléctrico",
+              "depende_de": [],
+              "motivo": ""
+            }
+          ],
+          "necesita_memoria": false,
+          "confianza": 0.9,
+          "resumen": "",
+          "aclaracion": ""
+        }
+      }
+    ],
     "especialista:ayudas": [
       {
         "herramientas": [
@@ -34,17 +54,7 @@
         "texto": "Probablemente le corresponde {fragmento:ayudas_comprobar}."
       }
     ],
-    "asesor": [
-      {
-        "herramientas": [
-          {
-            "nombre": "consultar_ayudas",
-            "argumentos": {
-              "pregunta": "Bono social eléctrico"
-            }
-          }
-        ]
-      },
+    "cerebro": [
       {
         "texto": "Probablemente sí te corresponde {fragmento:ayudas_comprobar}."
       }
@@ -62,5 +72,8 @@
       "ayudas_ingresos_hogar": 15000,
       "ayudas_contrato_pvpc": true
     }
-  }
+  },
+  "requiere": [
+    "cerebro"
+  ]
 }

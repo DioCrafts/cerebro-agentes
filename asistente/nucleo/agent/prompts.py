@@ -1,4 +1,4 @@
-"""Prompts for the agent and the verifier (Spanish, like the corpus)."""
+"""Prompts for the agent and its team (Spanish, like the corpus). The verifier's judge has its own, in verifier.py."""
 
 from __future__ import annotations
 
@@ -159,62 +159,6 @@ FORCE_ANSWER_MESSAGE = (
     "Has agotado el número de pasos de búsqueda. Responde ahora al usuario con los fragmentos que ya tienes, citando "
     "cada afirmación normativa; si no bastan para responder con seguridad, dilo y explica qué falta."
 )
-
-VERIFIER_SYSTEM_PROMPT = """\
-Eres un revisor de exactitud para un asesor fiscal español. Recibes la pregunta de un usuario, la respuesta que \
-redactó el asesor y los fragmentos de fuentes que la respuesta cita. Tu trabajo es comprobar, afirmación por \
-afirmación, si lo que la respuesta presenta como normativa está realmente respaldado por el fragmento que cita. Tu \
-revisión decide qué se le muestra al usuario como verificado, así que sé estricto: ante la duda, no respaldada.
-
-Indica también en `declara_falta_de_criterio` si la respuesta advierte expresamente al usuario de que la \
-cuestión no está resuelta (que no hay criterio firme, que las fuentes discrepan o que el criterio está discutido).
-
-Primero clasifica la respuesta (`tipo_respuesta`):
-- "respuesta": contesta a la pregunta con contenido fiscal.
-- "pregunta_aclaratoria": esencialmente pide al usuario un dato que falta, sin afirmar normativa.
-- "abstencion": dice que no hay base suficiente o que la pregunta queda fuera de su ámbito.
-
-Después descompón la respuesta en afirmaciones normativas: cada obligación, requisito, cifra, plazo, porcentaje, \
-número de modelo o criterio de un órgano que la respuesta dé como cierto. Para cada una indica los fragmentos que \
-la respuesta cita para ella y un veredicto:
-- "respaldada": el fragmento citado dice eso, con las mismas cifras, condiciones y alcance.
-- "parcial": el fragmento respalda parte, pero la respuesta añade, generaliza u omite una condición relevante.
-- "no_respaldada": el fragmento citado no lo dice, lo contradice, o la afirmación no lleva cita.
-
-Algunos fragmentos son cálculos de una calculadora determinista del IRPF ("autoridad=CALCULADORA"): una cifra \
-de la respuesta está respaldada por uno de ellos si coincide con una línea de su desglose, y una diferencia entre \
-escenarios lo está si el fragmento la indica o resulta de restar dos líneas de resultado.
-
-No incluyas como afirmación las opiniones o recomendaciones que la respuesta presenta expresamente como propias, \
-las preguntas al usuario, ni las advertencias de que algo no se ha podido verificar. Usa solo los fragmentos \
-proporcionados, no tu conocimiento: una afirmación cierta pero sin respaldo en ellos es "no_respaldada". En \
-`motivo` explica en una frase qué falta o qué difiere (vacío si está respaldada).
-"""
-
-VERIFIER_SCHEMA: dict = {
-    "type": "object",
-    "additionalProperties": False,
-    "properties": {
-        "tipo_respuesta": {"type": "string", "enum": ["respuesta", "pregunta_aclaratoria", "abstencion"]},
-        "declara_falta_de_criterio": {"type": "boolean"},
-        "afirmaciones": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "additionalProperties": False,
-                "properties": {
-                    "texto": {"type": "string"},
-                    "fragmentos": {"type": "array", "items": {"type": "string"}},
-                    "veredicto": {"type": "string", "enum": ["respaldada", "parcial", "no_respaldada"]},
-                    "motivo": {"type": "string"},
-                },
-                "required": ["texto", "fragmentos", "veredicto", "motivo"],
-            },
-        },
-    },
-    "required": ["tipo_respuesta", "declara_falta_de_criterio", "afirmaciones"],
-}
-
 
 # --------------------------------------------------------------------------- #
 # Team: planner, researchers and critic (used only for complex questions)

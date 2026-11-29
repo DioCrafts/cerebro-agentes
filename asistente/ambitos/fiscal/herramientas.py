@@ -92,7 +92,13 @@ from asistente.ambitos.fiscal.profile import (
 from asistente.nucleo.agent.evidence import EvidenceLedger
 from asistente.nucleo.decision.fact_extractor import EXPECTED_FACT_TYPE
 from asistente.nucleo.decision.schemas import CaseState, Fact, parse_fiscal_year
-from asistente.nucleo.modulos.contrato import CifraHerramienta, ContextoModulo, HerramientaModulo, ResultadoHerramienta
+from asistente.nucleo.modulos.contrato import (
+    CifraHerramienta,
+    ContextoModulo,
+    EvidenciaConCifras,
+    HerramientaModulo,
+    ResultadoHerramienta,
+)
 from asistente.nucleo.proactive.jobs import hoy_en_espana
 
 logger = logging.getLogger(__name__)
@@ -152,6 +158,12 @@ class EjecucionFiscal:
     def __init__(self, *, ledger: EvidenceLedger, case: CaseState | None) -> None:
         self.ledger = ledger
         self.case = case
+
+    def _declarar(self, fragment_id: str, cifras: list[CifraHerramienta]) -> None:
+        """Hand the figures of a fragment to a ledger that keeps them (the tax specialist's, see
+        ``EvidenciaConCifras``): on the direct path the loop only sees the text."""
+        if cifras and isinstance(self.ledger, EvidenciaConCifras):
+            self.ledger.declarar_cifras(fragment_id, cifras)
 
     def manejadores(self) -> dict[str, Callable[[dict[str, Any]], ResultadoHerramienta]]:
         """Tool name -> handler (one per spec of :data:`ESPECIFICACIONES`)."""
@@ -256,13 +268,44 @@ class EjecucionFiscal:
 
         blocks: list[str] = []
         fragment_ids: list[str] = []
+        todas: list[CifraHerramienta] = []
         base_name = simulacion.escenarios[0].nombre
         for escenario in simulacion.escenarios:
             nombre, result = escenario.nombre, escenario.resultado
+            text = render_result(nombre, result)
+            cifras = [
+                CifraHerramienta(
+                    concepto=f"{linea.concepto} ({nombre})"[:200],
+                    valor=linea.importe,
+                    unidad="EUR",
+                    ejercicio=result.ejercicio,
+                    literal=money(linea.importe),
+                )
+                for linea in result.lineas
+            ]
+            if nombre != base_name:
+                # The difference with the base scenario is a figure of THIS calculation: it goes into the fragment
+                # (and is declared), or the figures gate would take it for a subtraction the model made.
+                diff = escenario.ahorro_frente_a_base
+                verb = "ahorra" if diff > 0 else "cuesta"
+                text += (
+                    f"\nFrente a «{base_name}»: {verb} {money(abs(diff))}."
+                    if diff
+                    else f"\nFrente a «{base_name}»: sin diferencia."
+                )
+                cifras.append(
+                    CifraHerramienta(
+                        concepto=f"«{nombre}» frente a «{base_name}»: {verb if diff else 'diferencia'}"[:200],
+                        valor=abs(diff),
+                        unidad="EUR",
+                        ejercicio=result.ejercicio,
+                        literal=money(abs(diff)),
+                    )
+                )
             # Each scenario is registered as evidence: the answer cites it like
             # any other source and the verifier checks figures against it.
             fragment = self.ledger.register(
-                text=render_result(nombre, result),
+                text=text,
                 metadata={
                     "title": f"Cálculo IRPF {result.ejercicio} — {nombre}",
                     "source": f"calculadora://irpf/{result.ejercicio}/{len(self.ledger) + 1}",
@@ -270,17 +313,10 @@ class EjecucionFiscal:
                     "section": "Simulación determinista",
                 },
             )
+            self._declarar(fragment.fragment_id, cifras)
             fragment_ids.append(fragment.fragment_id)
-            block = f"[{fragment.fragment_id}] " + render_result(nombre, result)
-            if nombre != base_name:
-                diff = escenario.ahorro_frente_a_base
-                verb = "ahorra" if diff > 0 else "cuesta"
-                block += (
-                    f"\nFrente a «{base_name}»: {verb} {money(abs(diff))}."
-                    if diff
-                    else f"\nFrente a «{base_name}»: sin diferencia."
-                )
-            blocks.append(block)
+            todas.extend(cifras)
+            blocks.append(f"[{fragment.fragment_id}] {text}")
         if simulacion.datos_no_aportados:
             blocks.append(
                 "DATOS NO APORTADOS (el cálculo los ha tomado como cero o sin informar): "
@@ -290,6 +326,7 @@ class EjecucionFiscal:
         return ResultadoHerramienta(
             contenido="\n\n".join(blocks),
             resumen=f"{len(simulacion.escenarios)} cálculo(s): {', '.join(fragment_ids)}",
+            cifras=tuple(todas),
         )
 
     def _obligacion(self, arguments: dict[str, Any]) -> ResultadoHerramienta:
@@ -377,6 +414,7 @@ class EjecucionFiscal:
                 "section": "Cálculo determinista",
             },
         )
+        self._declarar(fragment.fragment_id, cifras)
         return ResultadoHerramienta(
             contenido=f"[{fragment.fragment_id}] " + "\n".join(lines),
             resumen=f"{titulo}: {fragment.fragment_id}",

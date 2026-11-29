@@ -101,3 +101,49 @@ def test_las_calculadoras_fiscales_declaran_sus_cifras() -> None:
     assert not resultado.es_error, resultado.contenido
     assert resultado.cifras and all(c.unidad == "EUR" and c.ejercicio == 2025 for c in resultado.cifras)
     assert all(c.literal in resultado.contenido for c in resultado.cifras)
+
+
+def test_el_ahorro_entre_escenarios_del_irpf_es_una_cifra_del_calculo_y_pasa_la_puerta() -> None:
+    """«¿Cuánto ahorro si aporto 1.500 € al plan?»: calcular_irpf compara dos escenarios. La diferencia entra en el
+    fragmento del escenario y se declara, así que el informe del especialista fiscal la lleva como cifra suya y la
+    puerta no la toma por una resta hecha por el modelo."""
+    from asistente.ambitos.fiscal.herramientas import EjecucionFiscal
+    from asistente.nucleo.cerebro.colaboracion import revisar_cifras
+    from asistente.nucleo.cerebro.contrato import InformeEspecialista
+    from asistente.nucleo.cerebro.fiscal import LedgerAnotado, cifras_de
+
+    ledger = LedgerAnotado(EvidenceLedger())
+    resultado = EjecucionFiscal(ledger=ledger, case=None).manejadores()["calcular_irpf"](
+        {
+            "ejercicio": 2025,
+            "datos": {"rendimiento_trabajo_bruto": 40000, "cotizaciones_seguridad_social": 2540},
+            "escenarios": [
+                {"nombre": "sin plan", "cambios": {}},
+                {"nombre": "con plan", "cambios": {"aportacion_plan_pensiones": 1500}},
+            ],
+        }
+    )
+    assert not resultado.es_error, resultado.contenido
+    base, con_plan = ledger.propios()
+    fragmento = ledger.get(con_plan)
+    assert fragmento is not None and "Frente a «sin plan»: ahorra" in fragmento.text
+    (ahorro,) = [c for c in ledger.declaradas(con_plan) if "frente a" in c.concepto]
+    assert ahorro.valor > 0 and ahorro.unidad == "EUR" and ahorro.literal in fragmento.text
+    assert ahorro in resultado.cifras
+
+    respuesta = f"Si aportas 1.500 € al plan, tu IRPF baja {ahorro.literal} [{con_plan}]."
+    cifras = cifras_de(respuesta, ledger, especialista="fiscal", propios=[base, con_plan])
+    del_ahorro = [c for c in cifras if c.valor == ahorro.valor]
+    assert del_ahorro and del_ahorro[0].concepto == ahorro.concepto and del_ahorro[0].fragment_id == con_plan
+    informe = InformeEspecialista(
+        encargo_id="e1",
+        especialista="fiscal",
+        nombre="Impuestos",
+        estado="ok",
+        texto=respuesta,
+        cifras=cifras,
+        fragment_ids=[base, con_plan],
+    )
+    usuario = ["Gano 40.000 € brutos; ¿cuánto ahorro si aporto 1.500 € al plan de pensiones?"]
+    sintesis = f"Según Impuestos, aportando 1.500 € al plan pagas {ahorro.literal} menos de IRPF [{con_plan}]."
+    assert revisar_cifras(sintesis, [informe], ledger=ledger, textos_usuario=usuario).violaciones == []

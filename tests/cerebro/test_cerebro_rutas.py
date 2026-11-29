@@ -12,7 +12,6 @@ from typing import Any
 
 import pytest
 
-from asistente.nucleo.agent import agent as agent_mod
 from asistente.nucleo.agent.agent import AgentMode, TaxAgent, TeamAgent
 from asistente.nucleo.agent.providers.base import ModelTurn, ProviderError
 from asistente.nucleo.cerebro import cerebro as cerebro_mod
@@ -25,7 +24,6 @@ from asistente.nucleo.cerebro.contrato import (
     InformeEspecialista,
     Intencion,
 )
-from asistente.plataforma import settings
 from asistente.plataforma.ops.consumo import PresupuestoAgotadoError
 from tests.agent.fakes import FakeSearcher, corpus, text_turn, tool_turn, verdict
 from tests.cerebro.fakes import (
@@ -518,49 +516,40 @@ def test_a_budget_spent_at_the_understanding_is_the_budget_error() -> None:
 
 
 # --------------------------------------------------------------------------------------------------------------
-# Legacy mode and wiring
+# Wiring
 # --------------------------------------------------------------------------------------------------------------
 
 
-def test_build_agent_returns_the_brain_or_the_legacy_advisor(monkeypatch: pytest.MonkeyPatch) -> None:
-    from asistente.nucleo.cerebro import construir
-
-    monkeypatch.setattr(agent_mod, "construir_asesor_fiscal", lambda: "asesor")
-    monkeypatch.setattr(construir, "construir_cerebro", lambda: "cerebro")
-    monkeypatch.setattr(settings, "CEREBRO_MODO", "fiscal", raising=False)
-    assert agent_mod.build_agent() == "asesor" and agent_mod.modo_cerebro() == "fiscal"
-    monkeypatch.setattr(settings, "CEREBRO_MODO", "hogar", raising=False)
-    assert agent_mod.build_agent() == "cerebro"
-    monkeypatch.setattr(settings, "CEREBRO_MODO", "cualquier cosa", raising=False)
-    assert agent_mod.modo_cerebro() == "hogar"
-
-
-def test_the_brain_is_built_around_the_legacy_advisor(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_brain_is_built_around_the_tax_specialists_loop(monkeypatch: pytest.MonkeyPatch) -> None:
     from asistente.nucleo.cerebro import construir
     from asistente.nucleo.cerebro.contrato import MemoriaNula
 
     asesor = TeamAgent(provider=Grabador(), searcher=FakeSearcher(corpus()))
-    monkeypatch.setattr(agent_mod, "construir_asesor_fiscal", lambda: asesor)
+    pedidos: list[Any] = []
+    monkeypatch.setattr(
+        construir, "construir_asesor_fiscal", lambda *, buscador=None: pedidos.append(buscador) or asesor
+    )
     monkeypatch.setattr(construir, "SERVICIO_MEMORIA", "asistente.no_existe:servicio_memoria")
     brain = construir.construir_cerebro()
     assert isinstance(brain, Cerebro) and brain.asesor is asesor and isinstance(brain.memoria, MemoriaNula)
-    # cli/eval_agent.py reaches into the advisor's parts.
-    assert brain._provider is asesor._provider and brain._searcher is asesor._searcher
+    assert pedidos == [None]
+    # The evaluation CLI hands its own searcher and memory.
+    buscador, memoria = FakeSearcher(corpus()), MemoriaNula()
+    otro = construir.construir_cerebro(buscador=buscador, memoria=memoria)
+    assert pedidos[-1] is buscador and otro.memoria is memoria
 
 
-def test_the_advisors_hooks_default_to_the_legacy_behaviour() -> None:
-    asesor = TaxAgent(provider=Grabador(), searcher=FakeSearcher(corpus()))
-    assert asesor.herramientas_del_hogar is True and asesor._aportes_del_turno() == ("", [])
-    assert len(asesor._nuevo_ledger()) == 0
-
-
-def test_team_internals_go_to_the_advisor() -> None:
-    fiscal = Grabador([text_turn("Hola.")], [verdict("respuesta")])
-    brain = cerebro(fiscal=fiscal)
+def test_the_tax_loop_takes_the_turns_ledger_data_block_and_tools() -> None:
     from asistente.nucleo.agent.evidence import EvidenceLedger
 
-    resultado = brain.run("x", ledger=EvidenceLedger())
-    assert resultado.cerebro is None and fiscal.llamadas == 2
+    solo = TaxAgent(provider=Grabador(), searcher=FakeSearcher(corpus()))
+    assert solo._nuevo_ledger() is not solo._nuevo_ledger() and len(solo._nuevo_ledger()) == 0
+    ledger = EvidenceLedger()
+    fiscal = Grabador([text_turn("Hola.")], [verdict("respuesta")])
+    agente = TaxAgent(provider=fiscal, searcher=FakeSearcher(corpus()), ledger=ledger, contexto="<encargo>x</encargo>")
+    assert agente._nuevo_ledger() is ledger
+    agente.run("¿Plazo?")
+    assert fiscal.inicios[0]["user_message"].endswith("<encargo>x</encargo>\n\n¿Plazo?")
 
 
 def test_without_the_collaboration_runtime_the_plan_still_runs(monkeypatch: pytest.MonkeyPatch) -> None:

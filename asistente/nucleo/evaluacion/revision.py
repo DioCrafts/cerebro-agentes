@@ -891,16 +891,11 @@ _IMPORTE_LINEA = r"-?\d{1,3}(?:\.\d{3})*,\d{2} €"
 
 
 def _modulos_de_contenido(contenido: ContenidoCandidato) -> list[str]:
+    from asistente.nucleo.evaluacion.captura import especialistas_de_modulo
     from asistente.nucleo.modulos.registro import registro
 
-    claves = {
-        str(t["tool"]).removeprefix("consultar_")
-        for t in contenido.tool_trace
-        if str(t.get("tool") or "").startswith("consultar_") and (t.get("agent") or "asesor") == "asesor"
-    }
-    claves |= set(contenido.modos_especialistas)
     conocidos = registro().modulos
-    return sorted(c for c in claves if c and c != "fiscal" and c in conocidos)
+    return [c for c in especialistas_de_modulo(contenido.tool_trace, contenido.modos_especialistas) if c in conocidos]
 
 
 def _calculo(edicion: CifraEsperadaEdicion, expediente: Expediente, referencia: str | None) -> CalculoEsperado:
@@ -1012,7 +1007,8 @@ def caso_desde_candidato(candidato: Candidato, edicion: EdicionCaso, *, revisor:
             expediente=expediente,
             expectativas=expectativas,
             rubrica=rubrica,
-            requiere=["cerebro"] if cerebro else [],
+            # Every case runs through the household brain (the central agent alone is gone).
+            requiere=["cerebro"],
             origen=Origen(
                 tipo="senal" if candidato.origen == "senal" else "feedback",
                 referencia=referencia_anonima(candidato.id),

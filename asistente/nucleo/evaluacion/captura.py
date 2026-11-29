@@ -26,7 +26,7 @@ What is stored, and where (privacy by design):
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, date, datetime
 import hashlib
 import json
@@ -133,9 +133,8 @@ def hechos_usados(
 
     * a tax tool that reads the profile (``calcular_irpf``, ``optimizar_impuestos``, the case tools…) used
       the tax profile (every fact that is not a module's);
-    * consulting a module specialist used that module's facts and the shared ones — the central agent's
-      ``consultar_<x>``, a call by ``especialista_<x>`` in the trace, or a specialist the household brain reported
-      from (``especialistas``, its ``InformeCerebro``);
+    * consulting a module specialist used that module's facts and the shared ones — a call by ``especialista_<x>``
+      in the trace, or a specialist the household brain reported from (``especialistas``, its ``InformeCerebro``);
     * a fact named as a tool argument was used.
 
     The model also sees every fact in its context, so a fact used only in prose is not captured: the
@@ -165,9 +164,6 @@ def hechos_usados(
             continue
         if herramienta in _LEEN_PERFIL_FISCAL:
             usados |= {n for n in nombres if n not in de_modulo}
-        if herramienta.startswith("consultar_") and (entrada.get("agent") or "asesor") == "asesor":
-            modulo = herramienta.removeprefix("consultar_")
-            usados |= {n for n in nombres if de_modulo.get(n) == modulo or n in compartidos}
 
         def claves(nodo: Any) -> None:
             if isinstance(nodo, dict):
@@ -707,6 +703,17 @@ def _linea_de_cifra(salida: str, cifra: str) -> str | None:
     return None
 
 
+def especialistas_de_modulo(traza: Sequence[Mapping[str, Any]], especialistas: Iterable[str] = ()) -> list[str]:
+    """The household modules a turn consulted: the brain's reports (``especialistas``) and the ``especialista_<x>``
+    agents of the trace, without the tax specialist and the brain itself."""
+    claves = {str(e) for e in especialistas} | {
+        str(t.get("agent")).removeprefix("especialista_")
+        for t in traza
+        if str(t.get("agent") or "").startswith("especialista_")
+    }
+    return sorted(c for c in claves if c and c not in ("fiscal", "cerebro"))
+
+
 def borrador_de_caso(registro: FeedbackRegistrado, contenido: Mapping[str, Any]) -> tuple[CasoEvaluacion, list[str]]:
     """A draft suite case from a stored feedback, plus notes for the operator. Never written by itself.
 
@@ -731,13 +738,7 @@ def borrador_de_caso(registro: FeedbackRegistrado, contenido: Mapping[str, Any])
     traza = [t for t in contenido.get("tool_trace") or [] if isinstance(t, dict)]
     correccion = dict(contenido.get("correccion") or {})
     tipo = correccion.get("tipo")
-    modulos = sorted(
-        {
-            str(t["tool"]).removeprefix("consultar_")
-            for t in traza
-            if str(t.get("tool") or "").startswith("consultar_") and (t.get("agent") or "asesor") == "asesor"
-        }
-    )
+    modulos = especialistas_de_modulo(traza, contenido.get("modos_especialistas") or {})
     expectativas: list[Any] = []
     for modulo in modulos:
         if tipo == "modulo_erroneo":
@@ -750,7 +751,7 @@ def borrador_de_caso(registro: FeedbackRegistrado, contenido: Mapping[str, Any])
     if cifra_usuario:
         encontrada = False
         for entrada in traza:
-            if entrada.get("is_error") or str(entrada.get("tool") or "").startswith("consultar_"):
+            if entrada.get("is_error"):
                 continue
             herramienta = str(entrada.get("tool") or "")
             argumentos = entrada.get("arguments") if isinstance(entrada.get("arguments"), dict) else {}
@@ -793,6 +794,7 @@ def borrador_de_caso(registro: FeedbackRegistrado, contenido: Mapping[str, Any])
         expediente=expediente,
         expectativas=expectativas,
         rubrica=rubrica,
+        requiere=["cerebro"],
         origen=Origen(tipo="feedback", referencia=referencia_anonima(registro.id), etiquetas=list(registro.etiquetas)),
     )
     return caso, notas

@@ -1,9 +1,9 @@
-"""The tool-using tax agent: search → answer with citations → verify → revise.
+"""The tax specialist's loop: search → answer with citations → verify → revise.
 
-One run answers one user message. The model decides which sources to look up
-and how many times; this module owns everything that must not be left to it:
-the step budget, the evidence ledger, the independent verification of every
-normative claim, and the final verdict shown to the user.
+The household brain (:mod:`asistente.nucleo.cerebro`) is the only agent the user talks to; it runs this loop through
+its tax specialist (:mod:`asistente.nucleo.cerebro.fiscal`) for every tax encargo. One run answers one encargo. The
+model decides which sources to look up and how many times; this module owns everything that must not be left to it:
+the step budget, the evidence ledger, the independent verification of every normative claim, and the verdict.
 """
 
 from __future__ import annotations
@@ -12,22 +12,15 @@ from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from enum import Enum
 import logging
-from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from asistente.conocimiento.doctrine.grafo import DoctrineGraph
 from asistente.nucleo.agent import enrutado
-from asistente.nucleo.agent.especialistas import Coordinador
 from asistente.nucleo.agent.evidence import EvidenceLedger, Fragment, extract_cited_ids
 from asistente.nucleo.agent.procedencia import mensajes_del_usuario
-from asistente.nucleo.agent.prompts import (
-    CASE_TOOLS_ADDENDUM,
-    CRITIC_REVISION_MESSAGE,
-    FORCE_ANSWER_MESSAGE,
-    PLANIFICADOR_ADDENDUM,
-)
+from asistente.nucleo.agent.prompts import CASE_TOOLS_ADDENDUM, CRITIC_REVISION_MESSAGE, FORCE_ANSWER_MESSAGE
 from asistente.nucleo.agent.providers.base import LLMProvider, ProviderError, ToolResult
 from asistente.nucleo.agent.search import CorpusSearcher
 from asistente.nucleo.agent.team import (
@@ -43,21 +36,23 @@ from asistente.nucleo.agent.team import (
     render_briefing,
     team_mode,
 )
-from asistente.nucleo.agent.tools import Toolbox
-from asistente.nucleo.agent.verifier import ClaimCheck, ResponseType, Verdict, VerificationReport, Verifier
+from asistente.nucleo.agent.tools import ExtraTool, Toolbox
+from asistente.nucleo.agent.verifier import (
+    ClaimCheck,
+    ResponseType,
+    Verdict,
+    VerificationReport,
+    Verifier,
+    retirar_afirmaciones,
+)
 from asistente.nucleo.cerebro.contrato import InformeCerebro
 from asistente.nucleo.decision.schemas import CaseState
-from asistente.nucleo.evaluacion.variantes import argumentos_proveedor, prompt_activo
+from asistente.nucleo.evaluacion.variantes import prompt_activo
 from asistente.nucleo.memoria.agente import MemoriaAgente
 from asistente.nucleo.modulos.acciones import AccionPendiente
 from asistente.nucleo.modulos.contrato import Modulo
 from asistente.nucleo.modulos.propuestas_chat import PropuestasChat
-from asistente.nucleo.planificador.agente import PLANIFICAR_TOOL
-from asistente.nucleo.tareas.herramientas import TareasAgente
 from asistente.plataforma import settings
-
-if TYPE_CHECKING:  # pragma: no cover - typing only (the brain imports this module)
-    from asistente.nucleo.cerebro.cerebro import Cerebro
 
 logger = logging.getLogger(__name__)
 
@@ -137,7 +132,7 @@ class AgentResult(BaseModel):
     updated_case: CaseState | None = Field(default=None, exclude=True)
     # Calls to module tools that act outside the app: never executed, the caller stores them as pending.
     acciones_propuestas: list[AccionPendiente] = Field(default_factory=list, exclude=True)
-    # What the household brain did on this turn (plan, specialists, figures gate); None from the plain advisor.
+    # What the household brain did on this turn (plan, specialists, figures gate); None for one specialist's run.
     cerebro: InformeCerebro | None = None
 
 
@@ -203,18 +198,13 @@ def _revision_message(problems: list[ClaimCheck], invalid_ids: list[str], doctri
 
 
 class TaxAgent:
-    # Hooks for the household brain's tax specialist (asistente/nucleo/cerebro/fiscal.py); these defaults keep the
-    # advisor exactly as it always was. ``herramientas_del_hogar`` False: no ``consultar_<x>`` specialists, tasks,
-    # research or planner (the brain coordinates those now).
-    herramientas_del_hogar: bool = True
+    """The tax specialist's loop over the corpus, the tax module's tools and the case.
 
-    def _nuevo_ledger(self) -> EvidenceLedger:
-        """The evidence ledger of one run (the brain's tax specialist writes into the turn's shared ledger)."""
-        return EvidenceLedger()
-
-    def _aportes_del_turno(self) -> tuple[str, list[Any]]:
-        """(context block, extra tools) the caller adds to one run: nothing for the plain advisor."""
-        return "", []
+    The brain's tax specialist builds one per encargo (:mod:`asistente.nucleo.cerebro.fiscal`) and passes the turn's
+    pieces: ``ledger`` (the turn's shared evidence ledger, so fragment ids are unique across specialists),
+    ``contexto`` (the encargo, earlier reports and the memory, as a DATA block before the question) and ``extras``
+    (tools of the turn, such as ``pedir_dato``). Without them a run has its own ledger and only its own tools.
+    """
 
     def __init__(
         self,
@@ -226,7 +216,13 @@ class TaxAgent:
         max_revisions: int | None = None,
         default_k: int | None = None,
         graph: DoctrineGraph | None = None,
+        ledger: EvidenceLedger | None = None,
+        contexto: str = "",
+        extras: Sequence[ExtraTool] = (),
     ) -> None:
+        self._ledger_turno = ledger
+        self._contexto = contexto
+        self._extras = list(extras)
         self._graph = graph
         self._provider = provider
         self._searcher = searcher
@@ -234,6 +230,10 @@ class TaxAgent:
         self._max_steps = max_steps if max_steps is not None else settings.AGENT_MAX_STEPS
         self._max_revisions = max_revisions if max_revisions is not None else settings.AGENT_MAX_REVISIONS
         self._default_k = default_k if default_k is not None else settings.AGENT_SEARCH_DEFAULT_K
+
+    def _nuevo_ledger(self) -> EvidenceLedger:
+        """The evidence ledger of one run: the turn's shared one when the brain passed it, else a fresh one."""
+        return self._ledger_turno if self._ledger_turno is not None else EvidenceLedger()
 
     def run(
         self,
@@ -249,11 +249,10 @@ class TaxAgent:
     ) -> AgentResult:
         """Answer ``query``. Raises :class:`ProviderError` if the agent model fails.
 
-        ``modulos`` are the household modules switched on for this user: every one without direct tools adds
-        a ``consultar_<clave>`` specialist tool (see :mod:`asistente.nucleo.agent.especialistas`). The tools of the
-        modules flagged ``herramientas_directas`` (the tax module) are always the toolbox's own, offered right
-        after the corpus search (see :class:`~asistente.nucleo.agent.tools.Toolbox`). Without other modules the
-        advisor runs exactly as it always has.
+        ``modulos`` are the household modules switched on for this user: they may propose values for tax facts
+        (``aceptar_propuesta``, :mod:`asistente.nucleo.modulos.propuestas_chat`). The tools of the modules flagged
+        ``herramientas_directas`` (the tax module) are the toolbox's own, offered right after the corpus search
+        (see :class:`~asistente.nucleo.agent.tools.Toolbox`). The other household modules are the brain's business.
 
         Team mode passes three extras: a ``ledger`` already holding the
         researchers' fragments, a ``briefing`` with their memos, and a
@@ -275,23 +274,10 @@ class TaxAgent:
                 logger.exception("agent progress callback failed")
 
         ledger = ledger if ledger is not None else self._nuevo_ledger()
-        hogar = self.herramientas_del_hogar
-        bloque_turno, extras_turno = self._aportes_del_turno()
-        especialistas = Coordinador.para(self._provider, ledger, modulos, emit) if hogar else None
         # The user's remembered decisions (asistente/nucleo/memoria): two tools and a context block, only with a case.
         memoria = MemoriaAgente.para(case, query=query, chat_history=chat_history)
         # Tax facts the household modules propose (modulos/puentes.py): a context block and `aceptar_propuesta`.
         propuestas = PropuestasChat.para(case, modulos, query=query, chat_history=chat_history)
-        # Long-running tasks (asistente/nucleo/tareas): tools and a paragraph, with a case and household modules or tasks.
-        tareas = (
-            TareasAgente.para(case, query=query, chat_history=chat_history, modulos=modulos or ()) if hogar else None
-        )
-        # Research with sources (capacidades/investigacion): the `investigar` tool, only with INVESTIGACION_AGENTE.
-        from asistente.capacidades.investigacion.herramienta import InvestigacionAgente
-
-        investigacion = (
-            InvestigacionAgente.para(self._provider, case, query=query, chat_history=chat_history) if hogar else None
-        )
         toolbox = Toolbox(
             searcher=self._searcher,
             ledger=ledger,
@@ -301,12 +287,9 @@ class TaxAgent:
             # What registrar_hechos may record: the user's own words, never a tool's or a document's.
             mensajes_usuario=mensajes_del_usuario(query, chat_history),
             extra=[
-                *(especialistas.herramientas() if especialistas is not None else ()),
                 *(memoria.herramientas() if memoria is not None else ()),
                 *(propuestas.herramientas() if propuestas is not None else ()),
-                *(tareas.herramientas() if tareas is not None else ()),
-                *(investigacion.herramientas() if investigacion is not None else ()),
-                *extras_turno,
+                *self._extras,
             ],
         )
         if memoria is not None:
@@ -315,16 +298,6 @@ class TaxAgent:
             propuestas.vincular(toolbox)
         # The active prompt variant (asistente/nucleo/evaluacion/variantes.py); by default prompts.AGENT_SYSTEM_PROMPT.
         system = prompt_activo("agente") + (CASE_TOOLS_ADDENDUM if case is not None else "")
-        if especialistas is not None:
-            especialistas.vincular(toolbox)
-            system += especialistas.addendum()
-        if tareas is not None:  # the long-running tasks' paragraph (asistente/nucleo/tareas/prompt.py)
-            system += tareas.addendum()
-        if investigacion is not None:
-            system += investigacion.addendum()
-        # The household planner's paragraph, only when its tool is offered (a case and household modules).
-        if any(spec.name == PLANIFICAR_TOOL.name for spec in toolbox.specs()):
-            system += PLANIFICADOR_ADDENDUM
         bloque_propuestas = propuestas.contexto() if propuestas is not None else ""
         if bloque_propuestas and propuestas is not None:
             system += propuestas.addendum()
@@ -339,7 +312,7 @@ class TaxAgent:
                     memoria.contexto() if memoria is not None else "",
                     bloque_propuestas,
                     briefing,
-                    bloque_turno,
+                    self._contexto,
                     query,
                 )
                 if part
@@ -360,23 +333,14 @@ class TaxAgent:
                 fields["mode"] = AgentMode.PARTIALLY_VERIFIED
             if truncated and fields.get("mode") is not AgentMode.ABSTAINED:
                 fields["warnings"] = [*fields.get("warnings", []), TRUNCATED_WARNING]
-            total = dict(usage)
-            full_trace = list(trace)
-            if especialistas is not None:
-                # The specialists' own calls, for the audit trail; their model use counts towards the answer.
-                full_trace += [ToolTraceEntry(**entry) for run in especialistas.runs for entry in run.trace]
-                for run in especialistas.runs:
-                    for key, value in run.usage.items():
-                        total[key] = total.get(key, 0) + value
             return AgentResult(
-                tool_trace=full_trace,
+                tool_trace=list(trace),
                 steps=steps,
                 revisions=revisions,
                 provider=self._provider.name,
                 model=self._provider.model,
-                usage=total,
+                usage=dict(usage),
                 updated_case=toolbox.case if toolbox.case_changed else None,
-                acciones_propuestas=list(especialistas.acciones) if especialistas is not None else [],
                 **fields,
             )
 
@@ -463,7 +427,12 @@ class TaxAgent:
                     continue
 
             emit("verifying", citations=len(fragments))
-            report = self._verifier.verify(question=query, answer=answer, fragments=fragments)
+            report = self._verifier.verify(
+                question=query,
+                answer=answer,
+                fragments=fragments,
+                fecha_caso=case.tax_period if case is not None else None,
+            )
 
             doctrine_conflicts, doctrine_warnings = _doctrine_issues(fragments, report)
             needs_revision = (
@@ -481,6 +450,9 @@ class TaxAgent:
                 )
                 continue
 
+            # Still failing after the revisions: the claims that do not stand are cut from the text (spans of the
+            # checked answer) and stay in the report, marked, with their reason.
+            answer, report = retirar_afirmaciones(answer, report)
             return finish(**self._verdict(answer, report, fragments, invalid_ids))
 
     @staticmethod
@@ -659,8 +631,6 @@ class TeamAgent(TaxAgent):
                 team_result.usage[key] = team_result.usage.get(key, 0) + value
             if team_result.updated_case is None:
                 team_result.updated_case = result.updated_case
-            # Actions the first pass left pending are still the user's to decide.
-            team_result.acciones_propuestas = [*result.acciones_propuestas, *team_result.acciones_propuestas]
             return team_result
         return result
 
@@ -739,57 +709,10 @@ class TeamAgent(TaxAgent):
         return result
 
 
-def build_agent() -> TaxAgent | Cerebro:
-    """The production agent: the household brain (``CEREBRO_MODO=hogar``, the default), whose tax specialist is the
-    advisor below, or the single tax advisor exactly as it was (``CEREBRO_MODO=fiscal``, the legacy mode)."""
-    if modo_cerebro() == "hogar":
-        from asistente.nucleo.cerebro.construir import construir_cerebro
-
-        return construir_cerebro()
-    return construir_asesor_fiscal()
-
-
-def modo_cerebro() -> str:
-    """``hogar`` (the household brain) or ``fiscal`` (the single tax advisor); anything else reads as ``hogar``."""
-    modo = str(getattr(settings, "CEREBRO_MODO", "hogar") or "hogar").strip().lower()
-    return "fiscal" if modo == "fiscal" else "hogar"
-
-
-def construir_asesor_fiscal() -> TeamAgent:
-    """Wire the tax advisor from settings (provider, corpus searcher, verifier)."""
-    from asistente.nucleo.agent.providers import create_provider
-    from asistente.nucleo.agent.search import buscador_del_corpus
-    from asistente.plataforma.ops.consumo import medir
-
-    # Every call is recorded and checked against the configured budgets.
-    # The active variant may name another provider/model ({} by default: settings decide, as always).
-    provider = medir(create_provider(**argumentos_proveedor()), "agente")
-    verifier_provider = provider.con_proposito("verificador")
-    if settings.VERIFIER_PROVIDER or settings.VERIFIER_MODEL:
-        verifier_provider = medir(
-            create_provider(settings.VERIFIER_PROVIDER or settings.LLM_PROVIDER, model=settings.VERIFIER_MODEL or None),
-            "verificador",
-        )
-    graph = None
-    if Path(settings.DOCTRINE_GRAPH_PATH).exists():
-        graph = DoctrineGraph(settings.DOCTRINE_GRAPH_PATH)
-    else:
-        logger.info("No doctrine graph at %s: validity alerts are disabled.", settings.DOCTRINE_GRAPH_PATH)
-    return TeamAgent(
-        provider=provider,
-        searcher=buscador_del_corpus(),
-        verifier=Verifier(verifier_provider),
-        graph=graph,
-    )
-
-
 __all__ = [
     "AgentMode",
     "AgentResult",
     "ProviderError",
     "TaxAgent",
     "TeamAgent",
-    "build_agent",
-    "construir_asesor_fiscal",
-    "modo_cerebro",
 ]

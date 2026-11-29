@@ -30,7 +30,7 @@ def suite_copia(tmp_path: Path) -> Path:
     destino = tmp_path / "casos"
     destino.mkdir()
     shutil.copy(s.CASOS_DIR / "suite.json", destino / "suite.json")
-    for nombre in ("modulo/hipoteca-proxima-cuota.json", "confirmacion_actua/actua-baja-queda-pendiente.json"):
+    for nombre in ("modulo/hipoteca-proxima-cuota.json", "calculo_fiscal/modelo-303-trimestre.json"):
         (destino / nombre).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(s.CASOS_DIR / nombre, destino / nombre)
     return destino
@@ -48,7 +48,7 @@ def test_validar_and_replay_are_the_model_free_ci_part(suite_copia: Path) -> Non
     # A failing replay makes the command fail (the CI job goes red).
     ruta = suite_copia / "modulo" / "hipoteca-proxima-cuota.json"
     datos = json.loads(ruta.read_text(encoding="utf-8"))
-    datos["guion"]["asesor"][-1]["texto"] = "Tu cuota es de 1,00 €."
+    datos["guion"]["cerebro"][-1]["texto"] = "Tu cuota es de 1,00 €."
     ruta.write_text(json.dumps(datos), encoding="utf-8")
     resultado = runner.invoke(cli, ["run", "--reproduccion", "--casos", str(suite_copia)])
     assert resultado.exit_code == 1 and "falta la cifra «cuota»" in resultado.output
@@ -82,10 +82,19 @@ def _db_con_feedback(tmp_path: Path, **correccion) -> tuple[str, str]:  # type: 
             "input": pregunta,
             "mode": "verified",
             "tool_trace": [
-                {"tool": "consultar_hipoteca", "agent": "asesor", "arguments": {"pregunta": "cuota"}, "summary": "ok"},
                 {"tool": "hipoteca_cuadro", "agent": "especialista_hipoteca", "arguments": {"fecha": "2026-03-20"}},
             ],
             "claims": [],
+            "informe_cerebro": {
+                "intencion": {
+                    "tipo": "ambito",
+                    "encargos": [{"id": "e1", "especialista": "hipoteca", "pregunta": "Cuota de la hipoteca"}],
+                    "confianza": 0.9,
+                    "origen": "reglas",
+                },
+                "ruta": "sintesis",
+                "informes": [{"encargo_id": "e1", "especialista": "hipoteca", "nombre": "Hipoteca", "estado": "ok"}],
+            },
         },
     )
     registro = capturar(

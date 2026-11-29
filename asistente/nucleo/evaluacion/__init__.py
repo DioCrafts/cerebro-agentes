@@ -13,9 +13,13 @@ if it does not make the evaluation worse.
 * :mod:`.modelos` / :mod:`.suite` — the versioned suite (``casos/*.json``) and its deterministic expectations
   (the brain's plan, provenance of figures, memory, the weekly pass included); expected figures come from
   re-running the deterministic calculators (:mod:`.cifras`), never from a model.
+* :mod:`.modelos_trayectoria` / :mod:`.trayectoria` — the PATH of a turn (tools with arguments and summarised results,
+  sources read and cited, model calls, tokens, cost, duration) and each case's declarative ``trayectoria`` assertions
+  about it, checked on live runs and on recorded trajectories (``eval_data/trayectorias``, replayed by
+  :mod:`.reproduccion` without a model).
 * :mod:`.juez` — optional LLM-judge rubric with a deterministic gate (the judge must quote the answer).
 * :mod:`.runner` — runs the assistant (or the household brain, through :mod:`.ejecutores`) with a prompt/model
-  variant over the cases and reports; :mod:`.reproduccion` — script replays, captured runs included.
+  variant over the cases and reports; :mod:`.reproduccion` — script replays, captured runs and recorded trajectories.
 * :mod:`.variantes` — versioned prompts (of every package) and the ACTIVE variant; :mod:`.gate` and
   :mod:`.estadistica` — ``promote``: paired statistics, critical cases, cost and latency.
 

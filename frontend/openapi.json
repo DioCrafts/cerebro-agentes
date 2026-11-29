@@ -2038,6 +2038,15 @@
         "title": "CategoriaInfo",
         "type": "object"
       },
+      "CheckMethod": {
+        "enum": [
+          "reglas",
+          "literal",
+          "juez"
+        ],
+        "title": "CheckMethod",
+        "type": "string"
+      },
       "Cifra": {
         "additionalProperties": false,
         "description": "One figure a specialist produced, tied to where it came from.",
@@ -2171,10 +2180,27 @@
             "title": "Fragment Ids",
             "type": "array"
           },
+          "method": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CheckMethod"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "reason": {
             "default": "",
             "title": "Reason",
             "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceCheck"
+            },
+            "title": "Sources",
+            "type": "array"
           },
           "text": {
             "title": "Text",
@@ -2182,13 +2208,21 @@
           },
           "verdict": {
             "$ref": "#/components/schemas/Verdict"
+          },
+          "withdrawn": {
+            "default": false,
+            "title": "Withdrawn",
+            "type": "boolean"
           }
         },
         "required": [
           "text",
           "fragment_ids",
           "verdict",
-          "reason"
+          "reason",
+          "sources",
+          "method",
+          "withdrawn"
         ],
         "title": "ClaimCheck",
         "type": "object"
@@ -12100,6 +12134,56 @@
         "title": "SitioInfo",
         "type": "object"
       },
+      "SourceCheck": {
+        "additionalProperties": false,
+        "description": "One citation of a claim: does it exist, and did it apply on the case date.",
+        "properties": {
+          "exists": {
+            "title": "Exists",
+            "type": "boolean"
+          },
+          "fragment_id": {
+            "title": "Fragment Id",
+            "type": "string"
+          },
+          "in_force": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "In Force"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "rige": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rige"
+          }
+        },
+        "required": [
+          "fragment_id",
+          "exists",
+          "in_force",
+          "rige",
+          "note"
+        ],
+        "title": "SourceCheck",
+        "type": "object"
+      },
       "SubagentSummary": {
         "additionalProperties": false,
         "properties": {
@@ -13180,10 +13264,15 @@
         "type": "object"
       },
       "Verdict": {
+        "description": "The state of one claim after its check.",
         "enum": [
           "respaldada",
           "parcial",
-          "no_respaldada"
+          "no_respaldada",
+          "cita_inexistente",
+          "no_vigente",
+          "sin_cita",
+          "sin_comprobar"
         ],
         "title": "Verdict",
         "type": "string"
@@ -14107,7 +14196,7 @@
     },
     "/agent": {
       "post": {
-        "description": "Tool-using advisor: searches the corpus, cites fragments, verifies claims.\n\nThe model decides what to\nlook up and how often, and every normative claim in the answer is checked\nagainst the fragment it cites before the response is labelled ``verified``.",
+        "description": "One turn of the household brain: it understands the request, consults the specialists it needs (the tax one\nsearches the corpus and cites fragments) and writes one answer, whose claims are checked against the fragments\nthey cite before the response is labelled ``verified``.",
         "operationId": "post_agent_agent_post",
         "parameters": [
           {

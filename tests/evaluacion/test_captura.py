@@ -61,11 +61,13 @@ def test_only_the_facts_the_answer_used_are_kept() -> None:
         "comunidad_autonoma",
         "rendimiento_trabajo_bruto",
     ]
-    # Consulting the mortgage specialist: its facts and the shared ones, not the electricity ones.
-    usados = hechos_usados(
-        case, [{"tool": "consultar_hipoteca", "arguments": {"pregunta": "cuota"}, "agent": "asesor"}]
-    )
-    assert "hipoteca_prestamo" in usados and "luz_cups" not in usados and "luz_potencia_p1_kw" not in usados
+    # Consulting the mortgage specialist (the brain's report says so, or its calls are in the trace): its facts and
+    # the shared ones, not the electricity ones.
+    for usados in (
+        hechos_usados(case, [], ["hipoteca"]),
+        hechos_usados(case, [{"tool": "hipoteca_cuadro", "arguments": {}, "agent": "especialista_hipoteca"}]),
+    ):
+        assert "hipoteca_prestamo" in usados and "luz_cups" not in usados and "luz_potencia_p1_kw" not in usados
     # A failed call used nothing; a fact named in the arguments was used.
     assert hechos_usados(case, [{"tool": "calcular_irpf", "is_error": True}]) == []
     assert hechos_usados(case, [{"tool": "luz_x", "arguments": {"datos": {"luz_potencia_p1_kw": 5}}}]) == [
@@ -74,12 +76,12 @@ def test_only_the_facts_the_answer_used_are_kept() -> None:
 
 
 def test_the_snapshot_is_pseudonymised_and_flags_sensitive_facts() -> None:
-    luz = instantanea_de(_case(), [{"tool": "consultar_luz", "agent": "asesor"}])
+    luz = instantanea_de(_case(), [{"tool": "luz_calcular_factura", "agent": "especialista_luz"}])
     assert luz["hechos"]["luz_cups"] == "[cups]" and luz["hechos"]["luz_potencia_p1_kw"] == 4.6
     # Another module's data never travels with the case; the shared (tax) facts are what a specialist may read.
     assert "hipoteca_prestamo" not in luz["hechos"] and luz["hechos"]["comunidad_autonoma"] == "Madrid"
     assert luz["sensibles"] == ["luz_cups"] and luz["tax_period"] == "2025"
-    hipoteca = instantanea_de(_case(), [{"tool": "consultar_hipoteca", "agent": "asesor"}])
+    hipoteca = instantanea_de(_case(), [], ["hipoteca"])
     assert hipoteca["hechos"]["hipoteca_prestamo"] == PRESTAMO  # parsed, numbers kept to reproduce figures
     assert "luz_cups" not in hipoteca["hechos"] and hipoteca["sensibles"] == ["hipoteca_prestamo"]
 
@@ -129,10 +131,19 @@ def test_automatic_signals_from_the_audit_trail() -> None:
             "¿Cuánto me sale la factura de la luz este mes?",
             claims=[{"text": "x", "verdict": "no_respaldada"}, {"text": "y", "verdict": "respaldada"}],
             tool_trace=[
-                {"tool": "consultar_hipoteca", "agent": "asesor", "summary": "especialista hipoteca: 0 fragmento(s)"},
                 {"tool": "leer_expediente", "agent": "especialista_hipoteca", "summary": "3 datos"},
                 {"tool": "calcular_irpf", "agent": "asesor", "summary": "error", "is_error": True},
+                {"tool": "luz_calcular_factura", "agent": "especialista_luz", "summary": "factura: F1"},
             ],
+            # The brain consulted the mortgage specialist, which only read the profile (a likely misroute), and the
+            # electricity one, which used its tool.
+            informe_cerebro={
+                "informes": [
+                    {"especialista": "hipoteca", "estado": "ok"},
+                    {"especialista": "luz", "estado": "ok"},
+                    {"especialista": "fiscal", "estado": "ok"},
+                ]
+            },
         ),
         {"event_type": "fact_updated"},
         _evento("¿Cuánto me sale la factura de la luz de este mes?", minutos=2),
@@ -173,7 +184,6 @@ def test_the_draft_reads_the_users_figure_from_a_calculator_line_never_from_the_
         "respuesta": "Tu cuota es de 500 €.",
         "correccion": {"tipo": "cifra_erronea", "comentario": "La cuota es otra", "cifra_correcta": "474,21 €"},
         "tool_trace": [
-            {"tool": "consultar_hipoteca", "agent": "asesor", "arguments": {"pregunta": "cuota"}},
             {"tool": "hipoteca_cuadro", "agent": "especialista_hipoteca", "arguments": {"fecha": "2026-03-20"}},
         ],
         "instantanea": {
@@ -208,7 +218,8 @@ def test_wrong_module_feedback_proposes_the_opposite_expectation() -> None:
     contenido = {
         "pregunta": "¿Cuándo caduca mi pasaporte?",
         "correccion": {"tipo": "modulo_erroneo"},
-        "tool_trace": [{"tool": "consultar_luz", "agent": "asesor"}],
+        "tool_trace": [],
+        "modos_especialistas": {"luz": "verified"},
         "instantanea": {},
     }
     caso, notas = borrador_de_caso(_registro(), contenido)

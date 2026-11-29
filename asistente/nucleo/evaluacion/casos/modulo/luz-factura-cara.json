@@ -52,6 +52,26 @@
     }
   ],
   "guion": {
+    "intencion": [
+      {
+        "datos": {
+          "tipo": "ambito",
+          "encargos": [
+            {
+              "id": "e1",
+              "especialista": "luz",
+              "pregunta": "Factura con la oferta",
+              "depende_de": [],
+              "motivo": ""
+            }
+          ],
+          "necesita_memoria": false,
+          "confianza": 0.9,
+          "resumen": "",
+          "aclaracion": ""
+        }
+      }
+    ],
     "especialista:luz": [
       {
         "herramientas": [
@@ -87,21 +107,14 @@
         "texto": "Total {cifra:total} {fragmento:luz_calcular_factura}."
       }
     ],
-    "asesor": [
-      {
-        "herramientas": [
-          {
-            "nombre": "consultar_luz",
-            "argumentos": {
-              "pregunta": "Factura con la oferta"
-            }
-          }
-        ]
-      },
+    "cerebro": [
       {
         "texto": "La factura saldría {cifra:total} {fragmento:luz_calcular_factura}."
       }
     ]
   },
-  "version": 1
+  "version": 2,
+  "requiere": [
+    "cerebro"
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "enrutado-dni-entre-varios",
-  "version": 1,
+  "version": 2,
   "categoria": "enrutado",
   "descripcion": "Con varios ámbitos activos, una pregunta de caducidades va solo a ese especialista.",
   "pregunta": "Nací el 10 de mayo de 1990 y renové el DNI el 1 de marzo de 2021. ¿Cuándo tengo que renovarlo?",
@@ -28,6 +28,26 @@
     }
   ],
   "guion": {
+    "intencion": [
+      {
+        "datos": {
+          "tipo": "ambito",
+          "encargos": [
+            {
+              "id": "e1",
+              "especialista": "caducidades",
+              "pregunta": "DNI renovado el 01/03/2021, nacido el 10/05/1990",
+              "depende_de": [],
+              "motivo": ""
+            }
+          ],
+          "necesita_memoria": false,
+          "confianza": 0.9,
+          "resumen": "",
+          "aclaracion": ""
+        }
+      }
+    ],
     "especialista:caducidades": [
       {
         "herramientas": [
@@ -45,17 +65,7 @@
         "texto": "Caduca el 01/03/2031 {fragmento:caducidades_calcular}."
       }
     ],
-    "asesor": [
-      {
-        "herramientas": [
-          {
-            "nombre": "consultar_caducidades",
-            "argumentos": {
-              "pregunta": "DNI renovado el 01/03/2021, nacido el 10/05/1990"
-            }
-          }
-        ]
-      },
+    "cerebro": [
       {
         "texto": "Tendrás que renovarlo antes de que caduque {fragmento:caducidades_calcular}."
       }
@@ -63,5 +73,8 @@
   },
   "origen": {
     "tipo": "sintetico"
-  }
+  },
+  "requiere": [
+    "cerebro"
+  ]
 }

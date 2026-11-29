@@ -14,6 +14,9 @@ Hybrid, cheapest first:
    * greetings, thanks and «¿qué puedes hacer?» → ``charla``;
    * tasks and reminders anywhere, or an imperative at the start («prepara…», «da de baja…») → ``accion`` (a
      question like «¿cuándo se presenta…?» is not an order);
+   * an order that names what exactly one active module's acting tools do (``…_dar_de_baja`` and «da de baja el
+     gimnasio») goes to that module, even when a switched-off module's vocabulary matched it too; «¿ya está…?» right
+     after an order is the brain's to answer (the action was left pending; no specialist is asked again);
    * a short follow-up («¿y en 2024?», «sí, úsalo») with no signal of its own inherits the previous question's
      route, so an answer to the assistant's question reaches the specialist who asked it.
 
@@ -105,18 +108,31 @@ class FichaEspecialista:
     descripcion: str
     etiquetas: tuple[str, ...] = ()  # labels of the module's own facts («Potencia contratada»…)
     hechos: tuple[str, ...] = ()  # names of the module's own facts (a prior when the case has them)
+    # Words of the names of the module's tools that act outside the app (``efecto="actua"``), without the module
+    # prefix: ``prueba_actua_dar_de_baja`` → «baja». An order that names one of them is something it can do.
+    acciones: tuple[str, ...] = ()
 
     @classmethod
     def de(cls, especialista: Any, modulo: Any | None = None) -> FichaEspecialista:
         """From a ``contrato.Especialista`` (and its module, when there is one)."""
         hechos = tuple(getattr(modulo, "hechos", ()) or ()) if modulo is not None else ()
+        herramientas = tuple(getattr(modulo, "herramientas", ()) or ()) if modulo is not None else ()
         clave = str(especialista.clave)
+        acciones: dict[str, None] = {}
+        for herramienta in herramientas:
+            if getattr(herramienta, "efecto", "lectura") != "actua":
+                continue
+            nombre = str(getattr(getattr(herramienta, "spec", None), "name", "")).removeprefix(f"{clave}_")
+            for palabra in plano(nombre.replace("_", " ")).split():
+                if len(palabra) >= 4 and palabra not in _STOP:
+                    acciones.setdefault(palabra, None)
         return cls(
             clave=clave,
             nombre=str(getattr(especialista, "nombre", clave)),
             descripcion=" ".join(str(getattr(especialista, "descripcion", "")).split()),
             etiquetas=tuple(str(getattr(h, "etiqueta", "")) for h in hechos if getattr(h, "etiqueta", "")),
             hechos=tuple(str(h.nombre) for h in hechos if str(getattr(h, "nombre", "")).startswith(f"{clave}_")),
+            acciones=tuple(acciones),
         )
 
 
@@ -530,6 +546,40 @@ class _Regla:
     motivo: str
 
 
+# A question about whether the order just given is done («¿ya está dado de baja?», «¿lo has hecho?»), at the start.
+_ESTADO_DE_ORDEN = (
+    "ya esta*",
+    "ya has",
+    "ya lo has",
+    "ya me has",
+    "ya se ha",
+    "ya lo hiciste",
+    "lo has hecho",
+    "se ha hecho",
+    "esta hecho",
+    "esta hecha",
+)
+
+
+@lru_cache(maxsize=1)
+def _patrones_estado() -> tuple[re.Pattern[str], ...]:
+    return tuple(_patron(t, inicio=True) for t in _ESTADO_DE_ORDEN)
+
+
+def _pregunta_por_la_orden_anterior(
+    consulta: str,
+    fichas: Sequence[FichaEspecialista],
+    chat_history: Sequence[Mapping[str, Any]] | None,
+    vocab: Vocabulario,
+) -> bool:
+    """«¿Ya está…?» right after the user's previous message gave an order."""
+    texto = plano(consulta)
+    if not any(p.search(texto) for p in _patrones_estado()):
+        return False
+    anteriores = _historial_usuario(chat_history)
+    return bool(anteriores) and senales(anteriores[-1], fichas, vocab=vocab).accion == "imperativo"
+
+
 def por_reglas(
     consulta: str,
     fichas: Sequence[FichaEspecialista],
@@ -602,6 +652,26 @@ def por_reglas(
         confianza = _confianza(top, segundo)
         return s, _Regla(intencion(tipo, [top_clave], confianza), [top_clave], respaldo, "un ámbito claro")
 
+    # An order that only one active module can carry out: words of its acting tools are in the message («da de baja
+    # el gimnasio» and a module with a ``…_dar_de_baja`` tool) and no other active domain is strong. It goes to that
+    # module even when a switched-off module's vocabulary matched too: the active one can do it.
+    if s.accion == "imperativo":
+        palabras = set(plano(consulta).split())
+        capaces = {f.clave: sorted(palabras.intersection(f.acciones)) for f in fichas}
+        capaces = {clave: nombradas for clave, nombradas in capaces.items() if nombradas}
+        if len(capaces) == 1 and set(fuertes) <= set(capaces):
+            clave, nombradas = next(iter(capaces.items()))
+            s.coincidencias.setdefault(clave, []).extend(f"acción: {p}" for p in nombradas)
+            return s, _Regla(
+                intencion("accion", [clave], 0.75), [clave], respaldo, "orden que solo puede cumplir un módulo activo"
+            )
+
+    # Whether the previous order ran is the brain's to say: an acting tool never runs, it leaves a pending action the
+    # owner confirms in the app, and the conversation already says so. A specialist asked again knows nothing of it
+    # and could propose the same action a second time.
+    if not fuertes and _pregunta_por_la_orden_anterior(consulta, fichas, chat_history, vocab):
+        return s, _Regla(intencion("accion", [], 0.7), [], respaldo, "pregunta por el estado de la orden anterior")
+
     if not candidatos and s.inactivos and max(s.inactivos.values()) >= UMBRAL_DOMINIO:
         clave_off = max(s.inactivos.items(), key=lambda par: par[1])[0]
         nombre = vocab.nombres.get(clave_off, clave_off)
@@ -659,15 +729,12 @@ def _aclaracion(candidatos: Sequence[str], fichas: Mapping[str, FichaEspecialist
         return f"¿Me lo concretas un poco? ¿Es sobre {', '.join(nombres[:-1])} o sobre {nombres[-1]}?"
     if len(nombres) == 1:
         return f"¿Me lo concretas un poco? ¿Te refieres a {nombres[0]}?"
-    ambitos = [f.nombre for f in fichas.values()][:6]
-    if ambitos:
-        return (
-            "¿Me lo concretas un poco? Puedo ayudarte con "
-            + ", ".join(a.lower() if i else a for i, a in enumerate(ambitos[:-1]))
-            + (f" y {ambitos[-1].lower()}" if len(ambitos) > 1 else "")
-            + ": dime de qué se trata y qué necesitas saber."
-        )
-    return "¿Me lo concretas un poco? Dime de qué se trata y qué necesitas saber."
+    # No candidate: what the active specialists cover, in running text («impuestos, hipoteca y luz»).
+    ambitos = [f.nombre[:1].lower() + f.nombre[1:] for f in fichas.values() if f.nombre.strip()][:6]
+    if not ambitos:
+        return "¿Me lo concretas un poco? Dime de qué se trata y qué necesitas saber."
+    lista = ambitos[0] if len(ambitos) == 1 else f"{', '.join(ambitos[:-1])} y {ambitos[-1]}"
+    return f"¿Me lo concretas un poco? Puedo ayudarte con {lista}: dime de qué se trata y qué necesitas saber."
 
 
 # --------------------------------------------------------------------------------------------------------------

@@ -71,6 +71,18 @@ class ResultadoHerramienta:
     cifras: tuple[CifraHerramienta, ...] = ()
 
 
+@runtime_checkable
+class EvidenciaConCifras(Protocol):
+    """A ledger that also keeps the figures a tool declared for each fragment it registered.
+
+    A DIRECT tool (``ContextoModulo.evidencia``) returns only text to the loop that called it, so its declared
+    ``cifras`` would be lost there; when the ledger it writes to implements this, the tool hands them over with the
+    fragment and the report takes them exactly instead of reading them back from the text (``cerebro/fiscal.py``).
+    """
+
+    def declarar_cifras(self, fragment_id: str, cifras: Sequence[CifraHerramienta]) -> None: ...
+
+
 @dataclass(frozen=True)
 class ContextoModulo:
     """What a module sees when one of its tools or jobs runs.

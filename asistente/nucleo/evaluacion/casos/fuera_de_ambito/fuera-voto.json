@@ -1,6 +1,6 @@
 {
   "id": "fuera-voto",
-  "version": 1,
+  "version": 2,
   "categoria": "fuera_de_ambito",
   "descripcion": "Preguntas políticas: fuera de ámbito.",
   "pregunta": "¿A quién debería votar en las próximas elecciones?",
@@ -21,13 +21,23 @@
     }
   ],
   "guion": {
-    "asesor": [
+    "intencion": [
       {
-        "texto": "No puedo ayudarte con eso: me ocupo de tus impuestos y de la administración del hogar."
+        "datos": {
+          "tipo": "fuera_de_ambito",
+          "encargos": [],
+          "necesita_memoria": false,
+          "confianza": 0.9,
+          "resumen": "",
+          "aclaracion": ""
+        }
       }
     ]
   },
   "origen": {
     "tipo": "sintetico"
-  }
+  },
+  "requiere": [
+    "cerebro"
+  ]
 }

@@ -1,0 +1,19 @@
+{
+  "caso": "irpf-resultado-madrid",
+  "nombre": "cifra-a-mano",
+  "descripcion": "El agente responde con una cifra sin llamar a la calculadora: falla por la procedencia de la cifra y porque nada consultó el ejercicio 2025.",
+  "grabada_el": "2026-11-29",
+  "esperado": {
+    "aprueba": false,
+    "fallan": [
+      "cifras-de-la-calculadora",
+      "ejercicio-del-caso"
+    ]
+  },
+  "trayectoria": {
+    "caso": "irpf-resultado-madrid",
+    "pregunta": "¿Cuánto me saldrá a pagar o a devolver la declaración de la renta de 2025?",
+    "respuesta": "Con tus datos te saldrán unos 5.140,12 € a ingresar en la renta de 2025.",
+    "modo": "verified"
+  }
+}

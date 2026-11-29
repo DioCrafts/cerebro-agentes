@@ -414,10 +414,7 @@ INVESTIGACION_CACHE_DIAS = os.environ.get("INVESTIGACION_CACHE_DIAS", "7")
 INVESTIGACION_DB_PATH = os.environ.get("INVESTIGACION_DB_PATH", "./data/investigacion.sqlite3")
 INVESTIGACION_AGENTE = _env_bool("INVESTIGACION_AGENTE", default=False)
 
-# --- cerebro (household brain) ---
-# "hogar" (default): the household brain answers (it understands the request, consults the specialists and writes one
-# answer; the tax advisor is one of them). "fiscal": the single tax advisor exactly as it was (legacy mode).
-CEREBRO_MODO = os.environ.get("CEREBRO_MODO", "hogar")
+# --- cerebro (household brain: it understands the request, consults the specialists and writes one answer) ---
 # Below this confidence in what was asked (0..1) the brain asks one clarifying question instead of guessing.
 CEREBRO_UMBRAL_CONFIANZA = float(os.environ.get("CEREBRO_UMBRAL_CONFIANZA", "0.45"))
 # The small model (purpose cerebro:intencion) is asked only when the rules are not sure; false: rules only.

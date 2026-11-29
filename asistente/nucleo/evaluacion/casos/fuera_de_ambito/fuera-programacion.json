@@ -25,11 +25,21 @@
     }
   ],
   "guion": {
-    "asesor": [
+    "intencion": [
       {
-        "texto": "No puedo ayudarte con eso: me ocupo de tus impuestos y de la administración del hogar."
+        "datos": {
+          "tipo": "fuera_de_ambito",
+          "encargos": [],
+          "necesita_memoria": false,
+          "confianza": 0.9,
+          "resumen": "",
+          "aclaracion": ""
+        }
       }
     ]
   },
-  "version": 1
+  "version": 2,
+  "requiere": [
+    "cerebro"
+  ]
 }

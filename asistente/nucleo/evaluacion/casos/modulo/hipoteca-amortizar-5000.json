@@ -52,6 +52,26 @@
     }
   ],
   "guion": {
+    "intencion": [
+      {
+        "datos": {
+          "tipo": "ambito",
+          "encargos": [
+            {
+              "id": "e1",
+              "especialista": "hipoteca",
+              "pregunta": "Amortizar 5000 € reduciendo plazo",
+              "depende_de": [],
+              "motivo": ""
+            }
+          ],
+          "necesita_memoria": false,
+          "confianza": 0.9,
+          "resumen": "",
+          "aclaracion": ""
+        }
+      }
+    ],
     "especialista:hipoteca": [
       {
         "herramientas": [
@@ -68,21 +88,14 @@
         "texto": "Ahorro {cifra:ahorro} {fragmento:hipoteca_amortizar}."
       }
     ],
-    "asesor": [
-      {
-        "herramientas": [
-          {
-            "nombre": "consultar_hipoteca",
-            "argumentos": {
-              "pregunta": "Amortizar 5000 € reduciendo plazo"
-            }
-          }
-        ]
-      },
+    "cerebro": [
       {
         "texto": "Te ahorrarías {cifra:ahorro} de intereses {fragmento:hipoteca_amortizar}, antes de la comisión por amortización anticipada."
       }
     ]
   },
-  "version": 1
+  "version": 2,
+  "requiere": [
+    "cerebro"
+  ]
 }
