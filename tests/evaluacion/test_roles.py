@@ -11,7 +11,7 @@ import types
 
 import pytest
 
-from asistente.nucleo.agent.prompts import AGENT_SYSTEM_PROMPT, MODULES_ADDENDUM
+from asistente.nucleo.agent.prompts import AGENT_SYSTEM_PROMPT, SPECIALIST_SYSTEM_PROMPT
 from asistente.nucleo.evaluacion import variantes as v
 
 CEREBRO = "asistente.nucleo.cerebro.prompts"
@@ -53,10 +53,9 @@ def _sin(monkeypatch: pytest.MonkeyPatch, nombre: str) -> None:
 
 
 def test_the_roles_and_where_their_text_lives() -> None:
-    assert v.ROLES[:3] == ("agente", "modulos", "especialista")
+    assert v.ROLES[:2] == ("agente", "especialista")
     assert set(v.ROLES) == {
         "agente",
-        "modulos",
         "especialista",
         "cerebro",
         "cerebro_intencion",
@@ -78,7 +77,9 @@ def test_external_roles_are_read_lazily(paquetes: dict[str, types.ModuleType]) -
     assert v.prompt_activo("repaso") == "Resume la semana."
     assert set(v.roles_disponibles()) == set(v.ROLES)
     # The local roles are exactly what they always were.
-    assert v.prompt_activo("agente") == AGENT_SYSTEM_PROMPT and v.prompt_activo("modulos") == MODULES_ADDENDUM
+    assert (
+        v.prompt_activo("agente") == AGENT_SYSTEM_PROMPT and v.prompt_activo("especialista") == SPECIALIST_SYSTEM_PROMPT
+    )
 
 
 def test_a_missing_package_makes_the_role_unavailable_with_a_clear_error(monkeypatch: pytest.MonkeyPatch) -> None:

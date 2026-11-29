@@ -3,8 +3,7 @@
 Two faces: ``CAPACIDAD`` (``capacidad.py``: the read-only operations any domain asks for through
 ``capacidades.pedir``, e.g. «facturas de este emisor») and ``MODULO`` (the chat front: its specialist, notices,
 facts and switch, discovered by the module registry, which also looks for ``MODULO`` in the capabilities' packages). Consent
-is ONE switch for both (the module choice ``correo``). Moved here from ``hacienda_gpt/modulos/correo`` (an alias in
-the compatibility package ``hacienda_gpt``).
+is ONE switch for both (the module choice ``correo``).
 
 Connects with OAuth 2.0 + PKCE and the single scope ``gmail.readonly``; syncs incrementally by
 ``historyId``; parses each message in memory, classifies it deterministically (administration notices,

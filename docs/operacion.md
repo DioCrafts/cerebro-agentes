@@ -1317,8 +1317,8 @@ uv run python -m asistente.plataforma.cli.evaluacion promote --config candidata.
 
 - Una **variante** es un JSON: `{"id": "breve", "prompts": {"agente": "agente@breve"}, "modelo": "…"}`; el texto
   de `agente@breve` va en `prompts/agente@breve.txt` junto al fichero o en `textos`. Puede cambiar cualquier *prompt*
-  registrado: `agente`, `modulos`, `especialista`, `cerebro`, `cerebro_intencion`, `cerebro_sintesis` y `repaso`
-  (los que son plantillas deben conservar sus campos, como `{especialistas}`).
+  registrado: `agente`, `especialista`, `cerebro`, `cerebro_intencion`, `cerebro_sintesis`, `repaso` y los cinco del
+  consejo (los que son plantillas deben conservar sus campos, como `{nombre}` e `{instrucciones}` en `especialista`).
 - El agente evaluado se mide con los MISMOS propósitos que en producción (`agente`, `verificador`,
   `especialista:<clave>`, `cerebro`, `cerebro:intencion`…), así que la tabla de enrutado elige el mismo modelo que el
   asistente desplegado; el juez usa el propósito `evaluacion-juez` y el modelo configurado (el mismo para base y

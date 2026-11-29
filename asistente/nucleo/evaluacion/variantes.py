@@ -3,7 +3,6 @@
 A **prompt version** is an id ``<rol>@<version>`` for one of the prompts a variant can change:
 
 * ``agente`` — the central agent's system prompt (``AGENT_SYSTEM_PROMPT``);
-* ``modulos`` — the addendum listing the household specialists (``MODULES_ADDENDUM``, a format template);
 * ``especialista`` — a module specialist's system prompt (``SPECIALIST_SYSTEM_PROMPT``, a format template);
 * ``cerebro``, ``cerebro_intencion``, ``cerebro_sintesis`` — the household brain's prompts
   (``asistente.nucleo.cerebro.prompts``: ``CEREBRO_SYSTEM_PROMPT``, ``INTENCION_SYSTEM_PROMPT``,
@@ -15,7 +14,7 @@ A **prompt version** is an id ``<rol>@<version>`` for one of the prompts a varia
 * ``consejo_expediente`` — the council's dossier builder (``asistente.nucleo.consejo.prompts_expediente.
   EXPEDIENTE_SYSTEM_PROMPT``).
 
-The first three live in :mod:`asistente.nucleo.agent.prompts` (imported here, as always). The others live in
+The first two live in :mod:`asistente.nucleo.agent.prompts` (imported here, as always). The others live in
 packages that may not be installed or may not exist yet: they are imported LAZILY, the first time their text is
 needed, so this module stays dependency-light and free of import cycles. A role whose module or attribute is
 missing is **not available**: :func:`texto_integrado` raises :class:`RolNoDisponibleError` (a clear Spanish
@@ -65,7 +64,6 @@ logger = logging.getLogger(__name__)
 
 Rol = Literal[
     "agente",
-    "modulos",
     "especialista",
     "cerebro",
     "cerebro_intencion",
@@ -87,9 +85,6 @@ def es_rol(valor: object) -> TypeIs[Rol]:
 PAQUETE = Path(__file__).resolve().parent
 PROMPTS_DIR = PAQUETE / "prompts"
 ACTIVA_POR_DEFECTO = PAQUETE / "variante_activa.json"
-# Where ``promote`` wrote it before the package moved (``hacienda_gpt/evaluacion``): an installation that promoted a
-# variant keeps it after updating (the file is not in the repository, so the move did not take it along).
-ACTIVA_HISTORICA = PAQUETE.parents[2] / "hacienda_gpt" / "evaluacion" / "variante_activa.json"
 _VERSION_RE = re.compile(r"^(" + "|".join(ROLES) + r")@[A-Za-z0-9_.-]{1,64}$")
 # The version id that always stands for the text in the code (used for roles not registered yet).
 SIN_REGISTRAR = "integrado"
@@ -99,7 +94,6 @@ REGISTRO_PROMPTS = PROMPTS_DIR / "registro.json"
 # The roles whose text lives in asistente/nucleo/agent/prompts.py (imported above, as it always was).
 _ATRIBUTOS: dict[Rol, str] = {
     "agente": "AGENT_SYSTEM_PROMPT",
-    "modulos": "MODULES_ADDENDUM",
     "especialista": "SPECIALIST_SYSTEM_PROMPT",
 }
 # The roles whose text lives in another package, imported lazily: (module, attribute).
@@ -498,8 +492,6 @@ def ruta_activa() -> Path:
     configurada = str(getattr(settings, "EVALUACION_VARIANTE_ACTIVA_PATH", "") or "").strip()
     if configurada:
         return Path(configurada)
-    if not ACTIVA_POR_DEFECTO.exists() and ACTIVA_HISTORICA.exists():
-        return ACTIVA_HISTORICA
     return ACTIVA_POR_DEFECTO
 
 
