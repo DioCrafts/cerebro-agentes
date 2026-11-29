@@ -503,6 +503,29 @@ export interface ResultadoSandbox {
   error?: string;
 }
 
+export interface BloqueBboxDocumento {
+  id: string;
+  etiqueta: string;
+  pagina: number;
+  bboxPct: [number, number, number, number];
+  confianza: number;
+  valorExtraido: string;
+}
+
+export interface ResultadoIngestaDocumento {
+  documentoId: string;
+  titulo: string;
+  nombreArchivo: string;
+  ambito: AmbitoDominio;
+  motorLayout: string;
+  resumenImpacto: string;
+  markdownTabular: string;
+  bloquesBbox: BloqueBboxDocumento[];
+  cifrasExtraidas: CifraVerificada[];
+  artefactoId: string;
+  procesadoEn: string;
+}
+
 export interface BootstrapResponse {
   geminiDisponible: boolean;
   gemelo: GemeloDigital;
@@ -518,7 +541,9 @@ export interface BootstrapResponse {
   memoria: EntradaMemoriaUnificada[];
   sesionesConsejo: SesionConsejo[];
   historialTurnos: RespuestaTurnoCerebro[];
+  documentosIngeridos: ResultadoIngestaDocumento[];
   archivosWorkspace: ArchivoWorkspaceInfo[];
   simulacionLuz: SimulacionLuzEstado;
   simulacionFiscal: SimulacionFiscalEstado;
 }
+

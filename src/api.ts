@@ -13,6 +13,7 @@ import type {
   MisionAutonoma,
   OpcionConsejo,
   RespuestaTurnoCerebro,
+  ResultadoIngestaDocumento,
   ResultadoObreroEfimero,
   ResultadoSandbox,
   ResumenAnaliticaSalud,
@@ -196,6 +197,28 @@ export const api = {
     }>(`/api/acciones/${encodeURIComponent(id)}/decidir`, {
       method: "POST",
       body: JSON.stringify({ decision }),
+    }),
+
+  editarAccion: (id: string, previsualizacion: Record<string, unknown>) =>
+    peticionJson<{ accion: AccionPendiente; acciones: AccionPendiente[] }>(
+      `/api/acciones/${encodeURIComponent(id)}/editar`,
+      {
+        method: "POST",
+        body: JSON.stringify({ previsualizacion }),
+      }
+    ),
+
+  ingerirDocumento: (payload: {
+    preset?: "factura_20td" | "analitica_sangre" | "nota_simple_ibiza";
+    nombreArchivo?: string;
+    contenidoTexto?: string;
+  }) =>
+    peticionJson<{
+      resultado: ResultadoIngestaDocumento;
+      documentosIngeridos: ResultadoIngestaDocumento[];
+    }>("/api/documentos/ingerir", {
+      method: "POST",
+      body: JSON.stringify(payload),
     }),
 
   crearBorradorCorreo: (para: string, asunto: string, cuerpo: string) =>

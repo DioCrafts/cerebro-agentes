@@ -58,6 +58,7 @@ async function startServer() {
       memoria: estadoGlobal.memoria,
       sesionesConsejo: estadoGlobal.sesionesConsejo,
       historialTurnos: estadoGlobal.historialTurnos,
+      documentosIngeridos: estadoGlobal.documentosIngeridos,
       archivosWorkspace: listarArchivosWorkspace(),
       simulacionLuz: simularOptimizacionLuz20TD(estadoGlobal.gemelo.suministroLuz),
       simulacionFiscal: calcularIrpfYOptimizacion2026(estadoGlobal.gemelo.finanzasFiscal),
@@ -374,6 +375,38 @@ async function startServer() {
       });
     } catch (err) {
       res.status(404).json({ error: err instanceof Error ? err.message : "Acción no encontrada." });
+    }
+  });
+
+  app.post("/api/acciones/:id/editar", (req: Request, res: Response) => {
+    try {
+      const cambios =
+        req.body?.previsualizacion && typeof req.body.previsualizacion === "object"
+          ? (req.body.previsualizacion as Record<string, unknown>)
+          : {};
+      const accion = estadoGlobal.editarAccionPendiente(String(req.params.id), cambios);
+      res.json({ accion, acciones: estadoGlobal.acciones });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : "No se pudo actualizar la autorización." });
+    }
+  });
+
+  app.post("/api/documentos/ingerir", (req: Request, res: Response) => {
+    try {
+      const preset = req.body?.preset as "factura_20td" | "analitica_sangre" | "nota_simple_ibiza" | undefined;
+      const nombreArchivo = req.body?.nombreArchivo ? String(req.body.nombreArchivo) : undefined;
+      const contenidoTexto = req.body?.contenidoTexto ? String(req.body.contenidoTexto) : undefined;
+      const resultado = estadoGlobal.ingerirDocumentoMultimodal({
+        preset,
+        nombreArchivo,
+        contenidoTexto,
+      });
+      res.json({
+        resultado,
+        documentosIngeridos: estadoGlobal.documentosIngeridos,
+      });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : "Error al procesar el documento." });
     }
   });
 

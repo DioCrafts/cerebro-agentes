@@ -450,3 +450,27 @@ export interface RespuestaTurnoCerebro {
   usandoModeloReal: boolean;
   creadaEn: string;
 }
+
+export interface BloqueBboxDocumento {
+  id: string;
+  etiqueta: string;
+  pagina: number;
+  bboxPct: [number, number, number, number]; // [x, y, w, h] en porcentaje 0..100
+  confianza: number;
+  valorExtraido: string;
+}
+
+export interface ResultadoIngestaDocumento {
+  documentoId: string;
+  titulo: string;
+  nombreArchivo: string;
+  ambito: AmbitoDominio;
+  motorLayout: string;
+  resumenImpacto: string;
+  markdownTabular: string;
+  bloquesBbox: BloqueBboxDocumento[];
+  cifrasExtraidas: CifraVerificada[];
+  artefactoId: string;
+  procesadoEn: string;
+}
+
