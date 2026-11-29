@@ -77,6 +77,7 @@ def test_case_tools_only_offered_with_a_case() -> None:
         "comparar_autonomo_vs_sociedad",
         "calcular_patrimonio",
         "calcular_sucesiones_donaciones",
+        "calcular_retencion_profesional",
         "obligacion_declarar",
     }
     assert {spec.name for spec in without.specs()} == stateless

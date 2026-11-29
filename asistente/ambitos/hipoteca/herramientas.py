@@ -31,14 +31,14 @@ from asistente.ambitos.hipoteca.calculo import (
     tipo_revisado,
 )
 from asistente.ambitos.hipoteca.comisiones import Comision, Operacion, comision_maxima, tramo_en
-from asistente.ambitos.hipoteca.deduccion import pagos_del_ano
+from asistente.ambitos.hipoteca.deduccion import base_deducible, cargar_fundamento, importes_deducibles, pagos_del_ano
 from asistente.ambitos.hipoteca.indices import BOE_DOC_URL, INDICES, Dato, SerieIndices, cargar_serie
 from asistente.ambitos.hipoteca.modelo import AmortizacionRealizada, Prestamo
 from asistente.ambitos.hipoteca.normativa import Normativa, cargar_normativa
 from asistente.ambitos.numeros import importe
 from asistente.nucleo.agent.providers.base import ToolSpec
 from asistente.nucleo.calculo.herramientas import herramientas_de_modulo
-from asistente.nucleo.modulos.contrato import ContextoModulo, HerramientaModulo, ResultadoHerramienta
+from asistente.nucleo.modulos.contrato import CifraHerramienta, ContextoModulo, HerramientaModulo, ResultadoHerramienta
 
 ZERO = Decimal(0)
 
@@ -165,6 +165,63 @@ def pagos_del_ejercicio(contexto: ContextoModulo, ejercicio: int) -> dict[str, D
         return None
     entorno = _Entorno(contexto)
     return pagos_del_ano(entorno.cuadro(), entorno.prestamo.amortizaciones_realizadas, ejercicio)
+
+
+@_ejecutar
+def hipoteca_base_deduccion(args: Mapping[str, Any], contexto: ContextoModulo) -> ResultadoHerramienta:
+    """``hipoteca_base_deduccion``: what the loan put into the transitional housing deduction's base in a year."""
+    e = _Entorno(contexto)
+    ejercicio = int(args.get("ejercicio") or e.hoy.year - 1)
+    if not e.prestamo.fecha_firma.year <= ejercicio <= e.hoy.year:
+        raise DatosHipotecaError(
+            f"El ejercicio {ejercicio} no está entre la firma ({e.prestamo.fecha_firma.year}) y el año en curso."
+        )
+    fundamento = cargar_fundamento()
+    pagos = pagos_del_ano(e.cuadro(), e.prestamo.amortizaciones_realizadas, ejercicio)
+    importes = importes_deducibles(pagos, fundamento)
+    base = base_deducible(pagos, fundamento)
+    cifras: list[CifraHerramienta] = []
+    lineas = [
+        f"Base de la deducción por vivienda habitual (régimen transitorio) que aporta la hipoteca en {ejercicio}:"
+    ]
+    for clave, valor in importes.items():
+        concepto = fundamento.concepto(clave)
+        etiqueta = concepto.etiqueta if concepto is not None else clave
+        literal = f"{fmt(valor)} €"
+        lineas.append(f"- {etiqueta}: {literal}")
+        cifras.append(
+            CifraHerramienta(
+                concepto=f"{etiqueta} ({ejercicio})", valor=valor, unidad="EUR", ejercicio=ejercicio, literal=literal
+            )
+        )
+    lineas.append(f"- Total que entra en la base: {fmt(base)} €")
+    cifras.append(
+        CifraHerramienta(
+            concepto=f"base de la deducción por vivienda ({ejercicio})",
+            valor=base,
+            unidad="EUR",
+            ejercicio=ejercicio,
+            literal=f"{fmt(base)} €",
+        )
+    )
+    fuera = [c.etiqueta for c in fundamento.no_incluidos()]
+    lineas += [
+        "",
+        "Supuestos (dilos en la respuesta):",
+        "- Es la base antes del límite y del porcentaje de la deducción, que aplica el cálculo del IRPF (módulo "
+        "fiscal); solo vale si la vivienda se adquirió antes de "
+        f"{fundamento.fecha_limite_adquisicion:%d/%m/%Y} y se aplicó la deducción antes de 2013.",
+        "- Cuenta el capital y los intereses de las cuotas del año según el cuadro, las amortizaciones anticipadas "
+        "del año y sus comisiones guardadas en el préstamo.",
+    ]
+    if fuera:
+        lineas.append(f"- No incluye, porque el módulo no los conoce: {', '.join(fuera)}.")
+    return ResultadoHerramienta(
+        contenido="\n".join(lineas),
+        resumen=f"Base de deducción {ejercicio}: {fmt(base)} €",
+        citas=tuple(dict.fromkeys(pagina.url for pagina in fundamento.fuentes.values())),
+        cifras=tuple(cifras),
+    )
 
 
 @_ejecutar
@@ -727,6 +784,30 @@ HERRAMIENTAS: tuple[HerramientaModulo, ...] = (
             },
         ),
         ejecutar=hipoteca_cuadro,
+    ),
+    HerramientaModulo(
+        spec=ToolSpec(
+            name="hipoteca_base_deduccion",
+            description=(
+                "Lo que la hipoteca aporta en un año a la base de la deducción por vivienda habitual del régimen "
+                "transitorio (compras anteriores a 2013): capital, intereses, amortizaciones anticipadas y sus "
+                "comisiones, en euros, con la norma de 2012 que los incluye. El límite y el porcentaje los aplica "
+                "el cálculo del IRPF."
+            ),
+            input_schema={
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "ejercicio": {
+                        "type": "integer",
+                        "minimum": 1990,
+                        "maximum": 2100,
+                        "description": "Año de la declaración (por defecto, el anterior al actual).",
+                    }
+                },
+            },
+        ),
+        ejecutar=hipoteca_base_deduccion,
     ),
     HerramientaModulo(
         spec=ToolSpec(

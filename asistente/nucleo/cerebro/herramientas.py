@@ -9,7 +9,8 @@ Moved up from the tax advisor (which now runs without them, see ``cerebro/fiscal
 * research with sources (``investigar``), when the operator enables it;
 * the household planner (``planificar_hogar``): the ONE tool that combines figures of several domains (IRPF,
   mortgage, benefits) — the brain must never do that itself;
-* exact calculations over the user's own figures (``calculo_importes``, ``calculo_prestamo``);
+* the audited calculator (``calculo_aritmetica``, ``calculo_prestamo``): the only way the brain combines figures,
+  every operand traced to a tool's figure, the user's words or a cited source (``agent/procedencia.py``);
 * the decisions memory (``registrar_decision``, ``leer_preferencias``) and its context block, with a case.
 
 Every tool keeps its own deterministic gate (the user's literal words for a decision or a task, the planner's
@@ -31,7 +32,10 @@ from asistente.nucleo.cerebro.contrato import CLAVE_FISCAL, MAX_ENCARGOS, Encarg
 
 if TYPE_CHECKING:  # pragma: no cover
     from asistente.nucleo.agent.evidence import EvidenceLedger
+    from asistente.nucleo.agent.procedencia import ProcedenciaCifras
     from asistente.nucleo.agent.providers.base import LLMProvider
+    from asistente.nucleo.calculo.herramientas import CalculadoraCerebro
+    from asistente.nucleo.cerebro.contrato import Cifra
     from asistente.nucleo.modulos.contrato import Modulo
 
 logger = logging.getLogger(__name__)
@@ -187,6 +191,17 @@ class HerramientasCerebro:
     addendum: str = ""
     contexto: str = ""
     nombres: list[str] = field(default_factory=list)
+    calculadora: CalculadoraCerebro | None = None
+
+    def cifras_de(self, nombre: str, contenido: str, ledger: EvidenceLedger) -> list[Cifra]:
+        """The figures one of the brain's tools produced: the calculator's as it declared them, any other tool's
+        (the planner…) read from its ledger fragment (``cerebro.cifras_de_herramienta``)."""
+        declaradas = self.calculadora.cifras_de(contenido) if self.calculadora is not None else None
+        if declaradas is not None:
+            return declaradas
+        from asistente.nucleo.cerebro.cerebro import cifras_de_herramienta
+
+        return cifras_de_herramienta(nombre, contenido, ledger)
 
 
 def herramientas_del_cerebro(
@@ -200,12 +215,14 @@ def herramientas_del_cerebro(
     consultar: ExtraTool | None = None,
     planificador: bool = True,
     intencion: Intencion | None = None,
+    procedencia: ProcedenciaCifras | None = None,
 ) -> HerramientasCerebro:
     """The brain's tools for one turn. Each part is optional and fails alone (logged): a broken store never breaks
     the user's turn, the brain simply works without that tool.
 
     ``intencion``: the turn's plan, when the caller has it (the council's detector counts several specialists as a
-    signal of a hard decision)."""
+    signal of a hard decision). ``procedencia``: the origins the turn vouches for (its reports' figures, the user's
+    words); without it the calculator only accepts the user's words of this conversation."""
     caja = CajaCerebro(expediente, [consultar] if consultar is not None else [])
     addenda: list[str] = []
     contextos: list[str] = []
@@ -278,13 +295,22 @@ def herramientas_del_cerebro(
         caja.anadir(herramienta.herramientas)
         addenda.append(herramienta.addendum)
 
-    def calculo() -> None:
-        # Exact arithmetic over the user's own figures (amounts, fixed-rate loans): its output is a CALCULADORA
-        # fragment whose figures the gate accepts as tool figures (``cerebro.cifras_de_herramienta``).
-        from asistente.nucleo.calculo.herramientas import ADENDA_CEREBRO, herramientas_para_cerebro
+    calculadora: list[CalculadoraCerebro] = []
 
-        caja.anadir(herramientas_para_cerebro(ledger))
-        addenda.append(ADENDA_CEREBRO)
+    def calculo() -> None:
+        # The audited calculator: its results are CALCULADORA fragments and its figures are declared, so the gate
+        # attributes the answer's totals to it (``HerramientasCerebro.cifras_de``).
+        from asistente.nucleo.agent.procedencia import ProcedenciaCifras, mensajes_del_usuario
+        from asistente.nucleo.calculo.herramientas import CalculadoraCerebro
+
+        origenes = procedencia or ProcedenciaCifras(
+            textos_usuario=mensajes_del_usuario(consulta, chat_history), ledger=ledger
+        )
+        from asistente.nucleo.agent.prompts import CALCULO_ADDENDUM
+
+        calculadora.append(CalculadoraCerebro(ledger=ledger, procedencia=origenes))
+        caja.anadir(calculadora[0].herramientas())
+        addenda.append(CALCULO_ADDENDUM)
 
     intentar("calculo", calculo)
     intentar("memoria", memoria)
@@ -293,7 +319,11 @@ def herramientas_del_cerebro(
     intentar("planificador", planificar)
     intentar("consejo", consejo)
     return HerramientasCerebro(
-        caja=caja, addendum="".join(addenda), contexto="\n\n".join(contextos), nombres=caja.nombres()
+        caja=caja,
+        addendum="".join(addenda),
+        contexto="\n\n".join(contextos),
+        nombres=caja.nombres(),
+        calculadora=calculadora[0] if calculadora else None,
     )
 
 

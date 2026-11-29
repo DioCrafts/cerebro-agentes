@@ -138,6 +138,13 @@ DECISION_EXTRACTOR_EFFORT = os.environ.get("DECISION_EXTRACTOR_EFFORT", "low")
 # this copy lets the model routing (agent/enrutado.py) see that a model was chosen for purpose "hechos".
 DECISION_EXTRACTOR_MODEL = os.environ.get("DECISION_EXTRACTOR_MODEL", "")
 
+# --- Reading a law whole (asistente/nucleo/agent/lectura_completa.py) ---------------
+# Ceiling, in tokens, of one leer_norma reading (a law, a title, a chapter or its provisions in one go). The default
+# holds any title of the LIRPF (the largest runs to about 37,000 tokens) and not the whole law (about 233,000), which
+# is read by parts. The model may ask for less, never for more. Long readings are cheap after the first step only
+# because the provider caches them: see docs/cerebro/contexto-largo.md.
+LECTURA_COMPLETA_MAX_TOKENS = int(os.environ.get("LECTURA_COMPLETA_MAX_TOKENS", "100000"))
+
 # --- Doctrine graph ----------------------------------------------------------
 # SQLite file built by `python -m asistente.plataforma.cli.doctrine_graph build`. When it
 # exists the agent annotates every retrieved ruling/consulta with its validity

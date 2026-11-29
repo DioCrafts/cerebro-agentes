@@ -113,59 +113,63 @@ def _wrap_errors(exc: Exception, label: str) -> ProviderError:
     return ProviderError(f"{label}: {exc}")
 
 
+def _es_responses(usage: Any) -> bool:
+    """A Responses usage (``input_tokens``) rather than a Chat Completions one (``prompt_tokens``)."""
+    return getattr(usage, "prompt_tokens", None) is None and getattr(usage, "input_tokens", None) is not None
+
+
+def _entrada(usage: Any) -> tuple[int, int, int]:
+    """(uncached, read from the cache, written to the cache) input tokens of a Responses or Chat Completions usage.
+
+    The prompt count (``input_tokens`` / ``prompt_tokens``) includes both cached parts: the tokens served from
+    OpenAI's cache (``cached_tokens``) and those written to it (``cache_write_tokens``), each priced apart from plain
+    input. Both are split out so no token is counted twice, and neither can exceed the total it comes from.
+    """
+    if _es_responses(usage):
+        total, detalles = token_count(usage, "input_tokens"), getattr(usage, "input_tokens_details", None)
+    else:
+        total, detalles = token_count(usage, "prompt_tokens"), getattr(usage, "prompt_tokens_details", None)
+    leidos = min(token_count(detalles, "cached_tokens"), total)
+    escritos = min(token_count(detalles, "cache_write_tokens"), total - leidos)
+    return total - leidos - escritos, leidos, escritos
+
+
 def _usage_dict(usage: Any) -> dict[str, int]:
-    out: dict[str, int] = {}
-    for source, target in (("prompt_tokens", "input_tokens"), ("completion_tokens", "output_tokens")):
-        value = getattr(usage, source, None)
-        if isinstance(value, int):
-            out[target] = value
-    return out
-
-
-def _responses_usage_dict(usage: Any) -> dict[str, int]:
-    """A Responses turn's usage, in the keys the agent sums (input excludes the cached part)."""
+    """A turn's usage in the keys the agent sums, as Claude reports them: input excludes the cached parts."""
     if usage is None:
         return {}
-    total_input = token_count(usage, "input_tokens")
-    cached = min(token_count(getattr(usage, "input_tokens_details", None), "cached_tokens"), total_input)
-    out = {"input_tokens": total_input - cached, "output_tokens": token_count(usage, "output_tokens")}
-    if cached:
-        out["cache_read_input_tokens"] = cached
-    reasoning = token_count(getattr(usage, "output_tokens_details", None), "reasoning_tokens")
-    if reasoning:
-        out["reasoning_tokens"] = reasoning  # already inside output_tokens: informative only
+    sin_cache, leidos, escritos = _entrada(usage)
+    salida = token_count(usage, "output_tokens" if _es_responses(usage) else "completion_tokens")
+    out = {"input_tokens": sin_cache, "output_tokens": salida}
+    if leidos:
+        out["cache_read_input_tokens"] = leidos
+    if escritos:
+        out["cache_creation_input_tokens"] = escritos
+    detalles_salida = getattr(usage, "output_tokens_details", None) or getattr(usage, "completion_tokens_details", None)
+    razonamiento = token_count(detalles_salida, "reasoning_tokens")
+    if razonamiento:
+        out["reasoning_tokens"] = razonamiento  # already inside output_tokens: informative only
     return out
 
 
 def usage_from_response(response: Any, *, provider: str, model: str) -> Usage | None:
     """Billed tokens of a Responses or Chat Completions response (or of the last chunk of a stream).
 
-    None when there is no usage object, as with many local servers.
-    The prompt count (``input_tokens`` / ``prompt_tokens``) includes the cached part of
-    the prompt; it is split out when the API details it, so the two are never counted
-    twice. Reasoning tokens are part of ``output_tokens`` and billed at the output price.
+    None when there is no usage object, as with many local servers. Reasoning tokens are part of the output and
+    billed at the output price. Cache writes last 30 minutes unless a request asks for longer (``prompt_cache_options``,
+    never sent here), so every write counts at the 30-minute price of the price table.
     """
     usage = getattr(response, "usage", None)
     if usage is None:
         return None
-    if getattr(usage, "prompt_tokens", None) is None and getattr(usage, "input_tokens", None) is not None:
-        total_input = token_count(usage, "input_tokens")
-        cached = min(token_count(getattr(usage, "input_tokens_details", None), "cached_tokens"), total_input)
-        return Usage(
-            provider=provider,
-            model=model,
-            input_tokens=total_input - cached,
-            output_tokens=token_count(usage, "output_tokens"),
-            cache_read_tokens=cached,
-        )
-    prompt = token_count(usage, "prompt_tokens")
-    cached = min(token_count(getattr(usage, "prompt_tokens_details", None), "cached_tokens"), prompt)
+    sin_cache, leidos, escritos = _entrada(usage)
     return Usage(
         provider=provider,
         model=model,
-        input_tokens=prompt - cached,
-        output_tokens=token_count(usage, "completion_tokens"),
-        cache_read_tokens=cached,
+        input_tokens=sin_cache,
+        output_tokens=token_count(usage, "output_tokens" if _es_responses(usage) else "completion_tokens"),
+        cache_read_tokens=leidos,
+        cache_write_tokens=escritos,
     )
 
 
@@ -630,7 +634,7 @@ class OpenAIResponsesConversation:
         else:
             stop_reason = "end"
 
-        usage = _responses_usage_dict(getattr(response, "usage", None))
+        usage = _usage_dict(getattr(response, "usage", None))
         return ModelTurn(text=content.strip(), tool_calls=tool_calls, stop_reason=stop_reason, usage=usage)
 
     def _stream(self, on_text: TextCallback, kwargs: dict[str, Any]) -> Any:

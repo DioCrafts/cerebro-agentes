@@ -32,6 +32,7 @@ from asistente.ambitos.ayudas.prestaciones import ORDEN_ESTADOS, Evaluacion, eur
 from asistente.ambitos.ayudas.revision import actualizar_convocatorias
 from asistente.ambitos.numeros import importe
 from asistente.nucleo.agent.providers.base import ToolSpec
+from asistente.nucleo.calculo.herramientas import herramientas_de_modulo
 from asistente.nucleo.eventos.tipos import FECHA_UMBRAL, MODULO_ACTIVADO, PERFIL_CAMBIADO
 from asistente.nucleo.modulos.contrato import (
     AvisoModulo,
@@ -482,6 +483,8 @@ def ejecutar_convocatorias(args: Mapping[str, Any], contexto: ContextoModulo) ->
 HERRAMIENTAS: tuple[HerramientaModulo, ...] = (
     HerramientaModulo(spec=SPEC_COMPROBAR, ejecutar=ejecutar_comprobar),
     HerramientaModulo(spec=SPEC_CONVOCATORIAS, ejecutar=ejecutar_convocatorias),
+    # The audited calculator, to combine benefit amounts (monthly to yearly, several benefits together…).
+    *herramientas_de_modulo("ayudas"),
 )
 
 

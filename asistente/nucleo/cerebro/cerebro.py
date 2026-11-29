@@ -57,7 +57,7 @@ from asistente.nucleo.agent.agent import (
     _doctrine_issues,
 )
 from asistente.nucleo.agent.evidence import EvidenceLedger, extract_cited_ids
-from asistente.nucleo.agent.procedencia import mensajes_del_usuario
+from asistente.nucleo.agent.procedencia import ProcedenciaCifras, auditar_cifras, mensajes_del_usuario
 from asistente.nucleo.agent.providers.base import LLMProvider, ProviderError, ToolResult
 from asistente.nucleo.agent.tools import ExtraTool, ToolOutcome
 from asistente.nucleo.agent.verifier import ClaimCheck, ResponseType, VerificationReport, Verifier
@@ -856,6 +856,11 @@ class Cerebro:
             modulos=turno.modulos,
             consultar=self._consultar(turno),
             intencion=turno.intencion,
+            procedencia=ProcedenciaCifras(
+                textos_usuario=turno.textos_usuario,
+                cifras=lambda: [c for informe in turno.para_puerta() for c in informe.cifras],
+                ledger=contexto.ledger,
+            ),
         )
         charla = turno.intencion.tipo == "charla" and not turno.informes
         specs = [] if charla else herramientas.caja.specs()
@@ -921,7 +926,7 @@ class Cerebro:
                         emit("tool_result", tool=llamada.name, summary=salida.summary, is_error=salida.is_error)
                     resultados.append(ToolResult(call_id=llamada.id, content=salida.content, is_error=salida.is_error))
                     if not salida.is_error and llamada.name != CONSULTAR:
-                        turno.cifras_propias += cifras_de_herramienta(llamada.name, salida.content, contexto.ledger)
+                        turno.cifras_propias += herramientas.cifras_de(llamada.name, salida.content, contexto.ledger)
                     turno.traza.append(
                         ToolTraceEntry(
                             step=pasos,
@@ -1149,8 +1154,42 @@ class Cerebro:
             "No he podido redactar una respuesta conjunta que pase mis controles, así que te dejo lo que ha dicho "
             "cada especialista, tal cual:"
         ]
-        partes += [f"**{i.nombre}**\n{i.texto.strip()}" for i in utiles]
+        # Each report goes out as it is, so each one passes the figures gate on its own: a figure a specialist wrote
+        # without a tool behind it is retired here exactly as in the synthesis (and logged by ``auditar_cifras``).
+        disponibles = turno.para_puerta()
+        violaciones: list[Violacion] = []
+        auditados = 0
+        avisos = [f"{motivo} Te muestro los informes de cada especialista por separado."]
+        for informe in utiles:
+            texto = informe.texto.strip()
+            revision = auditar_cifras(
+                texto,
+                disponibles,
+                ledger=turno.contexto.ledger,
+                textos_usuario=turno.textos_usuario(),
+                ambito=f"informe:{informe.especialista}",
+            )
+            if revision is not None:
+                auditados += 1
+                retiradas = [v for v in revision.violaciones if v.tipo != "cita_inexistente"]
+                if retiradas:
+                    texto = retirar_cifras(texto, retiradas)
+                    violaciones.extend(retiradas)
+            partes.append(f"**{informe.nombre}**\n{texto}")
         respuesta = "\n\n".join(partes)
+        if violaciones:
+            puerta = (puerta or ResultadoPuerta()).model_copy(
+                update={"violaciones": [*(puerta.violaciones if puerta else []), *violaciones]}
+            )
+            avisos.append(
+                f"He retirado {len(violaciones)} cifra{'s' if len(violaciones) != 1 else ''} de los informes que no "
+                "salía"
+                + ("n" if len(violaciones) != 1 else "")
+                + " de ningún cálculo ni de tus datos: "
+                + "; ".join(f"«{v.literal}»" for v in violaciones[:5])
+            )
+        if auditados < len(utiles):
+            avisos.append(AVISO_PUERTA_CAIDA)
         citados = extract_cited_ids(respuesta)
         fragmentos = [f for f in (turno.contexto.ledger.get(i) for i in citados) if f is not None]
         citas = TaxAgent._verdict(respuesta, VerificationReport(), fragmentos, [])["citations"] if fragmentos else []
@@ -1170,7 +1209,7 @@ class Cerebro:
             pasos,
             revisiones,
             puerta,
-            avisos=[f"{motivo} Te muestro los informes de cada especialista por separado."],
+            avisos=avisos,
             citations=citas,
             claims=claims,
         )

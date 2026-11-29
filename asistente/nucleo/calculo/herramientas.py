@@ -1,125 +1,103 @@
-"""The calculation tools (``calculo_importes``, ``calculo_prestamo``) as module tools and as brain tools.
+"""The calculation tools (``calculo_aritmetica``, ``calculo_prestamo``) as module tools and as brain tools.
 
-They compute with figures the USER gives in the conversation (not the household case), so a specialist can answer
-«¿cuánto gasto al año en Netflix 13,99, Spotify 10,99…?» or «hipoteca de 180.000 € al 3,2 % a 25 años, ¿amortizo
-20.000 € en cuota o plazo?» without a stored fact. Every output figure is declared as a ``CifraHerramienta``: the
-collaboration runtime registers the result as a ``CALCULADORA`` ledger fragment and the figures gate attributes the
-figures to this tool. A figure the model works out by itself still has no origin and is rejected.
+``calculo_aritmetica`` is the ONE way the model combines figures: sums of several results, percentages, monthly ↔
+yearly, prorations and the comparison of scenarios, as a chain of named steps (``aritmetica.py``). Every operand
+must have an origin the turn vouches for (``agent/procedencia.ProcedenciaCifras``): a figure of a tool by its id
+(C3) or by the fragment that holds it (F7), the user's own words, or a constant of the formula with its reason. An
+operand with no origin is refused, so a sum done in the model's head cannot be laundered through the tool.
 
-The result text always ends with the assumptions taken (fixed rate, ×12…), which the specialist must state.
+``calculo_prestamo`` runs the mortgage engine on a fixed-rate loan the user describes; its inputs are checked the same
+way. Both validate their arguments with the Pydantic models of ``esquemas.py``, which also generate their schemas.
+
+Every output figure is declared as a ``CifraHerramienta`` (concept, exact value, unit, literal): the collaboration
+runtime turns them into the turn's ``Cifra`` and the figures gate attributes the answer's figures to them. The result
+text lists the steps with their operands and origins (the audit trail) and the assumptions, which the answer states.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
+import logging
+import re
+from threading import RLock
 from typing import TYPE_CHECKING, Any
 
+from asistente.nucleo.agent.procedencia import ProcedenciaCifras, SinProcedenciaError
 from asistente.nucleo.agent.providers.base import ToolSpec
-from asistente.nucleo.calculo.operaciones import (
-    OPERACIONES,
-    CalculoError,
-    Resultado,
-    calcular_importes,
-    calcular_prestamo,
-    leer_decimal,
-    leer_importes,
+from asistente.nucleo.calculo.aritmetica import Paso, Valor, calcular
+from asistente.nucleo.calculo.esquemas import (
+    DESCRIPCION_OPERACIONES,
+    UNIDADES,
+    EntradaAritmetica,
+    EntradaPrestamo,
+    Operando,
+    esquema_herramienta,
+    validar,
 )
+from asistente.nucleo.calculo.operaciones import CalculoError, Resultado, calcular_prestamo, decimales_de, escribir
 from asistente.nucleo.modulos.contrato import (
     CifraHerramienta,
     ContextoModulo,
     HerramientaModulo,
     ResultadoHerramienta,
+    UnidadCifra,
 )
 
 if TYPE_CHECKING:  # pragma: no cover - agent.tools imports the modules, which import this
+    from asistente.nucleo.agent.evidence import EvidenceLedger
     from asistente.nucleo.agent.tools import ToolOutcome
+    from asistente.nucleo.cerebro.contrato import Cifra
 
-IMPORTES = "calculo_importes"
+logger = logging.getLogger(__name__)
+
+ARITMETICA = "calculo_aritmetica"
 PRESTAMO = "calculo_prestamo"
 
-_NUMERO = {"type": ["number", "string"]}
-
-SPEC_IMPORTES = ToolSpec(
-    name=IMPORTES,
+SPEC_ARITMETICA = ToolSpec(
+    name=ARITMETICA,
     description=(
-        "Calculadora exacta de importes con los datos que da el usuario en la conversación (no hace falta que "
-        "estén en el expediente). Operaciones: sumar (con periodicidad mes/año da el total al mes y al año), "
-        "restar (el primero menos los demás), multiplicar (por «factor»), anualizar (×12), mensualizar (÷12), "
-        "porcentaje (un % de cada importe, y el importe con y sin ese %) y variacion (diferencia y % de cambio "
-        "del primero al segundo). Úsala SIEMPRE que tengas que sumar, restar, multiplicar o prorratear cifras: no "
-        "hagas cuentas de cabeza. Devuelve las cifras y los supuestos que debes decir en la respuesta."
+        "Calculadora auditada: la única forma de combinar cifras (sumar resultados de varias herramientas, pasar de "
+        "mes a año, aplicar un porcentaje, prorratear, comparar escenarios). Recibe una cadena de pasos con nombre; "
+        "un paso usa los anteriores por su nombre. Cada operando es una cifra de esta consulta por su id "
+        "(«cifra»: «C3»), un paso anterior («paso») o un «valor» con su «unidad» y su «origen»: «usuario», el "
+        "fragmento [F#] que lo contiene o «constante» con «motivo». Rechaza un valor sin origen y mezclar unidades "
+        "(€/mes con €/año, € con %). Operaciones: " + DESCRIPCION_OPERACIONES + "."
     ),
-    input_schema={
-        "type": "object",
-        "additionalProperties": False,
-        "properties": {
-            "operacion": {"type": "string", "enum": list(OPERACIONES)},
-            "importes": {
-                "type": "array",
-                "maxItems": 50,
-                "items": {
-                    "type": "object",
-                    "additionalProperties": False,
-                    "properties": {
-                        "concepto": {"type": "string", "description": "Qué es (Netflix, gimnasio…)."},
-                        "valor": {**_NUMERO, "description": "Importe tal como lo dio el usuario (13,99 o 13.99)."},
-                        "periodicidad": {"type": "string", "enum": ["mes", "año", "unico"]},
-                    },
-                    "required": ["valor"],
-                },
-            },
-            "factor": {**_NUMERO, "description": "Para multiplicar."},
-            "porcentaje": {**_NUMERO, "description": "Para porcentaje: 21 es el 21 %."},
-            "decimales": {"type": "integer", "minimum": 0, "maximum": 6, "description": "Redondeo (por defecto 2)."},
-        },
-        "required": ["operacion", "importes"],
-    },
+    input_schema=esquema_herramienta(EntradaAritmetica),
 )
 
 SPEC_PRESTAMO = ToolSpec(
     name=PRESTAMO,
     description=(
-        "Calculadora de un préstamo a TIPO FIJO (sistema francés, cuotas mensuales) con los datos que da el usuario "
-        "en la conversación, sin necesidad de que el préstamo esté guardado: cuota, intereses totales, cuadro de "
-        "amortización y, si se indica «amortizacion», el ahorro de intereses al amortizar anticipadamente reduciendo "
-        "cuota o reduciendo plazo. Si el préstamo es variable o mixto, dilo: el cálculo supone el tipo fijo."
+        "Préstamo a TIPO FIJO (sistema francés, cuotas mensuales) con los datos que da el usuario, aunque el "
+        "préstamo no esté guardado: cuota, intereses totales, cuadro de amortización y, con «amortizacion_eur», el "
+        "ahorro de intereses al amortizar anticipadamente reduciendo cuota o reduciendo plazo. Las cifras de entrada "
+        "deben ser del usuario o de una herramienta de esta consulta. Si el préstamo es variable o mixto, dilo: el "
+        "cálculo supone el tipo fijo."
     ),
-    input_schema={
-        "type": "object",
-        "additionalProperties": False,
-        "properties": {
-            "capital": {**_NUMERO, "description": "Capital pendiente (o prestado) en euros."},
-            "tipo_anual_pct": {**_NUMERO, "description": "Tipo nominal anual en %: 3,2 es el 3,2 %."},
-            "plazo_meses": {"type": "integer", "minimum": 1, "maximum": 600},
-            "plazo_anos": {"type": "integer", "minimum": 1, "maximum": 50, "description": "Alternativa a plazo_meses."},
-            "amortizacion": {**_NUMERO, "description": "Importe a amortizar anticipadamente (opcional)."},
-            "tras_cuota": {
-                "type": "integer",
-                "minimum": 0,
-                "description": "Tras qué cuota se amortiza (0 = ahora, antes de la primera; por defecto 0).",
-            },
-            "filas_cuadro": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 12,
-                "description": "Cuántas primeras cuotas del cuadro mostrar (0 = ninguna; con >0 añade el resumen de los primeros años).",
-            },
-        },
-        "required": ["capital", "tipo_anual_pct"],
-    },
+    input_schema=esquema_herramienta(EntradaPrestamo),
 )
 
 
+# --------------------------------------------------------------------------------------------------------------
+# Execution
+# --------------------------------------------------------------------------------------------------------------
+
+
 def _resultado(res: Resultado) -> ResultadoHerramienta:
-    lineas = [res.titulo + ":", *res.detalle]
+    lineas = [res.titulo + ":"]
     lineas += [f"- {linea.concepto}: {linea.literal}" for linea in res.lineas]
+    if res.detalle:
+        lineas += ["", "Cómo se ha calculado:", *[f"- {d}" for d in res.detalle]]
+    if res.procedencia:
+        lineas += ["", "Procedencia de los datos:", *[f"- {p}" for p in res.procedencia]]
     lineas += ["", "Supuestos (dilos en la respuesta):", *[f"- {s}" for s in res.supuestos]]
     cifras = tuple(
         CifraHerramienta(concepto=linea.concepto[:200], valor=linea.valor, unidad=linea.unidad, literal=linea.literal)
         for linea in res.lineas
     )
-    principal = res.lineas[0] if res.lineas else None
+    principal = res.lineas[-1] if res.lineas else None
     resumen = f"{res.titulo}: {principal.concepto} {principal.literal}" if principal else res.titulo
     return ResultadoHerramienta(contenido="\n".join(lineas), resumen=resumen[:160], cifras=cifras)
 
@@ -130,27 +108,62 @@ def _error(mensaje: str) -> ResultadoHerramienta:
     )
 
 
-def _entero(valor: Any, nombre: str) -> int | None:
-    if valor is None or valor == "":
-        return None
-    numero = leer_decimal(valor, nombre)
-    if numero != numero.to_integral_value():
-        raise CalculoError(f"«{nombre}» debe ser un número entero.")
-    return int(numero)
+def _rechazo(mensaje: str) -> ResultadoHerramienta:
+    logger.info("calculation refused, operand without provenance: %s", mensaje)
+    return _error(mensaje)
 
 
-def ejecutar_importes(argumentos: Mapping[str, Any], contexto: ContextoModulo | None = None) -> ResultadoHerramienta:
-    try:
-        argumentos = argumentos or {}
-        factor = argumentos.get("factor")
-        porcentaje = argumentos.get("porcentaje")
-        res = calcular_importes(
-            str(argumentos.get("operacion") or "").strip().lower(),
-            leer_importes(argumentos.get("importes")),
-            factor=leer_decimal(factor, "factor") if factor not in (None, "") else None,
-            porcentaje=leer_decimal(porcentaje, "porcentaje") if porcentaje not in (None, "") else None,
-            decimales=_entero(argumentos.get("decimales"), "decimales") or 2,
+def _operando(operando: Operando, procedencia: ProcedenciaCifras | None) -> Valor | str:
+    """An input operand resolved to its exact value, unit and origin (or the name of an earlier step)."""
+    if operando.paso is not None:
+        return operando.paso
+    if operando.cifra is not None:
+        cifra = procedencia.cifra(operando.cifra) if procedencia is not None else None
+        if procedencia is None or cifra is None:
+            raise SinProcedenciaError(f"No existe la cifra {operando.cifra} en esta consulta.")
+        return Valor(
+            cifra.valor, cifra.unidad, cifra.id, procedencia.origen(cifra.valor, declarado=cifra.id).describir()
         )
+    assert operando.valor is not None  # the model validator guarantees exactly one form
+    etiqueta = escribir(operando.valor, operando.unidad, max(2, decimales_de(operando.valor)))
+    if operando.origen == "constante":
+        return Valor(operando.valor, None, f"constante {etiqueta}", f"constante de la fórmula: {operando.motivo}")
+    if procedencia is None:
+        # Run directly by the user (API, MCP): the arguments are theirs.
+        return Valor(operando.valor, operando.unidad, etiqueta, "dato de quien pide el cálculo")
+    origen = procedencia.origen(operando.valor, unidad=operando.unidad, declarado=operando.origen)
+    unidad = operando.unidad if operando.unidad is not None else _unidad(origen.unidad)
+    return Valor(operando.valor, unidad, origen.cifra_id or etiqueta, origen.describir())
+
+
+def _unidad(unidad: str | None) -> UnidadCifra | None:
+    """A unit read from an origin, if it is one the calculator knows."""
+    return next((u for u in UNIDADES if u == unidad), None)
+
+
+def ejecutar_aritmetica(
+    argumentos: Mapping[str, Any],
+    contexto: ContextoModulo | None = None,
+    *,
+    procedencia: ProcedenciaCifras | None = None,
+) -> ResultadoHerramienta:
+    """``calculo_aritmetica``: validate, resolve every operand to its origin, compute the chain."""
+    procedencia = procedencia or (contexto.procedencia if contexto is not None else None)
+    try:
+        entrada = validar(EntradaAritmetica, argumentos)
+        pasos = [
+            Paso(
+                nombre=p.nombre,
+                concepto=p.concepto,
+                operacion=p.operacion,
+                operandos=tuple(_operando(o, procedencia) for o in p.operandos),
+                decimales=p.decimales,
+            )
+            for p in entrada.pasos
+        ]
+        res = calcular(pasos)
+    except SinProcedenciaError as exc:
+        return _rechazo(str(exc))
     except CalculoError as exc:
         return _error(str(exc))
     except ArithmeticError as exc:
@@ -158,25 +171,41 @@ def ejecutar_importes(argumentos: Mapping[str, Any], contexto: ContextoModulo | 
     return _resultado(res)
 
 
-def ejecutar_prestamo(argumentos: Mapping[str, Any], contexto: ContextoModulo | None = None) -> ResultadoHerramienta:
+def ejecutar_prestamo(
+    argumentos: Mapping[str, Any],
+    contexto: ContextoModulo | None = None,
+    *,
+    procedencia: ProcedenciaCifras | None = None,
+) -> ResultadoHerramienta:
+    """``calculo_prestamo``: validate, check that capital, rate, term and repayment have an origin, compute."""
+    procedencia = procedencia or (contexto.procedencia if contexto is not None else None)
     try:
-        argumentos = argumentos or {}
-        meses = _entero(argumentos.get("plazo_meses"), "plazo_meses")
-        anos = _entero(argumentos.get("plazo_anos"), "plazo_anos")
-        if meses is None and anos is None:
-            raise CalculoError("Indica el plazo (plazo_meses o plazo_anos).")
-        if meses is not None and anos is not None and meses != anos * 12:
-            raise CalculoError("plazo_meses y plazo_anos no coinciden: indica solo uno.")
-        amortizacion = argumentos.get("amortizacion")
+        entrada = validar(EntradaPrestamo, argumentos)
+        origenes: list[str] = []
+        if procedencia is not None:
+            plazo = entrada.plazo_anos if entrada.plazo_anos is not None else entrada.plazo_meses
+            for nombre, valor, unidad in (
+                ("capital", entrada.capital_eur, "EUR"),
+                ("tipo de interés", entrada.tipo_anual_pct, "%"),
+                ("plazo", plazo, None),
+                ("amortización", entrada.amortizacion_eur, "EUR"),
+            ):
+                if valor is not None:
+                    origen = procedencia.origen(valor, unidad=unidad)
+                    etiqueta = f"{nombre} ({origen.cifra_id})" if origen.cifra_id else nombre
+                    origenes.append(f"{etiqueta}: {origen.describir()}")
         res = calcular_prestamo(
-            leer_decimal(argumentos.get("capital"), "capital"),
-            leer_decimal(argumentos.get("tipo_anual_pct"), "tipo_anual_pct"),
-            meses if meses is not None else (anos or 0) * 12,
-            amortizacion=leer_decimal(amortizacion, "amortizacion") if amortizacion not in (None, "") else None,
-            tras_cuota=_entero(argumentos.get("tras_cuota"), "tras_cuota") or 0,
-            filas_cuadro=_entero(argumentos.get("filas_cuadro"), "filas_cuadro") or 0,
+            entrada.capital_eur,
+            entrada.tipo_anual_pct,
+            entrada.meses,
+            amortizacion=entrada.amortizacion_eur,
+            tras_cuota=entrada.tras_cuota,
+            filas_cuadro=entrada.filas_cuadro,
             hoy=contexto.hoy if contexto is not None else None,
         )
+        res.procedencia = origenes
+    except SinProcedenciaError as exc:
+        return _rechazo(str(exc))
     except CalculoError as exc:
         return _error(str(exc))
     except (ValueError, ArithmeticError) as exc:
@@ -184,10 +213,17 @@ def ejecutar_prestamo(argumentos: Mapping[str, Any], contexto: ContextoModulo | 
     return _resultado(res)
 
 
+# --------------------------------------------------------------------------------------------------------------
+# As module tools
+# --------------------------------------------------------------------------------------------------------------
+
+
 def herramientas_de_modulo(clave: str, *, prestamo: bool = False) -> tuple[HerramientaModulo, ...]:
-    """The tools for module ``clave``, named ``<clave>_calculo_importes`` (and ``<clave>_calculo_prestamo``):
-    the registry requires a module's tools to carry its prefix."""
-    herramientas = [HerramientaModulo(replace(SPEC_IMPORTES, name=f"{clave}_{IMPORTES}"), ejecutar_importes, "lectura")]
+    """The tools for module ``clave``, named ``<clave>_calculo_aritmetica`` (and ``<clave>_calculo_prestamo``): the
+    registry requires a module's tools to carry its prefix."""
+    herramientas = [
+        HerramientaModulo(replace(SPEC_ARITMETICA, name=f"{clave}_{ARITMETICA}"), ejecutar_aritmetica, "lectura")
+    ]
     if prestamo:
         herramientas.append(
             HerramientaModulo(replace(SPEC_PRESTAMO, name=f"{clave}_{PRESTAMO}"), ejecutar_prestamo, "lectura")
@@ -195,66 +231,78 @@ def herramientas_de_modulo(clave: str, *, prestamo: bool = False) -> tuple[Herra
     return tuple(herramientas)
 
 
-def instrucciones_calculo(clave: str, *, prestamo: bool = False) -> str:
-    """The paragraph a module adds to its instructions to use the tools of :func:`herramientas_de_modulo`."""
-    nombres = f"{clave}_{IMPORTES} (sumas, restas, ×12, ÷12, porcentajes)"
-    if prestamo:
-        nombres += f" y {clave}_{PRESTAMO} (préstamo a tipo fijo: cuota, cuadro, amortizar reduciendo cuota o plazo)"
-    return (
-        f" Para cuentas con datos que el usuario da en la conversación (y no están en el expediente) usa {nombres}. "
-        "No hagas cuentas de cabeza: cada cifra de tu informe debe salir de una herramienta o del usuario. Di siempre "
-        "los supuestos que devuelve la herramienta (por ejemplo, que se ha supuesto tipo fijo o que el año son 12 "
-        "meses iguales)."
-    )
+# --------------------------------------------------------------------------------------------------------------
+# As brain tools
+# --------------------------------------------------------------------------------------------------------------
 
 
-ADENDA_CEREBRO = (
-    "\n\nCÁLCULOS CON DATOS DEL USUARIO: si la respuesta necesita una cuenta con cifras que el usuario ha dado en la "
-    "conversación (sumar sus suscripciones, pasar de mes a año, la cuota de un préstamo que describe), usa "
-    "calculo_importes o calculo_prestamo; nunca hagas la cuenta tú. Di los supuestos que devuelvan."
-)
+@dataclass
+class CalculadoraCerebro:
+    """The two tools for the brain: each result is a CALCULADORA ledger fragment, and its declared figures are kept
+    by fragment id so the turn takes them exactly (:meth:`cifras_de`) instead of re-reading them from the text."""
 
+    ledger: EvidenceLedger
+    procedencia: ProcedenciaCifras
+    _declaradas: dict[str, list[Cifra]] = field(default_factory=dict)
+    _lock: RLock = field(default_factory=RLock)
 
-def herramientas_para_cerebro(ledger: Any) -> list[tuple[ToolSpec, Callable[[dict[str, Any]], ToolOutcome]]]:
-    """The two tools as brain tools: each result is registered in the turn's ledger as a CALCULADORA fragment."""
-    from asistente.nucleo.agent.tools import ToolOutcome
+    def herramientas(self) -> list[tuple[ToolSpec, Callable[[dict[str, Any]], ToolOutcome]]]:
+        return [
+            (SPEC_ARITMETICA, self._envolver(ARITMETICA, ejecutar_aritmetica)),
+            (SPEC_PRESTAMO, self._envolver(PRESTAMO, ejecutar_prestamo)),
+        ]
 
-    def envolver(nombre: str, funcion: Callable[..., ResultadoHerramienta]) -> Callable[[dict[str, Any]], ToolOutcome]:
+    def cifras_de(self, contenido: str) -> list[Cifra] | None:
+        """The figures declared by the result whose content starts with ``[F#]``; None if it is not one of ours."""
+        m = re.match(r"\s*\[(F\d+)\]", contenido or "")
+        with self._lock:
+            return list(self._declaradas[m.group(1)]) if m and m.group(1) in self._declaradas else None
+
+    def _envolver(
+        self, nombre: str, funcion: Callable[..., ResultadoHerramienta]
+    ) -> Callable[[dict[str, Any]], ToolOutcome]:
+        from asistente.nucleo.agent.tools import ToolOutcome
+        from asistente.nucleo.cerebro.colaboracion.modulos import cifra_de_herramienta
+        from asistente.nucleo.cerebro.contrato import CLAVE_CEREBRO
+
         def ejecutar(argumentos: dict[str, Any]) -> ToolOutcome:
-            resultado = funcion(argumentos)
+            resultado = funcion(argumentos, procedencia=self.procedencia)
             if resultado.es_error:
                 return ToolOutcome(content=resultado.contenido, summary=resultado.resumen, is_error=True)
-            fragmento = ledger.register(
+            fragmento = self.ledger.register(
                 text=resultado.contenido,
                 metadata={
                     "title": f"Calculadora · {nombre}",
                     "source": f"calculo://{nombre}",
                     "source_authority": "CALCULADORA",
-                    "section": "Cálculo con datos del usuario",
+                    "section": "Cálculo auditado",
                 },
             )
-            return ToolOutcome(
-                content=f"[{fragmento.fragment_id}] {resultado.contenido}",
-                summary=f"{resultado.resumen}: {fragmento.fragment_id}"[:160],
-            )
+            fid = fragmento.fragment_id
+            cifras = [
+                c
+                for n, d in enumerate(resultado.cifras, start=1)
+                if (
+                    c := cifra_de_herramienta(
+                        d, especialista=CLAVE_CEREBRO, fragment_id=fid, herramienta=nombre, numero=n
+                    )
+                )
+                is not None
+            ]
+            with self._lock:
+                self._declaradas[fid] = cifras
+            return ToolOutcome(content=f"[{fid}] {resultado.contenido}", summary=f"{resultado.resumen}: {fid}"[:160])
 
         return ejecutar
 
-    return [
-        (SPEC_IMPORTES, envolver(IMPORTES, ejecutar_importes)),
-        (SPEC_PRESTAMO, envolver(PRESTAMO, ejecutar_prestamo)),
-    ]
-
 
 __all__ = [
-    "ADENDA_CEREBRO",
-    "herramientas_para_cerebro",
-    "IMPORTES",
-    "herramientas_de_modulo",
-    "instrucciones_calculo",
+    "ARITMETICA",
     "PRESTAMO",
-    "SPEC_IMPORTES",
+    "SPEC_ARITMETICA",
     "SPEC_PRESTAMO",
-    "ejecutar_importes",
+    "CalculadoraCerebro",
+    "ejecutar_aritmetica",
     "ejecutar_prestamo",
+    "herramientas_de_modulo",
 ]
