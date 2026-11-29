@@ -8,27 +8,27 @@ Flecha ▲ = mejora, ▼ = empeora, = sin cambios. En las cifras de Lighthouse �
 
 | Cifra | Antes | Después | Diferencia | |
 |---|---:|---:|---:|:-:|
-| Controles a la vista del optimizador con los datos completos (móvil) | — | 7 | — |  |
-| Controles a la vista del optimizador con los datos completos (escritorio) | — | 7 | — |  |
+| Controles a la vista del optimizador con los datos completos (móvil) | — | 6 | — |  |
+| Controles a la vista del optimizador con los datos completos (escritorio) | — | 6 | — |  |
 
 ## Rendimiento
 
 | Cifra | Antes | Después | Diferencia | |
 |---|---:|---:|---:|:-:|
-| Lighthouse rendimiento (mediana, móvil) | 91 | 88 | -3 (-3 %) | ▼ |
-| LCP mediana (móvil) | 3493 ms | 3861 ms | +368 (+11 %) | ▼ |
-| LCP peor pantalla (móvil) | 4157 ms | 4814 ms | +657 (+16 %) | ▼ |
-| CLS peor pantalla (móvil) | 0.032 | 0.032 | 0 (0 %) | = |
+| Lighthouse rendimiento (mediana, móvil) | 91 | 89 | -2 (-2 %) | ▼ |
+| LCP mediana (móvil) | 3493 ms | 3608 ms | +115 (+3 %) | ▼ |
+| LCP peor pantalla (móvil) | 4157 ms | 4370 ms | +213 (+5 %) | ▼ |
+| CLS peor pantalla (móvil) | 0.032 | 0.016 | -0.016 (-50 %) | ▲ |
 | TBT mediana (móvil) | 0 ms | 0 ms | 0 | = |
 | Lighthouse rendimiento (mediana, escritorio) | 100 | 99 | -1 (-1 %) | ▼ |
-| LCP mediana (escritorio) | 810 ms | 888 ms | +78 (+10 %) | ▼ |
-| LCP peor pantalla (escritorio) | 1850 ms | 1512 ms | -338 (-18 %) | ▲ |
-| CLS peor pantalla (escritorio) | 0.012 | 0.012 | 0 (0 %) | = |
+| LCP mediana (escritorio) | 810 ms | 849 ms | +39 (+5 %) | ▼ |
+| LCP peor pantalla (escritorio) | 1850 ms | 1377 ms | -473 (-26 %) | ▲ |
+| CLS peor pantalla (escritorio) | 0.012 | 0.017 | +0.005 (+42 %) | ▼ |
 | TBT mediana (escritorio) | 0 ms | 0 ms | 0 | = |
-| INP aproximado, peor interacción (móvil) | 96 ms | 40 ms | -56 (-58 %) | ▲ |
-| Primer texto del asesor tras «Enviar» (móvil) | 1052 ms | 877 ms | -175 (-17 %) | ▲ |
-| INP aproximado, peor interacción (escritorio) | 120 ms | 32 ms | -88 (-73 %) | ▲ |
-| Primer texto del asesor tras «Enviar» (escritorio) | 826 ms | 824 ms | -2 (0 %) | ▲ |
+| INP aproximado, peor interacción (móvil) | 96 ms | 48 ms | -48 (-50 %) | ▲ |
+| Primer texto del asesor tras «Enviar» (móvil) | 1052 ms | 816 ms | -236 (-22 %) | ▲ |
+| INP aproximado, peor interacción (escritorio) | 120 ms | 96 ms | -24 (-20 %) | ▲ |
+| Primer texto del asesor tras «Enviar» (escritorio) | 826 ms | 813.5 ms | -12.5 (-2 %) | ▲ |
 
 ## Bundle
 
@@ -54,7 +54,7 @@ Flecha ▲ = mejora, ▼ = empeora, = sin cambios. En las cifras de Lighthouse �
 | Paradas de foco sin indicador visible | 0 | 0 | 0 | = |
 | Saltos atrás en el orden del foco | 21 | 23 | +2 (+10 %) | ▼ |
 | Foco que se escapa de un diálogo modal | 0 | 0 | 0 | = |
-| Paradas de foco fuera de pantalla | 34 | 35 | +1 (+3 %) | ▼ |
+| Paradas de foco fuera de pantalla | 34 | 36 | +2 (+6 %) | ▼ |
 | Paneles que no devuelven el foco al cerrar | 4 | 4 | 0 (0 %) | = |
 | Teclado: Tab hasta la caja de consulta (móvil) | 35 | 36 | +1 (+3 %) | ▼ |
 | Teclado: Tab hasta «Tu expediente» (móvil) | 6 | 24 | +18 (+300 %) | ▼ |
@@ -64,7 +64,7 @@ Flecha ▲ = mejora, ▼ = empeora, = sin cambios. En las cifras de Lighthouse �
 | Teclado: flujo completo sin ratón (escritorio) | 1 | 1 | 0 (0 %) | = |
 | Controles con solo icono | 1 | 2 | +1 (+100 %) | ▼ |
 | Controles de menos de 24 px (móvil, WCAG 2.5.8) | 50 | 49 | -1 (-2 %) | ▲ |
-| Controles de menos de 44 px en móvil | 418 | 414 | -4 (-1 %) | ▲ |
+| Controles de menos de 44 px en móvil | 418 | 413 | -5 (-1 %) | ▲ |
 | Controles de menos de 24 px (escritorio, WCAG 2.5.8) | 50 | 49 | -1 (-2 %) | ▲ |
 
 ## Consistencia visual

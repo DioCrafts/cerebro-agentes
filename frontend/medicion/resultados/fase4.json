@@ -1,6 +1,6 @@
 {
  "nombre": "fase4",
- "fecha": "2026-11-29T23:21:00.570Z",
+ "fecha": "2026-11-29T23:34:44.600Z",
  "viewports": [
   "movil",
   "escritorio"
@@ -1035,7 +1035,7 @@
        "body:undefined"
       ]
      },
-     "inpMs": 40
+     "inpMs": null
     },
     {
      "clave": "inicio",
@@ -2108,7 +2108,7 @@
        "a:Optimizar tus impuestos La mejor combinación de lo que la ley te deja elegir ant"
       ]
      },
-     "inpMs": 32
+     "inpMs": 16
     },
     {
      "clave": "panel-optimizador",
@@ -2369,7 +2369,7 @@
        "a:Navegador"
       ]
      },
-     "inpMs": 24
+     "inpMs": 16
     },
     {
      "clave": "panel-consejo",
@@ -2599,7 +2599,7 @@
        "a:Navegador"
       ]
      },
-     "inpMs": 24
+     "inpMs": 16
     },
     {
      "clave": "panel-navegador",
@@ -2712,7 +2712,7 @@
        "a:Navegador"
       ]
      },
-     "inpMs": 16
+     "inpMs": 24
     },
     {
      "clave": "panel-preferencias",
@@ -2833,7 +2833,7 @@
        "a:Recuerdos"
       ]
      },
-     "inpMs": 16
+     "inpMs": 24
     },
     {
      "clave": "panel-recuerdos",
@@ -3255,7 +3255,7 @@
      },
      "violaciones": [],
      "foco": null,
-     "inpMs": 24
+     "inpMs": 16
     },
     {
      "clave": "expediente-guardado",
@@ -3333,68 +3333,63 @@
      "clave": "optimizador-completo",
      "id": "optimizador-completo--movil--claro",
      "captura": "capturas/fase4/optimizador-completo--movil--claro.png",
-     "elementos": 70,
+     "elementos": 60,
      "inventario": {
       "tamanoFuente": {
        "12px": 12,
-       "14px": 16,
-       "16px": 1
+       "14px": 13
       },
       "pesoFuente": {
-       "400": 16,
+       "400": 14,
        "500": 6,
-       "600": 7
+       "600": 5
       },
       "alturaLinea": {
        "16px": 8,
-       "20px": 9,
-       "21px": 7,
-       "19.5px": 4,
-       "24px": 1
+       "20px": 7,
+       "21px": 6,
+       "19.5px": 4
       },
       "familia": {
-       "Mona Sans VF": 29
+       "Mona Sans VF": 25
       },
       "espaciado": {
-       "4px": 11,
-       "8px": 32,
-       "16px": 26,
+       "4px": 9,
+       "8px": 29,
+       "16px": 24,
        "-1px": 7,
-       "12px": 7
+       "12px": 5
       },
       "radio": {
        "pill (≥999px)": 3,
-       "6px": 9
+       "6px": 8
       },
       "sombra": {
-       "rgba(31, 35, 40, 0.04) 0px 1px 0px 0px inset": 1,
        "rgba(31, 35, 40, 0.04) 0px 1px 0px 0px": 1,
        "rgba(31, 35, 40, 0.04) 0px 1px 1px 0px, rgba(31, 35, 40, 0.03) 0px 1px 2px 0px": 1
       },
       "alturaBoton": {
        "32px": 6
       },
-      "alturaCampo": {
-       "30px": 1
-      },
+      "alturaCampo": {},
       "objetivoTactil": {
-       "24-43px": 7
+       "24-43px": 6
       },
       "colorTexto": {
        "#ffffff": 2,
-       "#1b2330": 11,
-       "#5e6774": 11,
+       "#1b2330": 9,
+       "#5e6774": 9,
        "#25292e": 5
       },
       "colorFondo": {
        "#14635e": 2,
-       "#ffffff": 2,
+       "#ffffff": 1,
        "#f6f4ef": 2
       },
       "colorBorde": {
        "#e4ded3": 6,
        "#e4ded3b3": 2,
-       "#868b91": 2,
+       "#868b91": 1,
        "#22222826": 1
       }
      },
@@ -3507,7 +3502,7 @@
      },
      "violaciones": [],
      "foco": null,
-     "inpMs": 16
+     "inpMs": 24
     }
    ],
    "flujos": {
@@ -3522,7 +3517,7 @@
       "Escribir la contraseña",
       "Pulsar «Entrar»"
      ],
-     "ms": 2643
+     "ms": 2070
     },
     "preguntar": {
      "clics": 2,
@@ -3534,8 +3529,8 @@
       "Escribir la pregunta",
       "Pulsar «Enviar»"
      ],
-     "msPrimerTexto": 930,
-     "msRespuestaCompleta": 1420
+     "msPrimerTexto": 817,
+     "msRespuestaCompleta": 1416
     },
     "abrir-avisos": {
      "clics": 2,
@@ -3546,7 +3541,7 @@
       "Ir al destino del panel «avisos»",
       "Pulsar el enlace hacia «avisos»"
      ],
-     "ms": 735,
+     "ms": 733,
      "focoVuelve": false,
      "disparadorPrevio": "<button data-component=\"IconButton\" type=\"button\" class=\"prc-Button-ButtonBase-9",
      "presentacion": "hoja"
@@ -3560,7 +3555,7 @@
       "Ir al destino del panel «modulos»",
       "Pulsar el enlace hacia «modulos»"
      ],
-     "ms": 434,
+     "ms": 491,
      "focoVuelve": true,
      "disparadorPrevio": "<body style=\"\">\n    <div id=\"root\"><div data-component=\"ThemeProvider\" data-colo",
      "presentacion": "pagina"
@@ -3573,7 +3568,7 @@
      "detalle": [
       "Ir al destino del panel «expediente»"
      ],
-     "ms": 687,
+     "ms": 948,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -3588,7 +3583,7 @@
       "Pulsar el enlace hacia «planificar»",
       "Pulsar el enlace hacia «planificar»"
      ],
-     "ms": 865,
+     "ms": 791,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -3603,7 +3598,7 @@
       "Pulsar el enlace hacia «simulador»",
       "Pulsar el enlace hacia «simulador»"
      ],
-     "ms": 776,
+     "ms": 760,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -3618,7 +3613,7 @@
       "Pulsar el enlace hacia «autonomos»",
       "Pulsar el enlace hacia «autonomos»"
      ],
-     "ms": 1057,
+     "ms": 753,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -3633,7 +3628,7 @@
       "Pulsar el enlace hacia «optimizador»",
       "Pulsar el enlace hacia «optimizador»"
      ],
-     "ms": 756,
+     "ms": 780,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -3647,7 +3642,7 @@
       "Ir al destino del panel «investigar»",
       "Pulsar el enlace hacia «investigar»"
      ],
-     "ms": 725,
+     "ms": 1167,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -3661,7 +3656,7 @@
       "Ir al destino del panel «consejo»",
       "Pulsar el enlace hacia «consejo»"
      ],
-     "ms": 736,
+     "ms": 903,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -3675,7 +3670,7 @@
       "Ir al destino del panel «tareas»",
       "Pulsar el enlace hacia «tareas»"
      ],
-     "ms": 717,
+     "ms": 719,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -3689,7 +3684,7 @@
       "Ir al destino del panel «navegador»",
       "Pulsar el enlace hacia «navegador»"
      ],
-     "ms": 772,
+     "ms": 717,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -3703,7 +3698,7 @@
       "Ir al destino del panel «preferencias»",
       "Pulsar el enlace hacia «preferencias»"
      ],
-     "ms": 734,
+     "ms": 872,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -3717,7 +3712,7 @@
       "Ir al destino del panel «recuerdos»",
       "Pulsar el enlace hacia «recuerdos»"
      ],
-     "ms": 739,
+     "ms": 752,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -3731,7 +3726,7 @@
       "Ir al destino del panel «movil»",
       "Pulsar el enlace hacia «movil»"
      ],
-     "ms": 719,
+     "ms": 720,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -3746,7 +3741,7 @@
       "Pulsar el enlace hacia «revision»",
       "Pulsar el enlace hacia «revision»"
      ],
-     "ms": 853,
+     "ms": 854,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -3781,19 +3776,18 @@
       "Pulsar «Siguiente»",
       "Volver a «Tus cifras»"
      ],
-     "controlesVisibles": 7,
+     "controlesVisibles": 6,
      "controles": [
+      "Cambiar salario bruto anual",
       "Cambiar cotizaciones a la seguridad social",
       "Cambiar irpf ya retenido",
-      "Cambiar ya aportado a tu plan este año",
-      "Ver las 7 cifras",
-      "input",
+      "Ver las 8 cifras",
       "Guardar y seguir luego",
       "Siguiente: qué estás dispuesto a hacer"
      ],
      "objetivo": 6,
-     "cumple": false,
-     "pideAlgoMas": true
+     "cumple": true,
+     "pideAlgoMas": false
     },
     "ver-avisos": {
      "clics": 3,
@@ -6585,7 +6579,7 @@
      },
      "violaciones": [],
      "foco": null,
-     "inpMs": 24
+     "inpMs": 48
     },
     {
      "clave": "panel-planificar",
@@ -6680,7 +6674,7 @@
      },
      "violaciones": [],
      "foco": null,
-     "inpMs": 16
+     "inpMs": 24
     },
     {
      "clave": "panel-simulador",
@@ -7223,7 +7217,7 @@
      },
      "violaciones": [],
      "foco": null,
-     "inpMs": 24
+     "inpMs": 16
     },
     {
      "clave": "panel-navegador",
@@ -7391,7 +7385,7 @@
      },
      "violaciones": [],
      "foco": null,
-     "inpMs": 16
+     "inpMs": 24
     },
     {
      "clave": "panel-recuerdos",
@@ -7476,7 +7470,7 @@
      },
      "violaciones": [],
      "foco": null,
-     "inpMs": 32
+     "inpMs": 24
     },
     {
      "clave": "panel-movil",
@@ -7791,66 +7785,61 @@
      "clave": "optimizador-completo",
      "id": "optimizador-completo--movil--oscuro",
      "captura": "capturas/fase4/optimizador-completo--movil--oscuro.png",
-     "elementos": 70,
+     "elementos": 60,
      "inventario": {
       "tamanoFuente": {
        "12px": 12,
-       "14px": 16,
-       "16px": 1
+       "14px": 13
       },
       "pesoFuente": {
-       "400": 16,
+       "400": 14,
        "500": 6,
-       "600": 7
+       "600": 5
       },
       "alturaLinea": {
        "16px": 8,
-       "20px": 9,
-       "21px": 7,
-       "19.5px": 4,
-       "24px": 1
+       "20px": 7,
+       "21px": 6,
+       "19.5px": 4
       },
       "familia": {
-       "Mona Sans VF": 29
+       "Mona Sans VF": 25
       },
       "espaciado": {
-       "4px": 11,
-       "8px": 32,
-       "16px": 26,
+       "4px": 9,
+       "8px": 29,
+       "16px": 24,
        "-1px": 7,
-       "12px": 7
+       "12px": 5
       },
       "radio": {
        "pill (≥999px)": 3,
-       "6px": 9
+       "6px": 8
       },
       "sombra": {
-       "rgba(1, 4, 9, 0.24) 0px 1px 0px 0px inset": 1,
        "rgba(1, 4, 9, 0.6) 0px 1px 1px 0px, rgba(1, 4, 9, 0.6) 0px 1px 3px 0px": 1
       },
       "alturaBoton": {
        "32px": 6
       },
-      "alturaCampo": {
-       "30px": 1
-      },
+      "alturaCampo": {},
       "objetivoTactil": {
-       "24-43px": 7
+       "24-43px": 6
       },
       "colorTexto": {
        "#ffffff": 2,
-       "#e9edf2": 16,
-       "#96a0ae": 11
+       "#e9edf2": 14,
+       "#96a0ae": 9
       },
       "colorFondo": {
        "#1a7a73": 2,
-       "#10141a": 2,
+       "#10141a": 1,
        "#191f28": 2
       },
       "colorBorde": {
        "#2e3642": 6,
        "#2e3642b3": 2,
-       "#626b78": 2,
+       "#626b78": 1,
        "#ffffff26": 1
       }
      },
@@ -7961,7 +7950,7 @@
      },
      "violaciones": [],
      "foco": null,
-     "inpMs": 16
+     "inpMs": 24
     }
    ],
    "flujos": {
@@ -7976,7 +7965,7 @@
       "Escribir la contraseña",
       "Pulsar «Entrar»"
      ],
-     "ms": 3224
+     "ms": 3428
     },
     "preguntar": {
      "clics": 2,
@@ -7988,8 +7977,8 @@
       "Escribir la pregunta",
       "Pulsar «Enviar»"
      ],
-     "msPrimerTexto": 824,
-     "msRespuestaCompleta": 1490
+     "msPrimerTexto": 815,
+     "msRespuestaCompleta": 1404
     },
     "abrir-avisos": {
      "clics": 2,
@@ -8000,7 +7989,7 @@
       "Ir al destino del panel «avisos»",
       "Pulsar el enlace hacia «avisos»"
      ],
-     "ms": 767,
+     "ms": 761,
      "focoVuelve": false,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "hoja"
@@ -8014,7 +8003,7 @@
       "Ir al destino del panel «modulos»",
       "Pulsar el enlace hacia «modulos»"
      ],
-     "ms": 443,
+     "ms": 446,
      "focoVuelve": true,
      "disparadorPrevio": "<body style=\"\">\n    <div id=\"root\"><div data-component=\"ThemeProvider\" data-colo",
      "presentacion": "pagina"
@@ -8027,7 +8016,7 @@
      "detalle": [
       "Ir al destino del panel «expediente»"
      ],
-     "ms": 694,
+     "ms": 990,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -8042,7 +8031,7 @@
       "Pulsar el enlace hacia «planificar»",
       "Pulsar el enlace hacia «planificar»"
      ],
-     "ms": 777,
+     "ms": 1207,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -8057,7 +8046,7 @@
       "Pulsar el enlace hacia «simulador»",
       "Pulsar el enlace hacia «simulador»"
      ],
-     "ms": 757,
+     "ms": 758,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -8072,7 +8061,7 @@
       "Pulsar el enlace hacia «autonomos»",
       "Pulsar el enlace hacia «autonomos»"
      ],
-     "ms": 749,
+     "ms": 755,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -8087,7 +8076,7 @@
       "Pulsar el enlace hacia «optimizador»",
       "Pulsar el enlace hacia «optimizador»"
      ],
-     "ms": 1077,
+     "ms": 758,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -8101,7 +8090,7 @@
       "Ir al destino del panel «investigar»",
       "Pulsar el enlace hacia «investigar»"
      ],
-     "ms": 721,
+     "ms": 1530,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -8115,7 +8104,7 @@
       "Ir al destino del panel «consejo»",
       "Pulsar el enlace hacia «consejo»"
      ],
-     "ms": 722,
+     "ms": 1012,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -8129,7 +8118,7 @@
       "Ir al destino del panel «tareas»",
       "Pulsar el enlace hacia «tareas»"
      ],
-     "ms": 804,
+     "ms": 732,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -8143,7 +8132,7 @@
       "Ir al destino del panel «navegador»",
       "Pulsar el enlace hacia «navegador»"
      ],
-     "ms": 784,
+     "ms": 721,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -8157,7 +8146,7 @@
       "Ir al destino del panel «preferencias»",
       "Pulsar el enlace hacia «preferencias»"
      ],
-     "ms": 720,
+     "ms": 942,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -8171,7 +8160,7 @@
       "Ir al destino del panel «recuerdos»",
       "Pulsar el enlace hacia «recuerdos»"
      ],
-     "ms": 849,
+     "ms": 1023,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -8185,7 +8174,7 @@
       "Ir al destino del panel «movil»",
       "Pulsar el enlace hacia «movil»"
      ],
-     "ms": 1037,
+     "ms": 777,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -8200,7 +8189,7 @@
       "Pulsar el enlace hacia «revision»",
       "Pulsar el enlace hacia «revision»"
      ],
-     "ms": 795,
+     "ms": 970,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -8235,19 +8224,18 @@
       "Pulsar «Siguiente»",
       "Volver a «Tus cifras»"
      ],
-     "controlesVisibles": 7,
+     "controlesVisibles": 6,
      "controles": [
+      "Cambiar salario bruto anual",
       "Cambiar cotizaciones a la seguridad social",
       "Cambiar irpf ya retenido",
-      "Cambiar ya aportado a tu plan este año",
-      "Ver las 7 cifras",
-      "input",
+      "Ver las 8 cifras",
       "Guardar y seguir luego",
       "Siguiente: qué estás dispuesto a hacer"
      ],
      "objetivo": 6,
-     "cumple": false,
-     "pideAlgoMas": true
+     "cumple": true,
+     "pideAlgoMas": false
     },
     "ver-avisos": {
      "clics": 3,
@@ -10586,7 +10574,7 @@
        "body:undefined"
       ]
      },
-     "inpMs": 32
+     "inpMs": 96
     },
     {
      "clave": "inicio",
@@ -10731,7 +10719,7 @@
        "textarea:Escribe tu mensaje"
       ]
      },
-     "inpMs": 16
+     "inpMs": 32
     },
     {
      "clave": "conversacion",
@@ -11735,8 +11723,10 @@
      "foco": {
       "paradas": 34,
       "sinIndicador": [],
-      "fueraDePantalla": 0,
-      "fueraDePantallaDetalle": [],
+      "fueraDePantalla": 1,
+      "fueraDePantallaDetalle": [
+       "a:Saltar al contenido @8,-66 152×37"
+      ],
       "alBody": 1,
       "saltosAtras": 1,
       "escapaDelDialogo": null,
@@ -11777,7 +11767,7 @@
        "a:Optimizar tus impuestos La mejor combinación de lo que la ley te deja elegir ant"
       ]
      },
-     "inpMs": 24
+     "inpMs": 16
     },
     {
      "clave": "panel-optimizador",
@@ -11928,7 +11918,7 @@
        "a:Optimizar tus impuestos La mejor combinación de lo que la ley te deja elegir ant"
       ]
      },
-     "inpMs": 16
+     "inpMs": 24
     },
     {
      "clave": "panel-investigar",
@@ -12208,7 +12198,7 @@
        "a:Navegador"
       ]
      },
-     "inpMs": 16
+     "inpMs": 24
     },
     {
      "clave": "panel-tareas",
@@ -12605,7 +12595,7 @@
        "a:Impuestos y trámites",
        "a:Tú",
        "button:Nueva",
-       "button:¿Tengo que hacer la declaración de la renta si gano 34.00… , hace 1 min",
+       "button:¿Tengo que hacer la declaración de la renta si gano 34.00… , ahora",
        "button:",
        "a:Lo que sé de ti",
        "a:Conexiones",
@@ -12743,7 +12733,7 @@
        "a:Impuestos y trámites",
        "a:Tú",
        "button:Nueva",
-       "button:¿Tengo que hacer la declaración de la renta si gano 34.00… , hace 1 min",
+       "button:¿Tengo que hacer la declaración de la renta si gano 34.00… , ahora",
        "button:",
        "a:Lo que sé de ti",
        "a:Conexiones",
@@ -12878,7 +12868,7 @@
        "a:Impuestos y trámites",
        "a:Tú",
        "button:Nueva",
-       "button:¿Tengo que hacer la declaración de la renta si gano 34.00… , hace 1 min",
+       "button:¿Tengo que hacer la declaración de la renta si gano 34.00… , ahora",
        "button:",
        "a:Lo que sé de ti",
        "a:Conexiones",
@@ -12886,7 +12876,7 @@
        "a:Privacidad y cuenta"
       ]
      },
-     "inpMs": 24
+     "inpMs": 16
     },
     {
      "clave": "panel-revision",
@@ -13015,7 +13005,7 @@
        "a:Impuestos y trámites",
        "a:Tú",
        "button:Nueva",
-       "button:¿Tengo que hacer la declaración de la renta si gano 34.00… , hace 1 min",
+       "button:¿Tengo que hacer la declaración de la renta si gano 34.00… , ahora",
        "button:",
        "a:Lo que sé de ti",
        "a:Conexiones",
@@ -13023,7 +13013,7 @@
        "a:Privacidad y cuenta"
       ]
      },
-     "inpMs": 32
+     "inpMs": 16
     },
     {
      "clave": "expediente-editando",
@@ -13103,7 +13093,7 @@
      },
      "violaciones": [],
      "foco": null,
-     "inpMs": 16
+     "inpMs": 24
     },
     {
      "clave": "expediente-guardado",
@@ -13181,41 +13171,38 @@
      "clave": "optimizador-completo",
      "id": "optimizador-completo--escritorio--claro",
      "captura": "capturas/fase4/optimizador-completo--escritorio--claro.png",
-     "elementos": 72,
+     "elementos": 62,
      "inventario": {
       "tamanoFuente": {
        "12px": 12,
-       "14px": 16,
-       "16px": 1
+       "14px": 13
       },
       "pesoFuente": {
-       "400": 16,
+       "400": 14,
        "500": 6,
-       "600": 7
+       "600": 5
       },
       "alturaLinea": {
        "16px": 8,
-       "20px": 9,
-       "21px": 7,
-       "19.5px": 4,
-       "24px": 1
+       "20px": 7,
+       "21px": 6,
+       "19.5px": 4
       },
       "familia": {
-       "Mona Sans VF": 29
+       "Mona Sans VF": 25
       },
       "espaciado": {
-       "4px": 11,
-       "8px": 29,
-       "16px": 26,
+       "4px": 9,
+       "8px": 26,
+       "16px": 24,
        "-1px": 7,
-       "12px": 10
+       "12px": 8
       },
       "radio": {
        "pill (≥999px)": 3,
-       "6px": 9
+       "6px": 8
       },
       "sombra": {
-       "rgba(31, 35, 40, 0.04) 0px 1px 0px 0px inset": 1,
        "rgba(31, 35, 40, 0.04) 0px 1px 0px 0px": 1,
        "rgba(31, 35, 40, 0.04) 0px 1px 1px 0px, rgba(31, 35, 40, 0.03) 0px 1px 2px 0px": 1
       },
@@ -13223,28 +13210,26 @@
        "28px": 4,
        "32px": 2
       },
-      "alturaCampo": {
-       "30px": 1
-      },
+      "alturaCampo": {},
       "objetivoTactil": {
-       "24-43px": 7
+       "24-43px": 6
       },
       "colorTexto": {
        "#ffffff": 2,
-       "#1b2330": 11,
-       "#5e6774": 11,
+       "#1b2330": 9,
+       "#5e6774": 9,
        "#25292e": 5
       },
       "colorFondo": {
        "#14635e": 2,
        "#e4ded3": 2,
-       "#ffffff": 2,
+       "#ffffff": 1,
        "#f6f4ef": 2
       },
       "colorBorde": {
        "#e4ded3": 6,
        "#e4ded3b3": 2,
-       "#868b91": 2,
+       "#868b91": 1,
        "#22222826": 1
       }
      },
@@ -13365,7 +13350,7 @@
      },
      "violaciones": [],
      "foco": null,
-     "inpMs": 16
+     "inpMs": 24
     }
    ],
    "flujos": {
@@ -13380,7 +13365,7 @@
       "Escribir la contraseña",
       "Pulsar «Entrar»"
      ],
-     "ms": 2216
+     "ms": 3741
     },
     "preguntar": {
      "clics": 2,
@@ -13392,8 +13377,8 @@
       "Escribir la pregunta",
       "Pulsar «Enviar»"
      ],
-     "msPrimerTexto": 818,
-     "msRespuestaCompleta": 1379
+     "msPrimerTexto": 811,
+     "msRespuestaCompleta": 1883
     },
     "abrir-avisos": {
      "clics": 2,
@@ -13404,7 +13389,7 @@
       "Ir al destino del panel «avisos»",
       "Pulsar el enlace hacia «avisos»"
      ],
-     "ms": 732,
+     "ms": 734,
      "focoVuelve": false,
      "disparadorPrevio": "<button data-component=\"IconButton\" type=\"button\" class=\"prc-Button-ButtonBase-9",
      "presentacion": "hoja"
@@ -13418,7 +13403,7 @@
       "Ir al destino del panel «modulos»",
       "Pulsar el enlace hacia «modulos»"
      ],
-     "ms": 427,
+     "ms": 431,
      "focoVuelve": true,
      "disparadorPrevio": "<body style=\"\">\n    <div id=\"root\"><div data-component=\"ThemeProvider\" data-colo",
      "presentacion": "pagina"
@@ -13431,7 +13416,7 @@
      "detalle": [
       "Ir al destino del panel «expediente»"
      ],
-     "ms": 677,
+     "ms": 692,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -13461,7 +13446,7 @@
       "Pulsar el enlace hacia «simulador»",
       "Pulsar el enlace hacia «simulador»"
      ],
-     "ms": 970,
+     "ms": 760,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -13476,7 +13461,7 @@
       "Pulsar el enlace hacia «autonomos»",
       "Pulsar el enlace hacia «autonomos»"
      ],
-     "ms": 750,
+     "ms": 752,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -13491,7 +13476,7 @@
       "Pulsar el enlace hacia «optimizador»",
       "Pulsar el enlace hacia «optimizador»"
      ],
-     "ms": 997,
+     "ms": 752,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -13505,7 +13490,7 @@
       "Ir al destino del panel «investigar»",
       "Pulsar el enlace hacia «investigar»"
      ],
-     "ms": 715,
+     "ms": 742,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -13519,7 +13504,7 @@
       "Ir al destino del panel «consejo»",
       "Pulsar el enlace hacia «consejo»"
      ],
-     "ms": 739,
+     "ms": 718,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -13533,7 +13518,7 @@
       "Ir al destino del panel «tareas»",
       "Pulsar el enlace hacia «tareas»"
      ],
-     "ms": 730,
+     "ms": 718,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -13547,7 +13532,7 @@
       "Ir al destino del panel «navegador»",
       "Pulsar el enlace hacia «navegador»"
      ],
-     "ms": 1024,
+     "ms": 737,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -13561,7 +13546,7 @@
       "Ir al destino del panel «preferencias»",
       "Pulsar el enlace hacia «preferencias»"
      ],
-     "ms": 731,
+     "ms": 736,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -13575,7 +13560,7 @@
       "Ir al destino del panel «recuerdos»",
       "Pulsar el enlace hacia «recuerdos»"
      ],
-     "ms": 733,
+     "ms": 719,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -13589,7 +13574,7 @@
       "Ir al destino del panel «movil»",
       "Pulsar el enlace hacia «movil»"
      ],
-     "ms": 927,
+     "ms": 721,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -13604,7 +13589,7 @@
       "Pulsar el enlace hacia «revision»",
       "Pulsar el enlace hacia «revision»"
      ],
-     "ms": 1044,
+     "ms": 784,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -13639,19 +13624,18 @@
       "Pulsar «Siguiente»",
       "Volver a «Tus cifras»"
      ],
-     "controlesVisibles": 7,
+     "controlesVisibles": 6,
      "controles": [
+      "Cambiar salario bruto anual",
       "Cambiar cotizaciones a la seguridad social",
       "Cambiar irpf ya retenido",
-      "Cambiar ya aportado a tu plan este año",
-      "Ver las 7 cifras",
-      "input",
+      "Ver las 8 cifras",
       "Guardar y seguir luego",
       "Siguiente: qué estás dispuesto a hacer"
      ],
      "objetivo": 6,
-     "cumple": false,
-     "pideAlgoMas": true
+     "cumple": true,
+     "pideAlgoMas": false
     },
     "ver-avisos": {
      "clics": 3,
@@ -16070,7 +16054,7 @@
      },
      "violaciones": [],
      "foco": null,
-     "inpMs": 32
+     "inpMs": 16
     },
     {
      "clave": "conversacion",
@@ -16299,7 +16283,7 @@
      },
      "violaciones": [],
      "foco": null,
-     "inpMs": 16
+     "inpMs": 24
     },
     {
      "clave": "panel-modulos",
@@ -16495,7 +16479,7 @@
      },
      "violaciones": [],
      "foco": null,
-     "inpMs": 24
+     "inpMs": 16
     },
     {
      "clave": "panel-planificar",
@@ -16959,7 +16943,6 @@
        "16px": 18,
        "24px": 11,
        "4px": 20,
-       "56px": 2,
        "2px": 10,
        "6px": 20,
        "32px": 3,
@@ -17024,7 +17007,7 @@
      },
      "violaciones": [],
      "foco": null,
-     "inpMs": 24
+     "inpMs": 16
     },
     {
      "clave": "panel-consejo",
@@ -17324,7 +17307,7 @@
      },
      "violaciones": [],
      "foco": null,
-     "inpMs": 16
+     "inpMs": 24
     },
     {
      "clave": "panel-preferencias",
@@ -17421,7 +17404,7 @@
      },
      "violaciones": [],
      "foco": null,
-     "inpMs": 16
+     "inpMs": 24
     },
     {
      "clave": "panel-recuerdos",
@@ -17519,7 +17502,7 @@
      },
      "violaciones": [],
      "foco": null,
-     "inpMs": 24
+     "inpMs": 16
     },
     {
      "clave": "panel-movil",
@@ -17617,7 +17600,7 @@
      },
      "violaciones": [],
      "foco": null,
-     "inpMs": 16
+     "inpMs": 24
     },
     {
      "clave": "panel-revision",
@@ -17796,7 +17779,7 @@
      },
      "violaciones": [],
      "foco": null,
-     "inpMs": 16
+     "inpMs": 24
     },
     {
      "clave": "expediente-guardado",
@@ -17865,74 +17848,69 @@
      },
      "violaciones": [],
      "foco": null,
-     "inpMs": 16
+     "inpMs": 24
     },
     {
      "clave": "optimizador-completo",
      "id": "optimizador-completo--escritorio--oscuro",
      "captura": "capturas/fase4/optimizador-completo--escritorio--oscuro.png",
-     "elementos": 72,
+     "elementos": 62,
      "inventario": {
       "tamanoFuente": {
        "12px": 12,
-       "14px": 16,
-       "16px": 1
+       "14px": 13
       },
       "pesoFuente": {
-       "400": 16,
+       "400": 14,
        "500": 6,
-       "600": 7
+       "600": 5
       },
       "alturaLinea": {
        "16px": 8,
-       "20px": 9,
-       "21px": 7,
-       "19.5px": 4,
-       "24px": 1
+       "20px": 7,
+       "21px": 6,
+       "19.5px": 4
       },
       "familia": {
-       "Mona Sans VF": 29
+       "Mona Sans VF": 25
       },
       "espaciado": {
-       "4px": 11,
-       "8px": 29,
-       "16px": 26,
+       "4px": 9,
+       "8px": 26,
+       "16px": 24,
        "-1px": 7,
-       "12px": 10
+       "12px": 8
       },
       "radio": {
        "pill (≥999px)": 3,
-       "6px": 9
+       "6px": 8
       },
       "sombra": {
-       "rgba(1, 4, 9, 0.24) 0px 1px 0px 0px inset": 1,
        "rgba(1, 4, 9, 0.6) 0px 1px 1px 0px, rgba(1, 4, 9, 0.6) 0px 1px 3px 0px": 1
       },
       "alturaBoton": {
        "28px": 4,
        "32px": 2
       },
-      "alturaCampo": {
-       "30px": 1
-      },
+      "alturaCampo": {},
       "objetivoTactil": {
-       "24-43px": 7
+       "24-43px": 6
       },
       "colorTexto": {
        "#ffffff": 2,
-       "#e9edf2": 16,
-       "#96a0ae": 11
+       "#e9edf2": 14,
+       "#96a0ae": 9
       },
       "colorFondo": {
        "#1a7a73": 2,
        "#2e3642": 2,
-       "#10141a": 2,
+       "#10141a": 1,
        "#191f28": 2
       },
       "colorBorde": {
        "#2e3642": 6,
        "#2e3642b3": 2,
-       "#626b78": 2,
+       "#626b78": 1,
        "#ffffff26": 1
       }
      },
@@ -18051,7 +18029,7 @@
      },
      "violaciones": [],
      "foco": null,
-     "inpMs": 16
+     "inpMs": 24
     }
    ],
    "flujos": {
@@ -18066,7 +18044,7 @@
       "Escribir la contraseña",
       "Pulsar «Entrar»"
      ],
-     "ms": 3395
+     "ms": 1950
     },
     "preguntar": {
      "clics": 2,
@@ -18078,8 +18056,8 @@
       "Escribir la pregunta",
       "Pulsar «Enviar»"
      ],
-     "msPrimerTexto": 830,
-     "msRespuestaCompleta": 1399
+     "msPrimerTexto": 816,
+     "msRespuestaCompleta": 1383
     },
     "abrir-avisos": {
      "clics": 2,
@@ -18090,7 +18068,7 @@
       "Ir al destino del panel «avisos»",
       "Pulsar el enlace hacia «avisos»"
      ],
-     "ms": 753,
+     "ms": 759,
      "focoVuelve": false,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "hoja"
@@ -18104,7 +18082,7 @@
       "Ir al destino del panel «modulos»",
       "Pulsar el enlace hacia «modulos»"
      ],
-     "ms": 463,
+     "ms": 431,
      "focoVuelve": true,
      "disparadorPrevio": "<body style=\"\">\n    <div id=\"root\"><div data-component=\"ThemeProvider\" data-colo",
      "presentacion": "pagina"
@@ -18117,7 +18095,7 @@
      "detalle": [
       "Ir al destino del panel «expediente»"
      ],
-     "ms": 935,
+     "ms": 693,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -18132,7 +18110,7 @@
       "Pulsar el enlace hacia «planificar»",
       "Pulsar el enlace hacia «planificar»"
      ],
-     "ms": 1298,
+     "ms": 745,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -18147,7 +18125,7 @@
       "Pulsar el enlace hacia «simulador»",
       "Pulsar el enlace hacia «simulador»"
      ],
-     "ms": 773,
+     "ms": 755,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -18162,7 +18140,7 @@
       "Pulsar el enlace hacia «autonomos»",
       "Pulsar el enlace hacia «autonomos»"
      ],
-     "ms": 806,
+     "ms": 752,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -18177,7 +18155,7 @@
       "Pulsar el enlace hacia «optimizador»",
       "Pulsar el enlace hacia «optimizador»"
      ],
-     "ms": 750,
+     "ms": 754,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -18191,7 +18169,7 @@
       "Ir al destino del panel «investigar»",
       "Pulsar el enlace hacia «investigar»"
      ],
-     "ms": 801,
+     "ms": 734,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -18205,7 +18183,7 @@
       "Ir al destino del panel «consejo»",
       "Pulsar el enlace hacia «consejo»"
      ],
-     "ms": 784,
+     "ms": 742,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -18219,7 +18197,7 @@
       "Ir al destino del panel «tareas»",
       "Pulsar el enlace hacia «tareas»"
      ],
-     "ms": 719,
+     "ms": 742,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -18233,7 +18211,7 @@
       "Ir al destino del panel «navegador»",
       "Pulsar el enlace hacia «navegador»"
      ],
-     "ms": 720,
+     "ms": 1004,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -18247,7 +18225,7 @@
       "Ir al destino del panel «preferencias»",
       "Pulsar el enlace hacia «preferencias»"
      ],
-     "ms": 720,
+     "ms": 736,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -18261,7 +18239,7 @@
       "Ir al destino del panel «recuerdos»",
       "Pulsar el enlace hacia «recuerdos»"
      ],
-     "ms": 790,
+     "ms": 720,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -18275,7 +18253,7 @@
       "Ir al destino del panel «movil»",
       "Pulsar el enlace hacia «movil»"
      ],
-     "ms": 845,
+     "ms": 717,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -18290,7 +18268,7 @@
       "Pulsar el enlace hacia «revision»",
       "Pulsar el enlace hacia «revision»"
      ],
-     "ms": 822,
+     "ms": 792,
      "focoVuelve": true,
      "disparadorPrevio": "<textarea data-component=\"Textarea\" data-resize=\"none\" aria-invalid=\"false\" rows",
      "presentacion": "pagina"
@@ -18325,19 +18303,18 @@
       "Pulsar «Siguiente»",
       "Volver a «Tus cifras»"
      ],
-     "controlesVisibles": 7,
+     "controlesVisibles": 6,
      "controles": [
+      "Cambiar salario bruto anual",
       "Cambiar cotizaciones a la seguridad social",
       "Cambiar irpf ya retenido",
-      "Cambiar ya aportado a tu plan este año",
-      "Ver las 7 cifras",
-      "input",
+      "Ver las 8 cifras",
       "Guardar y seguir luego",
       "Siguiente: qué estás dispuesto a hacer"
      ],
      "objetivo": 6,
-     "cumple": false,
-     "pideAlgoMas": true
+     "cumple": true,
+     "pideAlgoMas": false
     },
     "ver-avisos": {
      "clics": 3,
@@ -20925,15 +20902,15 @@
   {
    "pantalla": "entrar",
    "viewport": "movil",
-   "rendimiento": 84,
+   "rendimiento": 87,
    "accesibilidad": 100,
    "buenasPracticas": 96,
-   "fcpMs": 2460,
-   "lcpMs": 3861,
+   "fcpMs": 1357,
+   "lcpMs": 3797,
    "cls": 0,
-   "tbtMs": 111,
-   "siMs": 2460,
-   "ttiMs": 3861,
+   "tbtMs": 130,
+   "siMs": 1357,
+   "ttiMs": 3797,
    "bytesTotales": 326767,
    "jsSinUsarBytes": 101955,
    "lcpElemento": null,
@@ -20945,12 +20922,12 @@
    "rendimiento": 94,
    "accesibilidad": 100,
    "buenasPracticas": 100,
-   "fcpMs": 1355,
-   "lcpMs": 3063,
+   "fcpMs": 1356,
+   "lcpMs": 3064,
    "cls": 0,
-   "tbtMs": 4,
-   "siMs": 1355,
-   "ttiMs": 3063,
+   "tbtMs": 3,
+   "siMs": 1356,
+   "ttiMs": 3064,
    "bytesTotales": 268732,
    "jsSinUsarBytes": 58494,
    "lcpElemento": null,
@@ -20959,16 +20936,16 @@
   {
    "pantalla": "panel-avisos",
    "viewport": "movil",
-   "rendimiento": 86,
+   "rendimiento": 85,
    "accesibilidad": 100,
    "buenasPracticas": 100,
-   "fcpMs": 1354,
-   "lcpMs": 4212,
+   "fcpMs": 1356,
+   "lcpMs": 4370,
    "cls": 0,
-   "tbtMs": 0,
-   "siMs": 1505,
-   "ttiMs": 4212,
-   "bytesTotales": 358475,
+   "tbtMs": 21,
+   "siMs": 1356,
+   "ttiMs": 4370,
+   "bytesTotales": 368951,
    "jsSinUsarBytes": 86528,
    "lcpElemento": null,
    "clsElementos": []
@@ -20976,36 +20953,38 @@
   {
    "pantalla": "panel-modulos",
    "viewport": "movil",
-   "rendimiento": 87,
+   "rendimiento": 88,
    "accesibilidad": 100,
    "buenasPracticas": 100,
-   "fcpMs": 1402,
-   "lcpMs": 4030,
+   "fcpMs": 1354,
+   "lcpMs": 3599,
    "cls": 0,
-   "tbtMs": 0,
-   "siMs": 2047,
-   "ttiMs": 4030,
-   "bytesTotales": 352160,
-   "jsSinUsarBytes": 89649,
+   "tbtMs": 158,
+   "siMs": 1601,
+   "ttiMs": 3599,
+   "bytesTotales": 290562,
+   "jsSinUsarBytes": 54176,
    "lcpElemento": null,
    "clsElementos": []
   },
   {
    "pantalla": "panel-expediente",
    "viewport": "movil",
-   "rendimiento": 87,
+   "rendimiento": 88,
    "accesibilidad": 100,
    "buenasPracticas": 100,
-   "fcpMs": 1377,
-   "lcpMs": 3968,
-   "cls": 0,
-   "tbtMs": 0,
-   "siMs": 1377,
-   "ttiMs": 3968,
+   "fcpMs": 1360,
+   "lcpMs": 3924,
+   "cls": 0.016,
+   "tbtMs": 29,
+   "siMs": 1360,
+   "ttiMs": 3924,
    "bytesTotales": 347210,
    "jsSinUsarBytes": 88920,
    "lcpElemento": null,
-   "clsElementos": []
+   "clsElementos": [
+    "<p class=\"m-0 mt-6 border-t border-border-muted pt-3 text-xs text-fg-muted\">"
+   ]
   },
   {
    "pantalla": "panel-planificar",
@@ -21014,29 +20993,29 @@
    "accesibilidad": 100,
    "buenasPracticas": 100,
    "fcpMs": 1356,
-   "lcpMs": 3915,
+   "lcpMs": 3916,
    "cls": 0,
    "tbtMs": 0,
    "siMs": 1356,
-   "ttiMs": 3915,
+   "ttiMs": 3916,
    "bytesTotales": 342026,
-   "jsSinUsarBytes": 86337,
+   "jsSinUsarBytes": 86248,
    "lcpElemento": null,
    "clsElementos": []
   },
   {
    "pantalla": "panel-simulador",
    "viewport": "movil",
-   "rendimiento": 94,
+   "rendimiento": 91,
    "accesibilidad": 100,
    "buenasPracticas": 100,
    "fcpMs": 1358,
-   "lcpMs": 3098,
+   "lcpMs": 3470,
    "cls": 0,
-   "tbtMs": 39,
-   "siMs": 1358,
-   "ttiMs": 3098,
-   "bytesTotales": 291721,
+   "tbtMs": 0,
+   "siMs": 1543,
+   "ttiMs": 3470,
+   "bytesTotales": 292552,
    "jsSinUsarBytes": 53515,
    "lcpElemento": null,
    "clsElementos": []
@@ -21044,17 +21023,17 @@
   {
    "pantalla": "panel-autonomos",
    "viewport": "movil",
-   "rendimiento": 92,
+   "rendimiento": 90,
    "accesibilidad": 100,
    "buenasPracticas": 100,
-   "fcpMs": 1430,
-   "lcpMs": 3239,
+   "fcpMs": 1514,
+   "lcpMs": 3477,
    "cls": 0.008,
-   "tbtMs": 48,
-   "siMs": 1868,
-   "ttiMs": 3239,
+   "tbtMs": 15,
+   "siMs": 2931,
+   "ttiMs": 3477,
    "bytesTotales": 344070,
-   "jsSinUsarBytes": 85959,
+   "jsSinUsarBytes": 85938,
    "lcpElemento": null,
    "clsElementos": [
     "<div role=\"tabpanel\" id=\"autonomos-tabpanel\" aria-labelledby=\"autonomos-tab-actividad\" class=\"grid i"
@@ -21063,15 +21042,15 @@
   {
    "pantalla": "panel-optimizador",
    "viewport": "movil",
-   "rendimiento": 82,
+   "rendimiento": 87,
    "accesibilidad": 100,
    "buenasPracticas": 100,
-   "fcpMs": 1536,
-   "lcpMs": 4814,
+   "fcpMs": 1360,
+   "lcpMs": 4075,
    "cls": 0,
    "tbtMs": 0,
-   "siMs": 2248,
-   "ttiMs": 4814,
+   "siMs": 1360,
+   "ttiMs": 4075,
    "bytesTotales": 363729,
    "jsSinUsarBytes": 86463,
    "lcpElemento": null,
@@ -21080,55 +21059,51 @@
   {
    "pantalla": "panel-investigar",
    "viewport": "movil",
-   "rendimiento": 94,
+   "rendimiento": 92,
    "accesibilidad": 100,
    "buenasPracticas": 100,
-   "fcpMs": 1357,
-   "lcpMs": 3013,
-   "cls": 0.015,
+   "fcpMs": 1471,
+   "lcpMs": 3283,
+   "cls": 0,
    "tbtMs": 0,
-   "siMs": 1357,
-   "ttiMs": 3013,
+   "siMs": 2458,
+   "ttiMs": 3283,
    "bytesTotales": 339965,
    "jsSinUsarBytes": 87426,
    "lcpElemento": null,
-   "clsElementos": [
-    "<div class=\"mt-4\">"
-   ]
+   "clsElementos": []
   },
   {
    "pantalla": "panel-consejo",
    "viewport": "movil",
-   "rendimiento": 87,
+   "rendimiento": 86,
    "accesibilidad": 100,
    "buenasPracticas": 100,
-   "fcpMs": 1380,
-   "lcpMs": 3976,
-   "cls": 0.015,
-   "tbtMs": 18,
-   "siMs": 1380,
-   "ttiMs": 3976,
+   "fcpMs": 1439,
+   "lcpMs": 4122,
+   "cls": 0,
+   "tbtMs": 0,
+   "siMs": 2291,
+   "ttiMs": 4122,
    "bytesTotales": 341022,
-   "jsSinUsarBytes": 90231,
+   "jsSinUsarBytes": 90121,
    "lcpElemento": null,
-   "clsElementos": [
-    "<div class=\"mt-4\">"
-   ]
+   "clsElementos": []
   },
   {
    "pantalla": "panel-tareas",
    "viewport": "movil",
-   "rendimiento": 94,
+   "rendimiento": 93,
    "accesibilidad": 100,
    "buenasPracticas": 100,
-   "fcpMs": 1382,
-   "lcpMs": 3065,
+   "fcpMs": 1355,
+   "lcpMs": 3202,
    "cls": 0.015,
    "tbtMs": 0,
-   "siMs": 1382,
-   "ttiMs": 3065,
+   "siMs": 1355,
+   "ttiMs": 3202,
    "bytesTotales": 343170,
-   "jsSinUsarBytes": 90235,
+   "jsSinUsarBytes": 90214,
    "lcpElemento": null,
    "clsElementos": [
     "<div class=\"mt-4\">"
@@ -21137,54 +21112,55 @@
   {
    "pantalla": "panel-navegador",
    "viewport": "movil",
-   "rendimiento": 87,
+   "rendimiento": 85,
    "accesibilidad": 100,
    "buenasPracticas": 100,
-   "fcpMs": 1366,
-   "lcpMs": 3948,
+   "fcpMs": 1496,
+   "lcpMs": 4338,
    "cls": 0,
    "tbtMs": 0,
-   "siMs": 1366,
-   "ttiMs": 3948,
+   "siMs": 2336,
+   "ttiMs": 4338,
    "bytesTotales": 345190,
-   "jsSinUsarBytes": 90251,
+   "jsSinUsarBytes": 90272,
    "lcpElemento": null,
    "clsElementos": []
   },
   {
    "pantalla": "panel-preferencias",
    "viewport": "movil",
-   "rendimiento": 88,
+   "rendimiento": 89,
    "accesibilidad": 100,
    "buenasPracticas": 100,
-   "fcpMs": 1417,
-   "lcpMs": 3917,
-   "cls": 0,
+   "fcpMs": 1354,
+   "lcpMs": 3760,
+   "cls": 0.008,
    "tbtMs": 0,
-   "siMs": 2376,
-   "ttiMs": 3917,
+   "siMs": 1354,
+   "ttiMs": 3760,
    "bytesTotales": 326942,
    "jsSinUsarBytes": 89694,
    "lcpElemento": null,
-   "clsElementos": []
+   "clsElementos": [
+    "<p class=\"m-0 mt-6 border-t border-border-muted pt-3 text-xs text-fg-muted\">"
+   ]
   },
   {
    "pantalla": "panel-recuerdos",
    "viewport": "movil",
-   "rendimiento": 94,
+   "rendimiento": 93,
    "accesibilidad": 100,
    "buenasPracticas": 100,
-   "fcpMs": 1357,
-   "lcpMs": 3048,
-   "cls": 0.032,
-   "tbtMs": 0,
-   "siMs": 1357,
-   "ttiMs": 3048,
+   "fcpMs": 1360,
+   "lcpMs": 3182,
+   "cls": 0.007,
+   "tbtMs": 36,
+   "siMs": 1360,
+   "ttiMs": 3182,
    "bytesTotales": 342365,
    "jsSinUsarBytes": 90434,
    "lcpElemento": null,
    "clsElementos": [
-    "<p class=\"m-0 mt-6 border-t border-border-muted pt-3 text-xs text-fg-muted\">",
     "<p class=\"m-0 mt-6 border-t border-border-muted pt-3 text-xs text-fg-muted\">"
    ]
   },
@@ -21194,12 +21170,12 @@
    "rendimiento": 90,
    "accesibilidad": 100,
    "buenasPracticas": 100,
-   "fcpMs": 1359,
-   "lcpMs": 3624,
+   "fcpMs": 1353,
+   "lcpMs": 3608,
    "cls": 0,
-   "tbtMs": 37,
-   "siMs": 1359,
-   "ttiMs": 3624,
+   "tbtMs": 0,
+   "siMs": 1353,
+   "ttiMs": 3608,
    "bytesTotales": 325355,
    "jsSinUsarBytes": 90392,
    "lcpElemento": null,
@@ -21213,12 +21189,12 @@
    "rendimiento": 94,
    "accesibilidad": 100,
    "buenasPracticas": 100,
-   "fcpMs": 1353,
-   "lcpMs": 3011,
+   "fcpMs": 1354,
+   "lcpMs": 3012,
    "cls": 0,
    "tbtMs": 0,
-   "siMs": 1353,
-   "ttiMs": 3011,
+   "siMs": 1354,
+   "ttiMs": 3012,
    "bytesTotales": 268732,
    "jsSinUsarBytes": 64294,
    "lcpElemento": null,
@@ -21230,12 +21206,12 @@
    "rendimiento": 100,
    "accesibilidad": 100,
    "buenasPracticas": 96,
-   "fcpMs": 328,
-   "lcpMs": 821,
+   "fcpMs": 323,
+   "lcpMs": 808,
    "cls": 0,
    "tbtMs": 0,
-   "siMs": 386,
-   "ttiMs": 821,
+   "siMs": 374,
+   "ttiMs": 808,
    "bytesTotales": 326767,
    "jsSinUsarBytes": 101955,
    "lcpElemento": null,
@@ -21244,15 +21220,15 @@
   {
    "pantalla": "inicio",
    "viewport": "escritorio",
-   "rendimiento": 99,
+   "rendimiento": 100,
    "accesibilidad": 100,
    "buenasPracticas": 100,
-   "fcpMs": 445,
-   "lcpMs": 998,
+   "fcpMs": 323,
+   "lcpMs": 660,
    "cls": 0,
    "tbtMs": 0,
-   "siMs": 767,
-   "ttiMs": 998,
+   "siMs": 323,
+   "ttiMs": 660,
    "bytesTotales": 268732,
    "jsSinUsarBytes": 58494,
    "lcpElemento": null,
@@ -21264,30 +21240,30 @@
    "rendimiento": 99,
    "accesibilidad": 100,
    "buenasPracticas": 100,
-   "fcpMs": 454,
-   "lcpMs": 942,
+   "fcpMs": 324,
+   "lcpMs": 859,
    "cls": 0,
    "tbtMs": 0,
-   "siMs": 454,
-   "ttiMs": 942,
-   "bytesTotales": 359773,
-   "jsSinUsarBytes": 86528,
+   "siMs": 384,
+   "ttiMs": 859,
+   "bytesTotales": 298904,
+   "jsSinUsarBytes": 50987,
    "lcpElemento": null,
    "clsElementos": []
   },
   {
    "pantalla": "panel-modulos",
    "viewport": "escritorio",
-   "rendimiento": 95,
+   "rendimiento": 99,
    "accesibilidad": 100,
    "buenasPracticas": 100,
-   "fcpMs": 487,
-   "lcpMs": 1505,
+   "fcpMs": 448,
+   "lcpMs": 849,
    "cls": 0,
    "tbtMs": 0,
-   "siMs": 800,
-   "ttiMs": 1505,
-   "bytesTotales": 350845,
+   "siMs": 448,
+   "ttiMs": 849,
+   "bytesTotales": 338432,
    "jsSinUsarBytes": 89717,
    "lcpElemento": null,
    "clsElementos": []
@@ -21298,12 +21274,12 @@
    "rendimiento": 99,
    "accesibilidad": 100,
    "buenasPracticas": 100,
-   "fcpMs": 323,
-   "lcpMs": 848,
+   "fcpMs": 328,
+   "lcpMs": 860,
    "cls": 0.012,
    "tbtMs": 0,
-   "siMs": 323,
-   "ttiMs": 848,
+   "siMs": 412,
+   "ttiMs": 860,
    "bytesTotales": 347210,
    "jsSinUsarBytes": 88920,
    "lcpElemento": null,
@@ -21317,14 +21293,14 @@
    "rendimiento": 99,
    "accesibilidad": 100,
    "buenasPracticas": 100,
-   "fcpMs": 324,
-   "lcpMs": 851,
+   "fcpMs": 336,
+   "lcpMs": 880,
    "cls": 0,
    "tbtMs": 0,
-   "siMs": 324,
-   "ttiMs": 851,
+   "siMs": 376,
+   "ttiMs": 880,
    "bytesTotales": 342026,
-   "jsSinUsarBytes": 86337,
+   "jsSinUsarBytes": 86174,
    "lcpElemento": null,
    "clsElementos": []
   },
@@ -21334,12 +21310,12 @@
    "rendimiento": 99,
    "accesibilidad": 100,
    "buenasPracticas": 100,
-   "fcpMs": 325,
-   "lcpMs": 853,
+   "fcpMs": 452,
+   "lcpMs": 825,
    "cls": 0.002,
    "tbtMs": 0,
-   "siMs": 363,
-   "ttiMs": 853,
+   "siMs": 489,
+   "ttiMs": 825,
    "bytesTotales": 343222,
    "jsSinUsarBytes": 86210,
    "lcpElemento": null,
@@ -21350,17 +21326,17 @@
   {
    "pantalla": "panel-autonomos",
    "viewport": "escritorio",
-   "rendimiento": 93,
+   "rendimiento": 100,
    "accesibilidad": 100,
    "buenasPracticas": 100,
-   "fcpMs": 667,
-   "lcpMs": 1512,
+   "fcpMs": 329,
+   "lcpMs": 699,
    "cls": 0,
    "tbtMs": 0,
-   "siMs": 1506,
-   "ttiMs": 1512,
-   "bytesTotales": 344070,
-   "jsSinUsarBytes": 85849,
+   "siMs": 352,
+   "ttiMs": 699,
+   "bytesTotales": 335029,
+   "jsSinUsarBytes": 85938,
    "lcpElemento": null,
    "clsElementos": []
   },
@@ -21370,29 +21346,29 @@
    "rendimiento": 99,
    "accesibilidad": 100,
    "buenasPracticas": 100,
-   "fcpMs": 323,
-   "lcpMs": 888,
+   "fcpMs": 328,
+   "lcpMs": 900,
    "cls": 0,
    "tbtMs": 0,
-   "siMs": 463,
-   "ttiMs": 888,
+   "siMs": 394,
+   "ttiMs": 900,
    "bytesTotales": 363729,
-   "jsSinUsarBytes": 86552,
+   "jsSinUsarBytes": 86463,
    "lcpElemento": null,
    "clsElementos": []
   },
   {
    "pantalla": "panel-investigar",
    "viewport": "escritorio",
-   "rendimiento": 100,
+   "rendimiento": 95,
    "accesibilidad": 100,
    "buenasPracticas": 100,
-   "fcpMs": 326,
-   "lcpMs": 660,
+   "fcpMs": 634,
+   "lcpMs": 1377,
    "cls": 0,
    "tbtMs": 0,
-   "siMs": 326,
-   "ttiMs": 660,
+   "siMs": 1167,
+   "ttiMs": 1377,
    "bytesTotales": 339965,
    "jsSinUsarBytes": 87426,
    "lcpElemento": null,
@@ -21404,12 +21380,12 @@
    "rendimiento": 99,
    "accesibilidad": 100,
    "buenasPracticas": 100,
-   "fcpMs": 330,
-   "lcpMs": 866,
+   "fcpMs": 324,
+   "lcpMs": 850,
    "cls": 0,
    "tbtMs": 0,
-   "siMs": 330,
-   "ttiMs": 866,
+   "siMs": 339,
+   "ttiMs": 850,
    "bytesTotales": 341022,
    "jsSinUsarBytes": 90210,
    "lcpElemento": null,
@@ -21418,32 +21394,32 @@
   {
    "pantalla": "panel-tareas",
    "viewport": "escritorio",
-   "rendimiento": 99,
+   "rendimiento": 100,
    "accesibilidad": 100,
    "buenasPracticas": 100,
-   "fcpMs": 392,
-   "lcpMs": 895,
+   "fcpMs": 337,
+   "lcpMs": 779,
    "cls": 0,
-   "tbtMs": 0,
-   "siMs": 562,
-   "ttiMs": 895,
+   "tbtMs": 23,
+   "siMs": 363,
+   "ttiMs": 779,
    "bytesTotales": 343170,
-   "jsSinUsarBytes": 90214,
+   "jsSinUsarBytes": 90235,
    "lcpElemento": null,
    "clsElementos": []
   },
   {
    "pantalla": "panel-navegador",
    "viewport": "escritorio",
-   "rendimiento": 96,
+   "rendimiento": 99,
    "accesibilidad": 100,
    "buenasPracticas": 100,
-   "fcpMs": 456,
-   "lcpMs": 1327,
+   "fcpMs": 329,
+   "lcpMs": 867,
    "cls": 0.002,
    "tbtMs": 0,
-   "siMs": 935,
-   "ttiMs": 1327,
+   "siMs": 329,
+   "ttiMs": 867,
    "bytesTotales": 345190,
    "jsSinUsarBytes": 90251,
    "lcpElemento": null,
@@ -21454,15 +21430,15 @@
   {
    "pantalla": "panel-preferencias",
    "viewport": "escritorio",
-   "rendimiento": 98,
+   "rendimiento": 99,
    "accesibilidad": 100,
    "buenasPracticas": 100,
-   "fcpMs": 378,
-   "lcpMs": 985,
+   "fcpMs": 331,
+   "lcpMs": 828,
    "cls": 0.003,
    "tbtMs": 0,
-   "siMs": 1251,
-   "ttiMs": 985,
+   "siMs": 331,
+   "ttiMs": 828,
    "bytesTotales": 326942,
    "jsSinUsarBytes": 89694,
    "lcpElemento": null,
@@ -21473,34 +21449,35 @@
   {
    "pantalla": "panel-recuerdos",
    "viewport": "escritorio",
-   "rendimiento": 100,
+   "rendimiento": 97,
    "accesibilidad": 100,
    "buenasPracticas": 100,
-   "fcpMs": 326,
-   "lcpMs": 664,
-   "cls": 0.001,
+   "fcpMs": 494,
+   "lcpMs": 1143,
+   "cls": 0.017,
    "tbtMs": 0,
-   "siMs": 326,
-   "ttiMs": 664,
+   "siMs": 982,
+   "ttiMs": 1143,
    "bytesTotales": 342365,
-   "jsSinUsarBytes": 90434,
+   "jsSinUsarBytes": 90455,
    "lcpElemento": null,
    "clsElementos": [
+    "<p class=\"m-0 mt-6 border-t border-border-muted pt-3 text-xs text-fg-muted\">",
     "<p class=\"m-0 mt-6 border-t border-border-muted pt-3 text-xs text-fg-muted\">"
    ]
   },
   {
    "pantalla": "panel-movil",
    "viewport": "escritorio",
-   "rendimiento": 97,
+   "rendimiento": 100,
    "accesibilidad": 100,
    "buenasPracticas": 100,
-   "fcpMs": 466,
-   "lcpMs": 1219,
+   "fcpMs": 324,
+   "lcpMs": 811,
    "cls": 0.001,
    "tbtMs": 0,
-   "siMs": 838,
-   "ttiMs": 1219,
+   "siMs": 324,
+   "ttiMs": 811,
    "bytesTotales": 325355,
    "jsSinUsarBytes": 90392,
    "lcpElemento": null,
@@ -21514,14 +21491,14 @@
    "rendimiento": 100,
    "accesibilidad": 100,
    "buenasPracticas": 100,
-   "fcpMs": 324,
-   "lcpMs": 649,
+   "fcpMs": 331,
+   "lcpMs": 698,
    "cls": 0,
    "tbtMs": 0,
-   "siMs": 324,
-   "ttiMs": 649,
+   "siMs": 331,
+   "ttiMs": 698,
    "bytesTotales": 268732,
-   "jsSinUsarBytes": 64294,
+   "jsSinUsarBytes": 61926,
    "lcpElemento": null,
    "clsElementos": []
   }
@@ -21544,7 +21521,7 @@
     "valores": [
      [
       "14px",
-      3028
+      3016
      ],
      [
       "12px",
@@ -21552,7 +21529,7 @@
      ],
      [
       "16px",
-      118
+      114
      ],
      [
       "20px",
@@ -21577,11 +21554,11 @@
     "valores": [
      [
       "400",
-      3094
+      3086
      ],
      [
       "600",
-      1724
+      1716
      ],
      [
       "500",
@@ -21598,11 +21575,11 @@
     "valores": [
      [
       "21px",
-      2038
+      2034
      ],
      [
       "20px",
-      986
+      978
      ],
      [
       "16px",
@@ -21630,7 +21607,7 @@
      ],
      [
       "24px",
-      116
+      112
      ],
      [
       "32.5px",
@@ -21663,7 +21640,7 @@
     "valores": [
      [
       "Mona Sans VF",
-      5286
+      5270
      ],
      [
       "ui-monospace",
@@ -21676,19 +21653,19 @@
     "valores": [
      [
       "8px",
-      8730
+      8718
      ],
      [
       "16px",
-      3692
+      3684
      ],
      [
       "4px",
-      2672
+      2664
      ],
      [
       "12px",
-      1464
+      1456
      ],
      [
       "2px",
@@ -21716,7 +21693,7 @@
      ],
      [
       "56px",
-      70
+      68
      ],
      [
       "20px",
@@ -21801,7 +21778,7 @@
     "valores": [
      [
       "6px",
-      2604
+      2600
      ],
      [
       "pill (≥999px)",
@@ -21830,11 +21807,11 @@
     "valores": [
      [
       "rgba(31, 35, 40, 0.04) 0px 1px 0px 0px inset",
-      238
+      236
      ],
      [
       "rgba(1, 4, 9, 0.24) 0px 1px 0px 0px inset",
-      238
+      236
      ],
      [
       "rgba(31, 35, 40, 0.04) 0px 1px 0px 0px",
@@ -21944,7 +21921,7 @@
     "valores": [
      [
       "30px",
-      420
+      416
      ],
      [
       "28px",
@@ -21969,7 +21946,7 @@
     "valores": [
      [
       "24-43px",
-      1938
+      1934
      ],
      [
       "≥44px",
@@ -21986,19 +21963,19 @@
     "valores": [
      [
       "#e9edf2",
-      1415
+      1411
      ],
      [
       "#1b2330",
-      1274
+      1270
      ],
      [
       "#5e6774",
-      989
+      985
      ],
      [
       "#96a0ae",
-      989
+      985
      ],
      [
       "#ffffff",
@@ -22055,11 +22032,11 @@
     "valores": [
      [
       "#ffffff",
-      480
+      478
      ],
      [
       "#10141a",
-      470
+      468
      ],
      [
       "#191f28",
@@ -22180,11 +22157,11 @@
      ],
      [
       "#868b91",
-      382
+      380
      ],
      [
       "#626b78",
-      382
+      380
      ],
      [
       "#e4ded3b3",
@@ -22272,7 +22249,7 @@
      "valores": [
       [
        "14px",
-       1514
+       1508
       ],
       [
        "12px",
@@ -22280,7 +22257,7 @@
       ],
       [
        "16px",
-       59
+       57
       ],
       [
        "20px",
@@ -22305,11 +22282,11 @@
      "valores": [
       [
        "400",
-       1547
+       1543
       ],
       [
        "600",
-       862
+       858
       ],
       [
        "500",
@@ -22326,11 +22303,11 @@
      "valores": [
       [
        "21px",
-       1019
+       1017
       ],
       [
        "20px",
-       493
+       489
       ],
       [
        "16px",
@@ -22358,7 +22335,7 @@
       ],
       [
        "24px",
-       58
+       56
       ],
       [
        "32.5px",
@@ -22391,7 +22368,7 @@
      "valores": [
       [
        "Mona Sans VF",
-       2643
+       2635
       ],
       [
        "ui-monospace",
@@ -22404,19 +22381,19 @@
      "valores": [
       [
        "8px",
-       4365
+       4359
       ],
       [
        "16px",
-       1846
+       1842
       ],
       [
        "4px",
-       1336
+       1332
       ],
       [
        "12px",
-       732
+       728
       ],
       [
        "2px",
@@ -22529,7 +22506,7 @@
      "valores": [
       [
        "6px",
-       1302
+       1300
       ],
       [
        "pill (≥999px)",
@@ -22558,7 +22535,7 @@
      "valores": [
       [
        "rgba(31, 35, 40, 0.04) 0px 1px 0px 0px inset",
-       238
+       236
       ],
       [
        "rgba(31, 35, 40, 0.04) 0px 1px 0px 0px",
@@ -22648,7 +22625,7 @@
      "valores": [
       [
        "30px",
-       210
+       208
       ],
       [
        "28px",
@@ -22673,7 +22650,7 @@
      "valores": [
       [
        "24-43px",
-       969
+       967
       ],
       [
        "≥44px",
@@ -22690,11 +22667,11 @@
      "valores": [
       [
        "#1b2330",
-       1274
+       1270
       ],
       [
        "#5e6774",
-       989
+       985
       ],
       [
        "#14635e",
@@ -22731,7 +22708,7 @@
      "valores": [
       [
        "#ffffff",
-       478
+       476
       ],
       [
        "#f6f4ef",
@@ -22796,7 +22773,7 @@
       ],
       [
        "#868b91",
-       382
+       380
       ],
       [
        "#e4ded3b3",
@@ -22851,7 +22828,7 @@
      "valores": [
       [
        "14px",
-       1514
+       1508
       ],
       [
        "12px",
@@ -22859,7 +22836,7 @@
       ],
       [
        "16px",
-       59
+       57
       ],
       [
        "20px",
@@ -22884,11 +22861,11 @@
      "valores": [
       [
        "400",
-       1547
+       1543
       ],
       [
        "600",
-       862
+       858
       ],
       [
        "500",
@@ -22905,11 +22882,11 @@
      "valores": [
       [
        "21px",
-       1019
+       1017
       ],
       [
        "20px",
-       493
+       489
       ],
       [
        "16px",
@@ -22937,7 +22914,7 @@
       ],
       [
        "24px",
-       58
+       56
       ],
       [
        "32.5px",
@@ -22970,7 +22947,7 @@
      "valores": [
       [
        "Mona Sans VF",
-       2643
+       2635
       ],
       [
        "ui-monospace",
@@ -22983,19 +22960,19 @@
      "valores": [
       [
        "8px",
-       4365
+       4359
       ],
       [
        "16px",
-       1846
+       1842
       ],
       [
        "4px",
-       1336
+       1332
       ],
       [
        "12px",
-       732
+       728
       ],
       [
        "2px",
@@ -23023,7 +23000,7 @@
       ],
       [
        "56px",
-       36
+       34
       ],
       [
        "20px",
@@ -23108,7 +23085,7 @@
      "valores": [
       [
        "6px",
-       1302
+       1300
       ],
       [
        "pill (≥999px)",
@@ -23137,7 +23114,7 @@
      "valores": [
       [
        "rgba(1, 4, 9, 0.24) 0px 1px 0px 0px inset",
-       238
+       236
       ],
       [
        "rgba(255, 255, 255, 0.15) 0px 0px 0px 1px",
@@ -23223,7 +23200,7 @@
      "valores": [
       [
        "30px",
-       210
+       208
       ],
       [
        "28px",
@@ -23248,7 +23225,7 @@
      "valores": [
       [
        "24-43px",
-       969
+       967
       ],
       [
        "≥44px",
@@ -23265,11 +23242,11 @@
      "valores": [
       [
        "#e9edf2",
-       1415
+       1411
       ],
       [
        "#96a0ae",
-       989
+       985
       ],
       [
        "#86d6cc",
@@ -23302,7 +23279,7 @@
      "valores": [
       [
        "#10141a",
-       470
+       468
       ],
       [
        "#191f28",
@@ -23375,7 +23352,7 @@
       ],
       [
        "#626b78",
-       382
+       380
       ],
       [
        "#2e3642b3",
@@ -23516,10 +23493,10 @@
     {
      "motivo": "Nombre de control muy largo",
      "texto": "¿Tengo que hacer la declaración de la renta si gano 34.00… , hace 1 min",
-     "donde": "panel-preferencias, panel-recuerdos, panel-movil"
+     "donde": "avisos-tras-leer"
     }
    ]
   }
  },
- "duracionS": 696
+ "duracionS": 621
 }

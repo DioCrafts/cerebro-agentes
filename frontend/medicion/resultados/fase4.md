@@ -1,27 +1,27 @@
 # Medición «fase4» (2026-11-29)
 
-Navegador: Chromium 159.0.8154.6. Duración: 696 s.
+Navegador: Chromium 159.0.8154.6. Duración: 621 s.
 
 ## Cifras resumen
 
 | Grupo | Cifra | Valor |
 |---|---:|---:|
-| Eficiencia | Controles a la vista del optimizador con los datos completos (móvil) | 7 |
-| Eficiencia | Controles a la vista del optimizador con los datos completos (escritorio) | 7 |
-| Rendimiento | Lighthouse rendimiento (mediana, móvil) | 88 |
-| Rendimiento | LCP mediana (móvil) | 3861 ms |
-| Rendimiento | LCP peor pantalla (móvil) | 4814 ms |
-| Rendimiento | CLS peor pantalla (móvil) | 0.032 |
+| Eficiencia | Controles a la vista del optimizador con los datos completos (móvil) | 6 |
+| Eficiencia | Controles a la vista del optimizador con los datos completos (escritorio) | 6 |
+| Rendimiento | Lighthouse rendimiento (mediana, móvil) | 89 |
+| Rendimiento | LCP mediana (móvil) | 3608 ms |
+| Rendimiento | LCP peor pantalla (móvil) | 4370 ms |
+| Rendimiento | CLS peor pantalla (móvil) | 0.016 |
 | Rendimiento | TBT mediana (móvil) | 0 ms |
 | Rendimiento | Lighthouse rendimiento (mediana, escritorio) | 99 |
-| Rendimiento | LCP mediana (escritorio) | 888 ms |
-| Rendimiento | LCP peor pantalla (escritorio) | 1512 ms |
-| Rendimiento | CLS peor pantalla (escritorio) | 0.012 |
+| Rendimiento | LCP mediana (escritorio) | 849 ms |
+| Rendimiento | LCP peor pantalla (escritorio) | 1377 ms |
+| Rendimiento | CLS peor pantalla (escritorio) | 0.017 |
 | Rendimiento | TBT mediana (escritorio) | 0 ms |
-| Rendimiento | INP aproximado, peor interacción (móvil) | 40 ms |
-| Rendimiento | Primer texto del asesor tras «Enviar» (móvil) | 877 ms |
-| Rendimiento | INP aproximado, peor interacción (escritorio) | 32 ms |
-| Rendimiento | Primer texto del asesor tras «Enviar» (escritorio) | 824 ms |
+| Rendimiento | INP aproximado, peor interacción (móvil) | 48 ms |
+| Rendimiento | Primer texto del asesor tras «Enviar» (móvil) | 816 ms |
+| Rendimiento | INP aproximado, peor interacción (escritorio) | 96 ms |
+| Rendimiento | Primer texto del asesor tras «Enviar» (escritorio) | 813.5 ms |
 | Bundle | JS total (gzip) | 424.4 KiB |
 | Bundle | Carga inicial JS+CSS (gzip) | 245.9 KiB |
 | Bundle | CSS (gzip) | 53.9 KiB |
@@ -37,7 +37,7 @@ Navegador: Chromium 159.0.8154.6. Duración: 696 s.
 | Accesibilidad | Paradas de foco sin indicador visible | 0 |
 | Accesibilidad | Saltos atrás en el orden del foco | 23 |
 | Accesibilidad | Foco que se escapa de un diálogo modal | 0 |
-| Accesibilidad | Paradas de foco fuera de pantalla | 35 |
+| Accesibilidad | Paradas de foco fuera de pantalla | 36 |
 | Accesibilidad | Paneles que no devuelven el foco al cerrar | 4 |
 | Accesibilidad | Teclado: Tab hasta la caja de consulta (móvil) | 36 |
 | Accesibilidad | Teclado: Tab hasta «Tu expediente» (móvil) | 24 |
@@ -47,7 +47,7 @@ Navegador: Chromium 159.0.8154.6. Duración: 696 s.
 | Accesibilidad | Teclado: flujo completo sin ratón (escritorio) | 1 |
 | Accesibilidad | Controles con solo icono | 2 |
 | Accesibilidad | Controles de menos de 24 px (móvil, WCAG 2.5.8) | 49 |
-| Accesibilidad | Controles de menos de 44 px en móvil | 414 |
+| Accesibilidad | Controles de menos de 44 px en móvil | 413 |
 | Accesibilidad | Controles de menos de 24 px (escritorio, WCAG 2.5.8) | 49 |
 | Consistencia visual | Tamaños de fuente distintos | 7 |
 | Consistencia visual | Pesos de fuente distintos | 4 |
@@ -92,40 +92,40 @@ Modo navegación, throttling simulado por defecto (móvil: 4G lento y CPU ×4; e
 
 | Pantalla | Viewport | Rend. | Acc. | FCP ms | LCP ms | CLS | TBT ms | SI ms | JS sin usar KiB |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| entrar | movil | 84 | 100 | 2460 | 3861 | 0 | 111 | 2460 | 99.6 |
-| inicio | movil | 94 | 100 | 1355 | 3063 | 0 | 4 | 1355 | 57.1 |
-| panel-avisos | movil | 86 | 100 | 1354 | 4212 | 0 | 0 | 1505 | 84.5 |
-| panel-modulos | movil | 87 | 100 | 1402 | 4030 | 0 | 0 | 2047 | 87.5 |
-| panel-expediente | movil | 87 | 100 | 1377 | 3968 | 0 | 0 | 1377 | 86.8 |
-| panel-planificar | movil | 88 | 100 | 1356 | 3915 | 0 | 0 | 1356 | 84.3 |
-| panel-simulador | movil | 94 | 100 | 1358 | 3098 | 0 | 39 | 1358 | 52.3 |
-| panel-autonomos | movil | 92 | 100 | 1430 | 3239 | 0.008 | 48 | 1868 | 83.9 |
-| panel-optimizador | movil | 82 | 100 | 1536 | 4814 | 0 | 0 | 2248 | 84.4 |
-| panel-investigar | movil | 94 | 100 | 1357 | 3013 | 0.015 | 0 | 1357 | 85.4 |
-| panel-consejo | movil | 87 | 100 | 1380 | 3976 | 0.015 | 18 | 1380 | 88.1 |
-| panel-tareas | movil | 94 | 100 | 1382 | 3065 | 0.015 | 0 | 1382 | 88.1 |
-| panel-navegador | movil | 87 | 100 | 1366 | 3948 | 0 | 0 | 1366 | 88.1 |
-| panel-preferencias | movil | 88 | 100 | 1417 | 3917 | 0 | 0 | 2376 | 87.6 |
-| panel-recuerdos | movil | 94 | 100 | 1357 | 3048 | 0.032 | 0 | 1357 | 88.3 |
-| panel-movil | movil | 90 | 100 | 1359 | 3624 | 0 | 37 | 1359 | 88.3 |
-| panel-revision | movil | 94 | 100 | 1353 | 3011 | 0 | 0 | 1353 | 62.8 |
-| entrar | escritorio | 100 | 100 | 328 | 821 | 0 | 0 | 386 | 99.6 |
-| inicio | escritorio | 99 | 100 | 445 | 998 | 0 | 0 | 767 | 57.1 |
-| panel-avisos | escritorio | 99 | 100 | 454 | 942 | 0 | 0 | 454 | 84.5 |
-| panel-modulos | escritorio | 95 | 100 | 487 | 1505 | 0 | 0 | 800 | 87.6 |
-| panel-expediente | escritorio | 99 | 100 | 323 | 848 | 0.012 | 0 | 323 | 86.8 |
-| panel-planificar | escritorio | 99 | 100 | 324 | 851 | 0 | 0 | 324 | 84.3 |
-| panel-simulador | escritorio | 99 | 100 | 325 | 853 | 0.002 | 0 | 363 | 84.2 |
-| panel-autonomos | escritorio | 93 | 100 | 667 | 1512 | 0 | 0 | 1506 | 83.8 |
-| panel-optimizador | escritorio | 99 | 100 | 323 | 888 | 0 | 0 | 463 | 84.5 |
-| panel-investigar | escritorio | 100 | 100 | 326 | 660 | 0 | 0 | 326 | 85.4 |
-| panel-consejo | escritorio | 99 | 100 | 330 | 866 | 0 | 0 | 330 | 88.1 |
-| panel-tareas | escritorio | 99 | 100 | 392 | 895 | 0 | 0 | 562 | 88.1 |
-| panel-navegador | escritorio | 96 | 100 | 456 | 1327 | 0.002 | 0 | 935 | 88.1 |
-| panel-preferencias | escritorio | 98 | 100 | 378 | 985 | 0.003 | 0 | 1251 | 87.6 |
-| panel-recuerdos | escritorio | 100 | 100 | 326 | 664 | 0.001 | 0 | 326 | 88.3 |
-| panel-movil | escritorio | 97 | 100 | 466 | 1219 | 0.001 | 0 | 838 | 88.3 |
-| panel-revision | escritorio | 100 | 100 | 324 | 649 | 0 | 0 | 324 | 62.8 |
+| entrar | movil | 87 | 100 | 1357 | 3797 | 0 | 130 | 1357 | 99.6 |
+| inicio | movil | 94 | 100 | 1356 | 3064 | 0 | 3 | 1356 | 57.1 |
+| panel-avisos | movil | 85 | 100 | 1356 | 4370 | 0 | 21 | 1356 | 84.5 |
+| panel-modulos | movil | 88 | 100 | 1354 | 3599 | 0 | 158 | 1601 | 52.9 |
+| panel-expediente | movil | 88 | 100 | 1360 | 3924 | 0.016 | 29 | 1360 | 86.8 |
+| panel-planificar | movil | 88 | 100 | 1356 | 3916 | 0 | 0 | 1356 | 84.2 |
+| panel-simulador | movil | 91 | 100 | 1358 | 3470 | 0 | 0 | 1543 | 52.3 |
+| panel-autonomos | movil | 90 | 100 | 1514 | 3477 | 0.008 | 15 | 2931 | 83.9 |
+| panel-optimizador | movil | 87 | 100 | 1360 | 4075 | 0 | 0 | 1360 | 84.4 |
+| panel-investigar | movil | 92 | 100 | 1471 | 3283 | 0 | 0 | 2458 | 85.4 |
+| panel-consejo | movil | 86 | 100 | 1439 | 4122 | 0 | 0 | 2291 | 88.0 |
+| panel-tareas | movil | 93 | 100 | 1355 | 3202 | 0.015 | 0 | 1355 | 88.1 |
+| panel-navegador | movil | 85 | 100 | 1496 | 4338 | 0 | 0 | 2336 | 88.2 |
+| panel-preferencias | movil | 89 | 100 | 1354 | 3760 | 0.008 | 0 | 1354 | 87.6 |
+| panel-recuerdos | movil | 93 | 100 | 1360 | 3182 | 0.007 | 36 | 1360 | 88.3 |
+| panel-movil | movil | 90 | 100 | 1353 | 3608 | 0 | 0 | 1353 | 88.3 |
+| panel-revision | movil | 94 | 100 | 1354 | 3012 | 0 | 0 | 1354 | 62.8 |
+| entrar | escritorio | 100 | 100 | 323 | 808 | 0 | 0 | 374 | 99.6 |
+| inicio | escritorio | 100 | 100 | 323 | 660 | 0 | 0 | 323 | 57.1 |
+| panel-avisos | escritorio | 99 | 100 | 324 | 859 | 0 | 0 | 384 | 49.8 |
+| panel-modulos | escritorio | 99 | 100 | 448 | 849 | 0 | 0 | 448 | 87.6 |
+| panel-expediente | escritorio | 99 | 100 | 328 | 860 | 0.012 | 0 | 412 | 86.8 |
+| panel-planificar | escritorio | 99 | 100 | 336 | 880 | 0 | 0 | 376 | 84.2 |
+| panel-simulador | escritorio | 99 | 100 | 452 | 825 | 0.002 | 0 | 489 | 84.2 |
+| panel-autonomos | escritorio | 100 | 100 | 329 | 699 | 0 | 0 | 352 | 83.9 |
+| panel-optimizador | escritorio | 99 | 100 | 328 | 900 | 0 | 0 | 394 | 84.4 |
+| panel-investigar | escritorio | 95 | 100 | 634 | 1377 | 0 | 0 | 1167 | 85.4 |
+| panel-consejo | escritorio | 99 | 100 | 324 | 850 | 0 | 0 | 339 | 88.1 |
+| panel-tareas | escritorio | 100 | 100 | 337 | 779 | 0 | 23 | 363 | 88.1 |
+| panel-navegador | escritorio | 99 | 100 | 329 | 867 | 0.002 | 0 | 329 | 88.1 |
+| panel-preferencias | escritorio | 99 | 100 | 331 | 828 | 0.003 | 0 | 331 | 87.6 |
+| panel-recuerdos | escritorio | 97 | 100 | 494 | 1143 | 0.017 | 0 | 982 | 88.3 |
+| panel-movil | escritorio | 100 | 100 | 324 | 811 | 0.001 | 0 | 324 | 88.3 |
+| panel-revision | escritorio | 100 | 100 | 331 | 698 | 0 | 0 | 331 | 60.5 |
 
 ## Bundle por chunk
 
@@ -272,7 +272,7 @@ Nodos sumados sobre todas las pantallas, viewports y temas.
 | panel-expediente | escritorio | 38 | 0 | 1 | 1 | — |
 | panel-planificar | escritorio | 38 | 0 | 1 | 1 | — |
 | panel-simulador | escritorio | 34 | 0 | 1 | 1 | — |
-| panel-autonomos | escritorio | 34 | 0 | 1 | 0 | — |
+| panel-autonomos | escritorio | 34 | 0 | 1 | 1 | — |
 | panel-optimizador | escritorio | 35 | 0 | 1 | 1 | — |
 | panel-investigar | escritorio | 27 | 0 | 1 | 1 | — |
 | panel-consejo | escritorio | 23 | 0 | 1 | 1 | — |
@@ -320,28 +320,28 @@ Nodos sumados sobre todas las pantallas, viewports y temas.
 
 ## Consistencia visual (todas las pantallas)
 
-- **tamanoFuente** (7 distintos): `14px` ×3028, `12px` ×2012, `16px` ×118, `20px` ×80, `13px` ×72, `10px` ×36, `30px` ×4
-- **pesoFuente** (4 distintos): `400` ×3094, `600` ×1724, `500` ×496, `700` ×36
-- **alturaLinea** (15 distintos): `21px` ×2038, `20px` ×986, `16px` ×860, `19.5px` ×288, `12px` ×246, `14.4px` ×214, `18px` ×204, `17.1px` ×196, `24px` ×116, `32.5px` ×80, `13px` ×72, `16.8px` ×36, `19.2px` ×8, `36px` ×4, `10px` ×2
-- **familia** (2 distintos): `Mona Sans VF` ×5286, `ui-monospace` ×64
-- **espaciado** (30 distintos): `8px` ×8730, `16px` ×3692, `4px` ×2672, `12px` ×1464, `2px` ×1276, `6px` ×1232, `-1px` ×860, `24px` ×508, `32px` ×140, `1px` ×112, `56px` ×70, `20px` ×36, `-4px` ×24, `4.8px` ×16, `237.5px` ×16, `40px` ×8, `1.8px` ×8, `7px` ×8, `3px` ×8, `-8px` ×6, `-15px` ×4, `5px` ×4, `38.8px` ×4, `45.3px` ×4
-- **radio** (6 distintos): `6px` ×2604, `pill (≥999px)` ×422, `3px` ×132, `20px` ×118, `4px` ×28, `12px` ×4
-- **sombra** (14 distintos): `rgba(31, 35, 40, 0.04) 0px 1px 0px 0px inset` ×238, `rgba(1, 4, 9, 0.24) 0px 1px 0px 0px inset` ×238, `rgba(31, 35, 40, 0.04) 0px 1px 0px 0px` ×94, `rgba(31, 35, 40, 0.15) 0px 0px 0px 1px` ×38, `color(srgb 0.894118 0.870588 0.827451 / 0.7) 0px -1px 0px 0p…` ×38, `rgba(255, 255, 255, 0.15) 0px 0px 0px 1px` ×38
+- **tamanoFuente** (7 distintos): `14px` ×3016, `12px` ×2012, `16px` ×114, `20px` ×80, `13px` ×72, `10px` ×36, `30px` ×4
+- **pesoFuente** (4 distintos): `400` ×3086, `600` ×1716, `500` ×496, `700` ×36
+- **alturaLinea** (15 distintos): `21px` ×2034, `20px` ×978, `16px` ×860, `19.5px` ×288, `12px` ×246, `14.4px` ×214, `18px` ×204, `17.1px` ×196, `24px` ×112, `32.5px` ×80, `13px` ×72, `16.8px` ×36, `19.2px` ×8, `36px` ×4, `10px` ×2
+- **familia** (2 distintos): `Mona Sans VF` ×5270, `ui-monospace` ×64
+- **espaciado** (30 distintos): `8px` ×8718, `16px` ×3684, `4px` ×2664, `12px` ×1456, `2px` ×1276, `6px` ×1232, `-1px` ×860, `24px` ×508, `32px` ×140, `1px` ×112, `56px` ×68, `20px` ×36, `-4px` ×24, `4.8px` ×16, `237.5px` ×16, `40px` ×8, `1.8px` ×8, `7px` ×8, `3px` ×8, `-8px` ×6, `-15px` ×4, `5px` ×4, `38.8px` ×4, `45.3px` ×4
+- **radio** (6 distintos): `6px` ×2600, `pill (≥999px)` ×422, `3px` ×132, `20px` ×118, `4px` ×28, `12px` ×4
+- **sombra** (14 distintos): `rgba(31, 35, 40, 0.04) 0px 1px 0px 0px inset` ×236, `rgba(1, 4, 9, 0.24) 0px 1px 0px 0px inset` ×236, `rgba(31, 35, 40, 0.04) 0px 1px 0px 0px` ×94, `rgba(31, 35, 40, 0.15) 0px 0px 0px 1px` ×38, `color(srgb 0.894118 0.870588 0.827451 / 0.7) 0px -1px 0px 0p…` ×38, `rgba(255, 255, 255, 0.15) 0px 0px 0px 1px` ×38
 - **alturaBoton** (12 distintos): `32px` ×538, `28px` ×320, `48px` ×68, `83px` ×34, `77px` ×20, `39px` ×16, `21px` ×12, `93px` ×12, `44px` ×10, `67px` ×6, `16px` ×4, `24px` ×4
-- **alturaCampo** (5 distintos): `30px` ×420, `28px` ×28, `64px` ×16, `84px` ×8, `20px` ×4
-- **objetivoTactil** (3 distintos): `24-43px` ×1938, `≥44px` ×466, `<24px` ×196
+- **alturaCampo** (5 distintos): `30px` ×416, `28px` ×28, `64px` ×16, `84px` ×8, `20px` ×4
+- **objetivoTactil** (3 distintos): `24-43px` ×1934, `≥44px` ×466, `<24px` ×196
 
 ### Colores usados, tema claro
 
-- **colorTexto** (9): `#1b2330` ×1274, `#5e6774` ×989, `#14635e` ×150, `#25292e` ×141, `#ffffff` ×91, `#186a46` ×12, `#8c5a04` ×10, `#b23826` ×6, `#818b98` ×2
-- **colorFondo** (14): `#ffffff` ×478, `#f6f4ef` ×248, `#14635e` ×135, `#eef0f3` ×79, `#e2eeec` ×44, `#e4ded3` ×40, `#808d9a26` ×21, `#fbf1da` ×10, `#e6eaef` ×6, `#186a46` ×4, `#1b232f66` ×4, `#e4ded3b3` ×4, `#eff2f5` ×2, `#fae8e4` ×2
-- **colorBorde** (13): `#e4ded3` ×418, `#868b91` ×382, `#e4ded3b3` ×128, `#14635e` ×40, `#f6f4ef` ×34, `#22222826` ×30, `#8c5a04` ×18, `#186a46` ×10, `#14645f66` ×8, `#eed8a6` ×6, `#b23826` ×4, `#8089931a` ×2, `#b2392559` ×2
+- **colorTexto** (9): `#1b2330` ×1270, `#5e6774` ×985, `#14635e` ×150, `#25292e` ×141, `#ffffff` ×91, `#186a46` ×12, `#8c5a04` ×10, `#b23826` ×6, `#818b98` ×2
+- **colorFondo** (14): `#ffffff` ×476, `#f6f4ef` ×248, `#14635e` ×135, `#eef0f3` ×79, `#e2eeec` ×44, `#e4ded3` ×40, `#808d9a26` ×21, `#fbf1da` ×10, `#e6eaef` ×6, `#186a46` ×4, `#1b232f66` ×4, `#e4ded3b3` ×4, `#eff2f5` ×2, `#fae8e4` ×2
+- **colorBorde** (13): `#e4ded3` ×418, `#868b91` ×380, `#e4ded3b3` ×128, `#14635e` ×40, `#f6f4ef` ×34, `#22222826` ×30, `#8c5a04` ×18, `#186a46` ×10, `#14645f66` ×8, `#eed8a6` ×6, `#b23826` ×4, `#8089931a` ×2, `#b2392559` ×2
 
 ### Colores usados, tema oscuro
 
-- **colorTexto** (8): `#e9edf2` ×1415, `#96a0ae` ×989, `#86d6cc` ×150, `#ffffff` ×91, `#76d0a0` ×12, `#ecbc60` ×10, `#f28874` ×6, `#656c76` ×2
-- **colorFondo** (16): `#10141a` ×470, `#191f28` ×252, `#1a7a73` ×135, `#222832` ×79, `#183432` ×44, `#2e3642` ×40, `#646e7833` ×21, `#382b10` ×10, `#010409` ×6, `#186a46` ×4, `#0000008c` ×4, `#2e3642b3` ×4, `#ffffff` ×2, `#212830` ×2, `#3c1b17` ×2, `#262c36` ×2
-- **colorBorde** (13): `#2e3642` ×418, `#626b78` ×382, `#2e3642b3` ×128, `#1a7a73` ×40, `#191f28` ×34, `#ffffff26` ×30, `#8c5a04` ×18, `#186a46` ×10, `#197a7366` ×8, `#624b1c` ×6, `#b23826` ×4, `#626c761a` ×2, `#f1877359` ×2
+- **colorTexto** (8): `#e9edf2` ×1411, `#96a0ae` ×985, `#86d6cc` ×150, `#ffffff` ×91, `#76d0a0` ×12, `#ecbc60` ×10, `#f28874` ×6, `#656c76` ×2
+- **colorFondo** (16): `#10141a` ×468, `#191f28` ×252, `#1a7a73` ×135, `#222832` ×79, `#183432` ×44, `#2e3642` ×40, `#646e7833` ×21, `#382b10` ×10, `#010409` ×6, `#186a46` ×4, `#0000008c` ×4, `#2e3642b3` ×4, `#ffffff` ×2, `#212830` ×2, `#3c1b17` ×2, `#262c36` ×2
+- **colorBorde** (13): `#2e3642` ×418, `#626b78` ×380, `#2e3642b3` ×128, `#1a7a73` ×40, `#191f28` ×34, `#ffffff26` ×30, `#8c5a04` ×18, `#186a46` ×10, `#197a7366` ×8, `#624b1c` ×6, `#b23826` ×4, `#626c761a` ×2, `#f1877359` ×2
 
 ## Paleta: tokens de color con su valor claro y oscuro
 
@@ -367,7 +367,7 @@ Nodos sumados sobre todas las pantallas, viewports y temas.
 | `--ansi-whiteBright` | `#818b98` | `#ffffff` | 2 | 123 |
 | `--ansi-yellow` | `#4d2d00` | `#d29922` | 0 | 0 |
 | `--ansi-yellowBright` | `#633c01` | `#e3b341` | 0 | 0 |
-| `--avatar-bgColor` | `#ffffff` | `#ffffff1a` | 569 | 123 |
+| `--avatar-bgColor` | `#ffffff` | `#ffffff1a` | 567 | 123 |
 | `--avatar-borderColor` | `#22222826` | `#ffffff26` | 30 | 123 |
 | `--avatarStack-fade-bgColor-default` | `#c8d1da` | `#3d444d` | 0 | 0 |
 | `--avatarStack-fade-bgColor-muted` | `#dae0e7` | `#2a313c` | 0 | 0 |
@@ -380,14 +380,14 @@ Nodos sumados sobre todas las pantallas, viewports y temas.
 | `--bgColor-closed-muted` | `#fae8e4` | `#3c1b17` | 2 | 2 |
 | `--bgColor-danger-emphasis` | `#b23826` | `#b23826` | 10 | 4 |
 | `--bgColor-danger-muted` | `#fae8e4` | `#3c1b17` | 2 | 2 |
-| `--bgColor-default` | `#ffffff` | `#10141a` | 569 | 470 |
+| `--bgColor-default` | `#ffffff` | `#10141a` | 567 | 468 |
 | `--bgColor-disabled` | `#eff2f5` | `#212830` | 2 | 2 |
 | `--bgColor-done-emphasis` | `#1f3a5f` | `#2c4c78` | 0 | 0 |
 | `--bgColor-done-muted` | `#e9ebef` | `#172231` | 0 | 0 |
 | `--bgColor-draft-emphasis` | `#4c596b` | `#4c596b` | 0 | 0 |
 | `--bgColor-draft-muted` | `#eef0f3` | `#222832` | 79 | 79 |
-| `--bgColor-emphasis` | `#1b2330` | `#3a4250` | 1274 | 0 |
-| `--bgColor-inset` | `#f6f4ef` | `#10141a` | 282 | 470 |
+| `--bgColor-emphasis` | `#1b2330` | `#3a4250` | 1270 | 0 |
+| `--bgColor-inset` | `#f6f4ef` | `#10141a` | 282 | 468 |
 | `--bgColor-inverse` | `#25292e` | `#ffffff` | 141 | 123 |
 | `--bgColor-muted` | `#f6f4ef` | `#191f28` | 282 | 286 |
 | `--bgColor-neutral-emphasis` | `#4c596b` | `#4c596b` | 0 | 0 |
@@ -403,7 +403,7 @@ Nodos sumados sobre todas las pantallas, viewports y temas.
 | `--bgColor-transparent` | `#00000000` | `#00000000` | 0 | 4 |
 | `--bgColor-upsell-emphasis` | `#1f3a5f` | `#2c4c78` | 0 | 0 |
 | `--bgColor-upsell-muted` | `#e9ebef` | `#172231` | 0 | 0 |
-| `--bgColor-white` | `#ffffff` | `#ffffff` | 569 | 123 |
+| `--bgColor-white` | `#ffffff` | `#ffffff` | 567 | 123 |
 | `--borderColor-accent-emphasis` | `#14635e` | `#1a7a73` | 325 | 175 |
 | `--borderColor-accent-muted` | `#14645f66` | `#197a7366` | 8 | 8 |
 | `--borderColor-attention-emphasis` | `#8c5a04` | `#8c5a04` | 28 | 18 |
@@ -417,7 +417,7 @@ Nodos sumados sobre todas las pantallas, viewports y temas.
 | `--borderColor-done-emphasis` | `#1f3a5f` | `#2c4c78` | 0 | 0 |
 | `--borderColor-done-muted` | `#20395f59` | `#2b4d7859` | 0 | 0 |
 | `--borderColor-draft-emphasis` | `#4c596b` | `#4c596b` | 0 | 0 |
-| `--borderColor-emphasis` | `#868b91` | `#626b78` | 382 | 382 |
+| `--borderColor-emphasis` | `#868b91` | `#626b78` | 380 | 380 |
 | `--borderColor-muted` | `#e4ded3b3` | `#2e3642b3` | 590 | 590 |
 | `--borderColor-neutral-emphasis` | `#4c596b` | `#4c596b` | 0 | 0 |
 | `--borderColor-neutral-muted` | `#d6dbe2` | `#3a4250` | 0 | 0 |
@@ -437,22 +437,22 @@ Nodos sumados sobre todas las pantallas, viewports y temas.
 | `--button-danger-bgColor-rest` | `#f6f4ef` | `#191f28` | 282 | 286 |
 | `--button-danger-borderColor-active` | `#22222826` | `#ffffff26` | 30 | 123 |
 | `--button-danger-borderColor-hover` | `#22222826` | `#ffffff26` | 30 | 123 |
-| `--button-danger-fgColor-active` | `#ffffff` | `#ffffff` | 569 | 123 |
+| `--button-danger-fgColor-active` | `#ffffff` | `#ffffff` | 567 | 123 |
 | `--button-danger-fgColor-disabled` | `#d1243080` | `#f7524a80` | 0 | 0 |
-| `--button-danger-fgColor-hover` | `#ffffff` | `#ffffff` | 569 | 123 |
+| `--button-danger-fgColor-hover` | `#ffffff` | `#ffffff` | 567 | 123 |
 | `--button-danger-fgColor-rest` | `#b23826` | `#fa5e55` | 10 | 0 |
-| `--button-danger-iconColor-hover` | `#ffffff` | `#ffffff` | 569 | 123 |
+| `--button-danger-iconColor-hover` | `#ffffff` | `#ffffff` | 567 | 123 |
 | `--button-danger-iconColor-rest` | `#b23826` | `#fa5e55` | 10 | 0 |
 | `--button-default-bgColor-active` | `#e4ded3` | `#2e3642` | 590 | 590 |
 | `--button-default-bgColor-disabled` | `#eff2f5` | `#212830` | 2 | 2 |
 | `--button-default-bgColor-hover` | `#ede9e1` | `#242b35` | 0 | 0 |
 | `--button-default-bgColor-rest` | `#f6f4ef` | `#191f28` | 282 | 286 |
 | `--button-default-bgColor-selected` | `#e4ded3` | `#2e3642` | 590 | 590 |
-| `--button-default-borderColor-active` | `#868b91` | `#626b78` | 382 | 382 |
+| `--button-default-borderColor-active` | `#868b91` | `#626b78` | 380 | 380 |
 | `--button-default-borderColor-disabled` | `#8089931a` | `#626c761a` | 2 | 2 |
-| `--button-default-borderColor-hover` | `#868b91` | `#626b78` | 382 | 382 |
-| `--button-default-borderColor-rest` | `#868b91` | `#626b78` | 382 | 382 |
-| `--button-default-fgColor-rest` | `#25292e` | `#e9edf2` | 141 | 1415 |
+| `--button-default-borderColor-hover` | `#868b91` | `#626b78` | 380 | 380 |
+| `--button-default-borderColor-rest` | `#868b91` | `#626b78` | 380 | 380 |
+| `--button-default-fgColor-rest` | `#25292e` | `#e9edf2` | 141 | 1411 |
 | `--button-inactive-bgColor` | `#e6eaef` | `#262c36` | 6 | 2 |
 | `--button-inactive-fgColor` | `#59636e` | `#9198a1` | 0 | 0 |
 | `--button-invisible-bgColor-active` | `#808d9a26` | `#646c7840` | 21 | 0 |
@@ -462,16 +462,16 @@ Nodos sumados sobre todas las pantallas, viewports y temas.
 | `--button-invisible-borderColor-hover` | `#00000000` | `#00000000` | 0 | 4 |
 | `--button-invisible-borderColor-rest` | `#00000000` | `#00000000` | 0 | 4 |
 | `--button-invisible-fgColor-disabled` | `#818b98` | `#656c76` | 2 | 2 |
-| `--button-invisible-iconColor-hover` | `#5e6774` | `#96a0ae` | 989 | 989 |
-| `--button-invisible-iconColor-rest` | `#5e6774` | `#96a0ae` | 989 | 989 |
+| `--button-invisible-iconColor-hover` | `#5e6774` | `#96a0ae` | 985 | 985 |
+| `--button-invisible-iconColor-rest` | `#5e6774` | `#96a0ae` | 985 | 985 |
 | `--button-outline-bgColor-active` | `#0f4f4a` | `#14635e` | 0 | 0 |
 | `--button-outline-bgColor-disabled` | `#eff2f5` | `#212830` | 2 | 2 |
 | `--button-outline-bgColor-hover` | `#14635e` | `#1a7a73` | 325 | 175 |
-| `--button-outline-borderColor-active` | `#22222826` | `#626b78` | 30 | 382 |
-| `--button-outline-borderColor-hover` | `#22222826` | `#626b78` | 30 | 382 |
-| `--button-outline-fgColor-active` | `#ffffff` | `#ffffff` | 569 | 123 |
+| `--button-outline-borderColor-active` | `#22222826` | `#626b78` | 30 | 380 |
+| `--button-outline-borderColor-hover` | `#22222826` | `#626b78` | 30 | 380 |
+| `--button-outline-fgColor-active` | `#ffffff` | `#ffffff` | 567 | 123 |
 | `--button-outline-fgColor-disabled` | `#14645e80` | `#85d5cb80` | 0 | 0 |
-| `--button-outline-fgColor-hover` | `#ffffff` | `#ffffff` | 569 | 123 |
+| `--button-outline-fgColor-hover` | `#ffffff` | `#ffffff` | 567 | 123 |
 | `--button-outline-fgColor-rest` | `#14635e` | `#86d6cc` | 325 | 150 |
 | `--button-primary-bgColor-active` | `#0f4f4a` | `#14635e` | 0 | 0 |
 | `--button-primary-bgColor-disabled` | `#eef0f3` | `#222832` | 79 | 79 |
@@ -480,22 +480,22 @@ Nodos sumados sobre todas las pantallas, viewports y temas.
 | `--button-primary-borderColor-disabled` | `#e4ded3` | `#2e3642` | 590 | 590 |
 | `--button-primary-borderColor-hover` | `#22222826` | `#ffffff26` | 30 | 123 |
 | `--button-primary-borderColor-rest` | `#22222826` | `#ffffff26` | 30 | 123 |
-| `--button-primary-fgColor-disabled` | `#5e6774` | `#96a0ae` | 989 | 989 |
-| `--button-primary-fgColor-rest` | `#ffffff` | `#ffffff` | 569 | 123 |
-| `--button-primary-iconColor-rest` | `#ffffffcc` | `#ffffff` | 569 | 123 |
+| `--button-primary-fgColor-disabled` | `#5e6774` | `#96a0ae` | 985 | 985 |
+| `--button-primary-fgColor-rest` | `#ffffff` | `#ffffff` | 567 | 123 |
+| `--button-primary-iconColor-rest` | `#ffffffcc` | `#ffffff` | 567 | 123 |
 | `--buttonCounter-danger-bgColor-disabled` | `#d827270d` | `#d83b3b0d` | 0 | 0 |
-| `--buttonCounter-danger-bgColor-hover` | `#ffffff33` | `#ffffff33` | 569 | 123 |
+| `--buttonCounter-danger-bgColor-hover` | `#ffffff33` | `#ffffff33` | 567 | 123 |
 | `--buttonCounter-danger-bgColor-rest` | `#ce1d311a` | `#4b000033` | 0 | 0 |
 | `--buttonCounter-danger-fgColor-disabled` | `#d1243080` | `#f7524a80` | 0 | 0 |
-| `--buttonCounter-danger-fgColor-hover` | `#ffffff` | `#ffffff` | 569 | 123 |
+| `--buttonCounter-danger-fgColor-hover` | `#ffffff` | `#ffffff` | 567 | 123 |
 | `--buttonCounter-danger-fgColor-rest` | `#c21c2c` | `#f28874` | 0 | 6 |
 | `--buttonCounter-default-bgColor-rest` | `#eef0f3` | `#2f3742` | 79 | 0 |
 | `--buttonCounter-invisible-bgColor-rest` | `#eef0f3` | `#222832` | 79 | 79 |
 | `--buttonCounter-outline-bgColor-disabled` | `#0062d80d` | `#2776eb0d` | 0 | 0 |
-| `--buttonCounter-outline-bgColor-hover` | `#ffffff33` | `#051e4b33` | 569 | 0 |
+| `--buttonCounter-outline-bgColor-hover` | `#ffffff33` | `#051e4b33` | 567 | 0 |
 | `--buttonCounter-outline-bgColor-rest` | `#0a6cd81a` | `#051e4b33` | 0 | 0 |
 | `--buttonCounter-outline-fgColor-disabled` | `#0a6ad980` | `#4493f780` | 0 | 0 |
-| `--buttonCounter-outline-fgColor-hover` | `#ffffff` | `#58a6ff` | 569 | 0 |
+| `--buttonCounter-outline-fgColor-hover` | `#ffffff` | `#58a6ff` | 567 | 0 |
 | `--buttonCounter-outline-fgColor-rest` | `#0550ae` | `#388bfd` | 0 | 0 |
 | `--buttonCounter-primary-bgColor-rest` | `#002d0f33` | `#05280f33` | 0 | 0 |
 | `--buttonKeybindingHint-danger-bgColor-active` | `#1e232866` | `#00050a66` | 0 | 0 |
@@ -506,16 +506,16 @@ Nodos sumados sobre todas las pantallas, viewports y temas.
 | `--buttonKeybindingHint-danger-borderColor-disabled` | `#8089931a` | `#626c761a` | 2 | 2 |
 | `--buttonKeybindingHint-danger-borderColor-hover` | `#22222826` | `#00000a1a` | 30 | 0 |
 | `--buttonKeybindingHint-danger-borderColor-rest` | `#e4ded3b3` | `#2e3642b3` | 590 | 590 |
-| `--buttonKeybindingHint-danger-fgColor-active` | `#ffffff` | `#ffffff` | 569 | 123 |
+| `--buttonKeybindingHint-danger-fgColor-active` | `#ffffff` | `#ffffff` | 567 | 123 |
 | `--buttonKeybindingHint-danger-fgColor-disabled` | `#818b98` | `#656c76` | 2 | 2 |
-| `--buttonKeybindingHint-danger-fgColor-hover` | `#ffffff` | `#ffffff` | 569 | 123 |
-| `--buttonKeybindingHint-danger-fgColor-rest` | `#5e6774` | `#96a0ae` | 989 | 989 |
+| `--buttonKeybindingHint-danger-fgColor-hover` | `#ffffff` | `#ffffff` | 567 | 123 |
+| `--buttonKeybindingHint-danger-fgColor-rest` | `#5e6774` | `#96a0ae` | 985 | 985 |
 | `--buttonKeybindingHint-default-bgColor-disabled` | `#eff2f5` | `#2a313c` | 2 | 0 |
 | `--buttonKeybindingHint-default-bgColor-rest` | `#eff2f5` | `#2a313c` | 2 | 0 |
 | `--buttonKeybindingHint-default-borderColor-disabled` | `#8089931a` | `#626c761a` | 2 | 2 |
 | `--buttonKeybindingHint-default-borderColor-rest` | `#e4ded3b3` | `#2e3642b3` | 590 | 590 |
 | `--buttonKeybindingHint-default-fgColor-disabled` | `#818b98` | `#656c76` | 2 | 2 |
-| `--buttonKeybindingHint-default-fgColor-rest` | `#5e6774` | `#96a0ae` | 989 | 989 |
+| `--buttonKeybindingHint-default-fgColor-rest` | `#5e6774` | `#96a0ae` | 985 | 985 |
 | `--buttonKeybindingHint-inactive-bgColor` | `#eff2f5` | `#2a313c` | 2 | 0 |
 | `--buttonKeybindingHint-inactive-borderColor` | `#e4ded3b3` | `#2e3642b3` | 590 | 590 |
 | `--buttonKeybindingHint-inactive-fgColor` | `#59636e` | `#9198a1` | 0 | 0 |
@@ -526,26 +526,26 @@ Nodos sumados sobre todas las pantallas, viewports y temas.
 | `--buttonKeybindingHint-invisible-borderColor-disabled` | `#8089931a` | `#626c761a` | 2 | 2 |
 | `--buttonKeybindingHint-invisible-borderColor-rest` | `#00000000` | `#00000000` | 0 | 4 |
 | `--buttonKeybindingHint-invisible-fgColor-disabled` | `#818b98` | `#656c76` | 2 | 2 |
-| `--buttonKeybindingHint-invisible-fgColor-rest` | `#5e6774` | `#96a0ae` | 989 | 989 |
+| `--buttonKeybindingHint-invisible-fgColor-rest` | `#5e6774` | `#96a0ae` | 985 | 985 |
 | `--buttonKeybindingHint-primary-bgColor-disabled` | `#0031141a` | `#0027141a` | 0 | 0 |
 | `--buttonKeybindingHint-primary-bgColor-rest` | `#002d0f33` | `#05280f33` | 0 | 0 |
 | `--buttonKeybindingHint-primary-borderColor-disabled` | `#8089931a` | `#626c761a` | 2 | 2 |
 | `--buttonKeybindingHint-primary-borderColor-rest` | `#22222826` | `#0027141a` | 30 | 0 |
-| `--buttonKeybindingHint-primary-fgColor-disabled` | `#5e6774` | `#96a0ae` | 989 | 989 |
-| `--buttonKeybindingHint-primary-fgColor-rest` | `#ffffff` | `#ffffff` | 569 | 123 |
+| `--buttonKeybindingHint-primary-fgColor-disabled` | `#5e6774` | `#96a0ae` | 985 | 985 |
+| `--buttonKeybindingHint-primary-fgColor-rest` | `#ffffff` | `#ffffff` | 567 | 123 |
 | `--cited-bd` | `#c2e2cf` | `#26543d` | 0 | 0 |
 | `--cited-bg` | `#e8f3ec` | `#143024` | 0 | 0 |
 | `--cited-fg` | `#186a46` | `#76d0a0` | 26 | 12 |
 | `--codeMirror-activeline-bgColor` | `#eef0f3` | `#222832` | 79 | 79 |
-| `--codeMirror-bgColor` | `#ffffff` | `#10141a` | 569 | 470 |
-| `--codeMirror-cursor-fgColor` | `#1b2330` | `#e9edf2` | 1274 | 1415 |
-| `--codeMirror-fgColor` | `#1b2330` | `#e9edf2` | 1274 | 1415 |
-| `--codeMirror-gutterMarker-fgColor-default` | `#ffffff` | `#10141a` | 569 | 470 |
-| `--codeMirror-gutterMarker-fgColor-muted` | `#5e6774` | `#96a0ae` | 989 | 989 |
-| `--codeMirror-gutters-bgColor` | `#ffffff` | `#10141a` | 569 | 470 |
-| `--codeMirror-lineNumber-fgColor` | `#5e6774` | `#96a0ae` | 989 | 989 |
-| `--codeMirror-lines-bgColor` | `#ffffff` | `#10141a` | 569 | 470 |
-| `--codeMirror-matchingBracket-fgColor` | `#1b2330` | `#e9edf2` | 1274 | 1415 |
+| `--codeMirror-bgColor` | `#ffffff` | `#10141a` | 567 | 468 |
+| `--codeMirror-cursor-fgColor` | `#1b2330` | `#e9edf2` | 1270 | 1411 |
+| `--codeMirror-fgColor` | `#1b2330` | `#e9edf2` | 1270 | 1411 |
+| `--codeMirror-gutterMarker-fgColor-default` | `#ffffff` | `#10141a` | 567 | 468 |
+| `--codeMirror-gutterMarker-fgColor-muted` | `#5e6774` | `#96a0ae` | 985 | 985 |
+| `--codeMirror-gutters-bgColor` | `#ffffff` | `#10141a` | 567 | 468 |
+| `--codeMirror-lineNumber-fgColor` | `#5e6774` | `#96a0ae` | 985 | 985 |
+| `--codeMirror-lines-bgColor` | `#ffffff` | `#10141a` | 567 | 468 |
+| `--codeMirror-matchingBracket-fgColor` | `#1b2330` | `#e9edf2` | 1270 | 1411 |
 | `--codeMirror-selection-bgColor` | `#14645f66` | `#197a7366` | 8 | 8 |
 | `--codeMirror-syntax-fgColor-comment` | `#1f2328` | `#656c76` | 0 | 2 |
 | `--codeMirror-syntax-fgColor-constant` | `#0550ae` | `#79c0ff` | 0 | 0 |
@@ -582,12 +582,12 @@ Nodos sumados sobre todas las pantallas, viewports y temas.
 | `--color-grounding-uncited-bd` | `#eed8a6` | `#624b1c` | 6 | 6 |
 | `--color-grounding-uncited-bg` | `#fbf1da` | `#382b10` | 10 | 10 |
 | `--color-grounding-uncited-fg` | `#8c5a04` | `#ecbc60` | 28 | 10 |
-| `--color-ink` | `#1b2330` | `#e9edf2` | 1274 | 1415 |
+| `--color-ink` | `#1b2330` | `#e9edf2` | 1270 | 1411 |
 | `--color-ink-soft` | `#404a59` | `#c4ccd6` | 0 | 0 |
 | `--color-line` | `#e4ded3` | `#2e3642` | 590 | 590 |
-| `--color-muted` | `#5e6774` | `#96a0ae` | 989 | 989 |
+| `--color-muted` | `#5e6774` | `#96a0ae` | 985 | 985 |
 | `--color-navy` | `#1f3a5f` | `#2c4c78` | 0 | 0 |
-| `--color-paper` | `#f6f4ef` | `#10141a` | 282 | 470 |
+| `--color-paper` | `#f6f4ef` | `#10141a` | 282 | 468 |
 | `--color-prettylights-syntax-brackethighlighter-angle` | `#59636e` | `#9198a1` | 0 | 0 |
 | `--color-prettylights-syntax-brackethighlighter-unmatched` | `#82071e` | `#f85149` | 0 | 0 |
 | `--color-prettylights-syntax-carriage-return-bg` | `#cf222e` | `#b62324` | 0 | 0 |
@@ -628,30 +628,30 @@ Nodos sumados sobre todas las pantallas, viewports y temas.
 | `--color-risk-low-fg` | `#186a46` | `#76d0a0` | 26 | 12 |
 | `--color-risk-medium-bg` | `#fbf1da` | `#382b10` | 10 | 10 |
 | `--color-risk-medium-fg` | `#8c5a04` | `#ecbc60` | 28 | 10 |
-| `--color-surface` | `#ffffff` | `#191f28` | 569 | 286 |
-| `--color-white` | `#ffffff` | `#ffffff` | 569 | 123 |
+| `--color-surface` | `#ffffff` | `#191f28` | 567 | 286 |
+| `--color-white` | `#ffffff` | `#ffffff` | 567 | 123 |
 | `--control-bgColor-active` | `#e4ded3` | `#2e3642` | 590 | 590 |
 | `--control-bgColor-disabled` | `#eff2f5` | `#212830` | 2 | 2 |
 | `--control-bgColor-hover` | `#ede9e1` | `#242b35` | 0 | 0 |
 | `--control-bgColor-rest` | `#f6f4ef` | `#191f28` | 282 | 286 |
 | `--control-borderColor-danger` | `#b23826` | `#b23826` | 10 | 4 |
 | `--control-borderColor-disabled` | `#8089931a` | `#626c761a` | 2 | 2 |
-| `--control-borderColor-emphasis` | `#868b91` | `#626b78` | 382 | 382 |
-| `--control-borderColor-rest` | `#868b91` | `#626b78` | 382 | 382 |
+| `--control-borderColor-emphasis` | `#868b91` | `#626b78` | 380 | 380 |
+| `--control-borderColor-rest` | `#868b91` | `#626b78` | 380 | 380 |
 | `--control-checked-bgColor-active` | `#0f4f4a` | `#14635e` | 0 | 0 |
 | `--control-checked-bgColor-disabled` | `#818b98` | `#656c76` | 2 | 2 |
 | `--control-checked-bgColor-hover` | `#0f4f4a` | `#14635e` | 0 | 0 |
 | `--control-checked-bgColor-rest` | `#14635e` | `#1a7a73` | 325 | 175 |
 | `--control-checked-borderColor-disabled` | `#818b98` | `#656c76` | 2 | 2 |
 | `--control-checked-borderColor-rest` | `#14635e` | `#1a7a73` | 325 | 175 |
-| `--control-checked-fgColor-disabled` | `#ffffff` | `#010409` | 569 | 6 |
-| `--control-checked-fgColor-rest` | `#ffffff` | `#ffffff` | 569 | 123 |
+| `--control-checked-fgColor-disabled` | `#ffffff` | `#010409` | 567 | 6 |
+| `--control-checked-fgColor-rest` | `#ffffff` | `#ffffff` | 567 | 123 |
 | `--control-danger-bgColor-active` | `#ffebe866` | `#f8504866` | 0 | 0 |
 | `--control-danger-bgColor-hover` | `#fae8e4` | `#3c1b17` | 2 | 2 |
 | `--control-danger-fgColor-hover` | `#b23826` | `#ff7b72` | 10 | 0 |
 | `--control-danger-fgColor-rest` | `#b23826` | `#f28874` | 10 | 6 |
 | `--control-fgColor-disabled` | `#818b98` | `#656c76` | 2 | 2 |
-| `--control-fgColor-rest` | `#25292e` | `#e9edf2` | 141 | 1415 |
+| `--control-fgColor-rest` | `#25292e` | `#e9edf2` | 141 | 1411 |
 | `--control-transparent-bgColor-active` | `#808d9a26` | `#646c7840` | 21 | 0 |
 | `--control-transparent-bgColor-hover` | `#8089931a` | `#646e7833` | 2 | 21 |
 | `--control-transparent-bgColor-rest` | `#00000000` | `#00000000` | 0 | 4 |
@@ -659,21 +659,21 @@ Nodos sumados sobre todas las pantallas, viewports y temas.
 | `--control-transparent-borderColor-active` | `#00000000` | `#00000000` | 0 | 4 |
 | `--control-transparent-borderColor-hover` | `#00000000` | `#00000000` | 0 | 4 |
 | `--control-transparent-borderColor-rest` | `#00000000` | `#00000000` | 0 | 4 |
-| `--controlKnob-bgColor-checked` | `#ffffff` | `#ffffff` | 569 | 123 |
+| `--controlKnob-bgColor-checked` | `#ffffff` | `#ffffff` | 567 | 123 |
 | `--controlKnob-bgColor-disabled` | `#eff2f5` | `#212830` | 2 | 2 |
-| `--controlKnob-bgColor-rest` | `#ffffff` | `#262c36` | 569 | 2 |
+| `--controlKnob-bgColor-rest` | `#ffffff` | `#262c36` | 567 | 2 |
 | `--controlKnob-borderColor-checked` | `#14635e` | `#1a7a73` | 325 | 175 |
-| `--controlKnob-borderColor-rest` | `#868b91` | `#626b78` | 382 | 382 |
+| `--controlKnob-borderColor-rest` | `#868b91` | `#626b78` | 380 | 380 |
 | `--controlTrack-bgColor-active` | `#dae0e7` | `#2f3742` | 0 | 0 |
 | `--controlTrack-bgColor-disabled` | `#818b98` | `#656c76` | 2 | 2 |
 | `--controlTrack-bgColor-hover` | `#e0e6eb` | `#2a313c` | 0 | 0 |
 | `--controlTrack-bgColor-rest` | `#e6eaef` | `#010409` | 6 | 6 |
 | `--controlTrack-borderColor-rest` | `#e4ded3` | `#2e3642` | 590 | 590 |
-| `--controlTrack-fgColor-disabled` | `#ffffff` | `#ffffff` | 569 | 123 |
-| `--controlTrack-fgColor-rest` | `#59636e` | `#96a0ae` | 0 | 989 |
+| `--controlTrack-fgColor-disabled` | `#ffffff` | `#ffffff` | 567 | 123 |
+| `--controlTrack-fgColor-rest` | `#59636e` | `#96a0ae` | 0 | 985 |
 | `--counter-bgColor-emphasis` | `#4c596b` | `#4c596b` | 0 | 0 |
 | `--counter-borderColor` | `#00000000` | `#00000000` | 0 | 4 |
-| `--diffBlob-expander-iconColor` | `#5e6774` | `#96a0ae` | 989 | 989 |
+| `--diffBlob-expander-iconColor` | `#5e6774` | `#96a0ae` | 985 | 985 |
 | `--enfasis-acento` | `#14635e` | `#14635e` | 325 | 0 |
 | `--enfasis-atencion` | `#8c5a04` | `#8c5a04` | 28 | 18 |
 | `--enfasis-exito` | `#186a46` | `#186a46` | 26 | 14 |
@@ -683,29 +683,29 @@ Nodos sumados sobre todas las pantallas, viewports y temas.
 | `--fgColor-attention` | `#8c5a04` | `#ecbc60` | 28 | 10 |
 | `--fgColor-closed` | `#b23826` | `#f28874` | 10 | 6 |
 | `--fgColor-danger` | `#b23826` | `#f28874` | 10 | 6 |
-| `--fgColor-default` | `#1b2330` | `#e9edf2` | 1274 | 1415 |
+| `--fgColor-default` | `#1b2330` | `#e9edf2` | 1270 | 1411 |
 | `--fgColor-disabled` | `#818b98` | `#656c76` | 2 | 2 |
 | `--fgColor-done` | `#1f3a5f` | `#8b9db5` | 0 | 0 |
 | `--fgColor-link` | `#14635e` | `#86d6cc` | 325 | 150 |
-| `--fgColor-muted` | `#5e6774` | `#96a0ae` | 989 | 989 |
+| `--fgColor-muted` | `#5e6774` | `#96a0ae` | 985 | 985 |
 | `--fgColor-neutral` | `#4c596b` | `#acb6c4` | 0 | 0 |
-| `--fgColor-onEmphasis` | `#ffffff` | `#ffffff` | 569 | 123 |
+| `--fgColor-onEmphasis` | `#ffffff` | `#ffffff` | 567 | 123 |
 | `--fgColor-open` | `#186a46` | `#76d0a0` | 26 | 12 |
 | `--fgColor-severe` | `#b23826` | `#f28874` | 10 | 6 |
 | `--fgColor-sponsors` | `#bf3989` | `#db61a2` | 0 | 0 |
 | `--fgColor-success` | `#186a46` | `#76d0a0` | 26 | 12 |
 | `--fgColor-upsell` | `#1f3a5f` | `#8b9db5` | 0 | 0 |
-| `--fgColor-white` | `#ffffff` | `#ffffff` | 569 | 123 |
+| `--fgColor-white` | `#ffffff` | `#ffffff` | 567 | 123 |
 | `--focus-outline-color` | `#14635e` | `#1a7a73` | 325 | 175 |
 | `--focus-outlineColor` | `#14635e` | `#1a7a73` | 325 | 175 |
 | `--header-bgColor` | `#f6f4ef` | `#191f28` | 282 | 286 |
 | `--header-borderColor-divider` | `#818b98` | `#656c76` | 2 | 2 |
-| `--header-fgColor-default` | `#ffffffb3` | `#ffffffb3` | 569 | 123 |
-| `--header-fgColor-logo` | `#ffffff` | `#f0f6fc` | 569 | 0 |
+| `--header-fgColor-default` | `#ffffffb3` | `#ffffffb3` | 567 | 123 |
+| `--header-fgColor-logo` | `#ffffff` | `#f0f6fc` | 567 | 0 |
 | `--headerSearch-bgColor` | `#25292e` | `#0d1117` | 141 | 0 |
 | `--headerSearch-borderColor` | `#818b98` | `#2a313c` | 2 | 0 |
 | `--highlight-neutral-bgColor` | `#fff8c5` | `#d2982366` | 0 | 0 |
-| `--ink` | `#1b2330` | `#e9edf2` | 1274 | 1415 |
+| `--ink` | `#1b2330` | `#e9edf2` | 1270 | 1411 |
 | `--ink-soft` | `#404a59` | `#c4ccd6` | 0 | 0 |
 | `--label-auburn-bgColor-active` | `#d4b7b5` | `#543331` | 0 | 0 |
 | `--label-auburn-bgColor-hover` | `#e6d6d5` | `#3a2422` | 0 | 0 |
@@ -823,12 +823,12 @@ Nodos sumados sobre todas las pantallas, viewports y temas.
 | `--label-yellow-fgColor-rest` | `#805900` | `#d3910d` | 0 | 0 |
 | `--line` | `#e4ded3` | `#2e3642` | 590 | 590 |
 | `--menu-bgColor-active` | `#00000000` | `#151b23` | 0 | 0 |
-| `--muted` | `#5e6774` | `#96a0ae` | 989 | 989 |
+| `--muted` | `#5e6774` | `#96a0ae` | 985 | 985 |
 | `--navy` | `#1f3a5f` | `#2c4c78` | 0 | 0 |
 | `--overlay-backdrop-bgColor` | `#1b232f66` | `#0000008c` | 4 | 4 |
-| `--overlay-bgColor` | `#ffffff` | `#191f28` | 569 | 286 |
-| `--page-header-bgColor` | `#f6f4ef` | `#10141a` | 282 | 470 |
-| `--paper` | `#f6f4ef` | `#10141a` | 282 | 470 |
+| `--overlay-bgColor` | `#ffffff` | `#191f28` | 567 | 286 |
+| `--page-header-bgColor` | `#f6f4ef` | `#10141a` | 282 | 468 |
+| `--paper` | `#f6f4ef` | `#10141a` | 282 | 468 |
 | `--prettylights-syntax-bracketHighlighterAngle` | `#59636e` | `#9198a1` | 0 | 0 |
 | `--prettylights-syntax-bracketHighlighterUnmatched` | `#82071e` | `#f85149` | 0 | 0 |
 | `--prettylights-syntax-carriageReturn-bg` | `#cf222e` | `#b62324` | 0 | 0 |
@@ -869,22 +869,22 @@ Nodos sumados sobre todas las pantallas, viewports y temas.
 | `--risk-high-fg` | `#b23826` | `#f28874` | 10 | 6 |
 | `--selectMenu-bgColor-active` | `#e2eeec` | `#183432` | 44 | 44 |
 | `--selectMenu-borderColor` | `#00000000` | `#2e3642` | 0 | 590 |
-| `--shadow` | `#1b2330` | `#000000` | 1274 | 4 |
-| `--sideNav-bgColor-selected` | `#ffffff` | `#212830` | 569 | 2 |
+| `--shadow` | `#1b2330` | `#000000` | 1270 | 4 |
+| `--sideNav-bgColor-selected` | `#ffffff` | `#212830` | 567 | 2 |
 | `--skeletonLoader-bgColor` | `#e4ded3b3` | `#2e3642b3` | 590 | 590 |
-| `--surface` | `#ffffff` | `#191f28` | 569 | 286 |
+| `--surface` | `#ffffff` | `#191f28` | 567 | 286 |
 | `--timelineBadge-bgColor` | `#f6f4ef` | `#191f28` | 282 | 286 |
-| `--tooltip-bgColor` | `#1b2330` | `#3a4250` | 1274 | 0 |
-| `--tooltip-fgColor` | `#ffffff` | `#ffffff` | 569 | 123 |
+| `--tooltip-bgColor` | `#1b2330` | `#3a4250` | 1270 | 0 |
+| `--tooltip-fgColor` | `#ffffff` | `#ffffff` | 567 | 123 |
 | `--topicTag-borderColor` | `#00000000` | `#00000000` | 0 | 4 |
-| `--treeViewItem-leadingVisual-iconColor-rest` | `#54aeff` | `#96a0ae` | 0 | 989 |
-| `--tw-ring-offset-color` | `#ffffff` | `#ffffff` | 569 | 123 |
+| `--treeViewItem-leadingVisual-iconColor-rest` | `#54aeff` | `#96a0ae` | 0 | 985 |
+| `--tw-ring-offset-color` | `#ffffff` | `#ffffff` | 567 | 123 |
 | `--uncited-bd` | `#eed8a6` | `#624b1c` | 6 | 6 |
 | `--uncited-bg` | `#fbf1da` | `#382b10` | 10 | 10 |
 | `--uncited-fg` | `#8c5a04` | `#ecbc60` | 28 | 10 |
 | `--underlineNav-borderColor-active` | `#14635e` | `#1a7a73` | 325 | 175 |
 | `--underlineNav-borderColor-hover` | `#e4ded3b3` | `#3a4250` | 590 | 0 |
-| `--underlineNav-iconColor-rest` | `#5e6774` | `#96a0ae` | 989 | 989 |
+| `--underlineNav-iconColor-rest` | `#5e6774` | `#96a0ae` | 985 | 985 |
 
 Colores usados que no son ningún token (opacidades, blanco fijo, colores de Tailwind):
 
@@ -922,43 +922,43 @@ Con la página arriba del todo y sin desplazar nada: el enlace entero dentro del
 
 | Flujo | Viewport | Clics | Campos | Pasos | ms | Foco vuelve |
 |---|---:|---:|---:|---:|---:|---:|
-| entrar | movil | 1 | 2 | 4 | 2643 |  |
-| preguntar | movil | 2 | 1 | 3 | 1420 |  |
-| abrir-avisos | movil | 2 | 0 | 2 | 735 | no |
-| abrir-modulos | movil | 2 | 0 | 2 | 434 | sí |
-| abrir-expediente | movil | 1 | 0 | 1 | 687 | sí |
-| abrir-planificar | movil | 3 | 0 | 3 | 865 | sí |
-| abrir-simulador | movil | 3 | 0 | 3 | 776 | sí |
-| abrir-autonomos | movil | 3 | 0 | 3 | 1057 | sí |
-| abrir-optimizador | movil | 3 | 0 | 3 | 756 | sí |
-| abrir-investigar | movil | 2 | 0 | 2 | 725 | sí |
-| abrir-consejo | movil | 2 | 0 | 2 | 736 | sí |
-| abrir-tareas | movil | 2 | 0 | 2 | 717 | sí |
-| abrir-navegador | movil | 2 | 0 | 2 | 772 | sí |
-| abrir-preferencias | movil | 2 | 0 | 2 | 734 | sí |
-| abrir-recuerdos | movil | 2 | 0 | 2 | 739 | sí |
-| abrir-movil | movil | 2 | 0 | 2 | 719 | sí |
-| abrir-revision | movil | 3 | 0 | 3 | 853 | sí |
+| entrar | movil | 1 | 2 | 4 | 2070 |  |
+| preguntar | movil | 2 | 1 | 3 | 1416 |  |
+| abrir-avisos | movil | 2 | 0 | 2 | 733 | no |
+| abrir-modulos | movil | 2 | 0 | 2 | 491 | sí |
+| abrir-expediente | movil | 1 | 0 | 1 | 948 | sí |
+| abrir-planificar | movil | 3 | 0 | 3 | 791 | sí |
+| abrir-simulador | movil | 3 | 0 | 3 | 760 | sí |
+| abrir-autonomos | movil | 3 | 0 | 3 | 753 | sí |
+| abrir-optimizador | movil | 3 | 0 | 3 | 780 | sí |
+| abrir-investigar | movil | 2 | 0 | 2 | 1167 | sí |
+| abrir-consejo | movil | 2 | 0 | 2 | 903 | sí |
+| abrir-tareas | movil | 2 | 0 | 2 | 719 | sí |
+| abrir-navegador | movil | 2 | 0 | 2 | 717 | sí |
+| abrir-preferencias | movil | 2 | 0 | 2 | 872 | sí |
+| abrir-recuerdos | movil | 2 | 0 | 2 | 752 | sí |
+| abrir-movil | movil | 2 | 0 | 2 | 720 | sí |
+| abrir-revision | movil | 3 | 0 | 3 | 854 | sí |
 | guardar-expediente | movil | 3 | 1 | 4 |  |  |
 | optimizador-completo | movil | 5 | 5 | 10 |  |  |
 | ver-avisos | movil | 3 | 0 | 3 |  |  |
-| entrar | escritorio | 1 | 2 | 4 | 2216 |  |
-| preguntar | escritorio | 2 | 1 | 3 | 1379 |  |
-| abrir-avisos | escritorio | 2 | 0 | 2 | 732 | no |
-| abrir-modulos | escritorio | 2 | 0 | 2 | 427 | sí |
-| abrir-expediente | escritorio | 1 | 0 | 1 | 677 | sí |
+| entrar | escritorio | 1 | 2 | 4 | 3741 |  |
+| preguntar | escritorio | 2 | 1 | 3 | 1883 |  |
+| abrir-avisos | escritorio | 2 | 0 | 2 | 734 | no |
+| abrir-modulos | escritorio | 2 | 0 | 2 | 431 | sí |
+| abrir-expediente | escritorio | 1 | 0 | 1 | 692 | sí |
 | abrir-planificar | escritorio | 3 | 0 | 3 | 757 | sí |
-| abrir-simulador | escritorio | 3 | 0 | 3 | 970 | sí |
-| abrir-autonomos | escritorio | 3 | 0 | 3 | 750 | sí |
-| abrir-optimizador | escritorio | 3 | 0 | 3 | 997 | sí |
-| abrir-investigar | escritorio | 2 | 0 | 2 | 715 | sí |
-| abrir-consejo | escritorio | 2 | 0 | 2 | 739 | sí |
-| abrir-tareas | escritorio | 2 | 0 | 2 | 730 | sí |
-| abrir-navegador | escritorio | 2 | 0 | 2 | 1024 | sí |
-| abrir-preferencias | escritorio | 2 | 0 | 2 | 731 | sí |
-| abrir-recuerdos | escritorio | 2 | 0 | 2 | 733 | sí |
-| abrir-movil | escritorio | 2 | 0 | 2 | 927 | sí |
-| abrir-revision | escritorio | 3 | 0 | 3 | 1044 | sí |
+| abrir-simulador | escritorio | 3 | 0 | 3 | 760 | sí |
+| abrir-autonomos | escritorio | 3 | 0 | 3 | 752 | sí |
+| abrir-optimizador | escritorio | 3 | 0 | 3 | 752 | sí |
+| abrir-investigar | escritorio | 2 | 0 | 2 | 742 | sí |
+| abrir-consejo | escritorio | 2 | 0 | 2 | 718 | sí |
+| abrir-tareas | escritorio | 2 | 0 | 2 | 718 | sí |
+| abrir-navegador | escritorio | 2 | 0 | 2 | 737 | sí |
+| abrir-preferencias | escritorio | 2 | 0 | 2 | 736 | sí |
+| abrir-recuerdos | escritorio | 2 | 0 | 2 | 719 | sí |
+| abrir-movil | escritorio | 2 | 0 | 2 | 721 | sí |
+| abrir-revision | escritorio | 3 | 0 | 3 | 784 | sí |
 | guardar-expediente | escritorio | 3 | 1 | 4 |  |  |
 | optimizador-completo | escritorio | 5 | 5 | 10 |  |  |
 | ver-avisos | escritorio | 3 | 0 | 3 |  |  |
@@ -969,10 +969,10 @@ Controles a la vista en «Tus cifras» con la cuenta completa (fase 4). El objet
 
 | Viewport | Tema | Controles | Objetivo | Cumple | Cuáles |
 |---|---:|---:|---:|---:|---:|
-| movil | claro | 7 | 6 | **no** | Cambiar cotizaciones a la seguridad social · Cambiar irpf ya retenido · Cambiar ya aportado a tu plan este año · Ver las 7 cifras · input · Guardar y seguir luego · Siguiente: qué estás dispuesto a hacer |
-| movil | oscuro | 7 | 6 | **no** | Cambiar cotizaciones a la seguridad social · Cambiar irpf ya retenido · Cambiar ya aportado a tu plan este año · Ver las 7 cifras · input · Guardar y seguir luego · Siguiente: qué estás dispuesto a hacer |
-| escritorio | claro | 7 | 6 | **no** | Cambiar cotizaciones a la seguridad social · Cambiar irpf ya retenido · Cambiar ya aportado a tu plan este año · Ver las 7 cifras · input · Guardar y seguir luego · Siguiente: qué estás dispuesto a hacer |
-| escritorio | oscuro | 7 | 6 | **no** | Cambiar cotizaciones a la seguridad social · Cambiar irpf ya retenido · Cambiar ya aportado a tu plan este año · Ver las 7 cifras · input · Guardar y seguir luego · Siguiente: qué estás dispuesto a hacer |
+| movil | claro | 6 | 6 | sí | Cambiar salario bruto anual · Cambiar cotizaciones a la seguridad social · Cambiar irpf ya retenido · Ver las 8 cifras · Guardar y seguir luego · Siguiente: qué estás dispuesto a hacer |
+| movil | oscuro | 6 | 6 | sí | Cambiar salario bruto anual · Cambiar cotizaciones a la seguridad social · Cambiar irpf ya retenido · Ver las 8 cifras · Guardar y seguir luego · Siguiente: qué estás dispuesto a hacer |
+| escritorio | claro | 6 | 6 | sí | Cambiar salario bruto anual · Cambiar cotizaciones a la seguridad social · Cambiar irpf ya retenido · Ver las 8 cifras · Guardar y seguir luego · Siguiente: qué estás dispuesto a hacer |
+| escritorio | oscuro | 6 | 6 | sí | Cambiar salario bruto anual · Cambiar cotizaciones a la seguridad social · Cambiar irpf ya retenido · Ver las 8 cifras · Guardar y seguir luego · Siguiente: qué estás dispuesto a hacer |
 
 ## Estados de carga, error y vacío
 
@@ -1019,7 +1019,7 @@ Con la API simulada lenta (2,5 s), caída (500) o sin datos; escritorio, tema cl
 - Nombre de control muy largo: «Autónomos: tu beneficio y tus pagos Tu beneficio del año y lo que toca pagar cada trimestre (modelos 130 y 303)» (panel-simulador, panel-autonomos, panel-optimizador)
 - Nombre de control muy largo: «Optimizar tus impuestos La mejor combinación de lo que la ley te deja elegir antes de fin de año» (panel-simulador, panel-autonomos, panel-optimizador)
 - Nombre de control muy largo: «¿Tengo que hacer la declaración de la renta si gano 34.00… , ahora» (conversacion, panel-avisos, panel-modulos)
-- Nombre de control muy largo: «¿Tengo que hacer la declaración de la renta si gano 34.00… , hace 1 min» (panel-preferencias, panel-recuerdos, panel-movil)
+- Nombre de control muy largo: «¿Tengo que hacer la declaración de la renta si gano 34.00… , hace 1 min» (avisos-tras-leer)
 
 ## Errores de consola
 
