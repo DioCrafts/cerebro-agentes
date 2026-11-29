@@ -433,16 +433,20 @@ export function deleteCaseFact(opts: { caseId: string; factName: string; signal?
   ).then(caseStateDe);
 }
 
-/** Set a case fact to a value the user typed; returns the updated case. */
+/**
+ * Set a case fact to a value the user typed, or confirmed from a document (`origen`: its type, «Certificado de
+ * retenciones»; the fact keeps it as its source). Returns the updated case.
+ */
 export function updateCaseFact(opts: {
   caseId: string;
   factName: string;
   value: string | number | boolean;
+  origen?: string;
   signal?: AbortSignal;
 }): Promise<CaseState> {
   return request(
     `/cases/${encodeURIComponent(opts.caseId)}/facts/${encodeURIComponent(opts.factName)}`,
-    { value: opts.value },
+    opts.origen ? { value: opts.value, origen: opts.origen.slice(0, 80) } : { value: opts.value },
     isExpediente,
     { signal: opts.signal, method: "PUT" },
   ).then(caseStateDe);

@@ -265,8 +265,8 @@ export function useConsulta({
     setConversations((prev) => prev.filter((c) => c.id !== id));
   }
 
-  /** Apply a user edit to the case file: a new value, or `null` to delete the fact. */
-  async function changeFact(factName: string, value: string | number | boolean | null): Promise<boolean> {
+  /** Apply a user edit to the case file: a new value, or `null` to delete the fact. `origen`: the document it was read from. */
+  async function changeFact(factName: string, value: string | number | boolean | null, origen?: string): Promise<boolean> {
     if (!active.caseId || removingFact) return false;
     setRemovingFact(factName);
     setCaseError(null);
@@ -274,7 +274,7 @@ export function useConsulta({
       const updated =
         value === null
           ? await deleteCaseFact({ caseId: active.caseId, factName })
-          : await updateCaseFact({ caseId: active.caseId, factName, value });
+          : await updateCaseFact({ caseId: active.caseId, factName, value, origen });
       upsert(active.id, (c) => ({
         ...c,
         facts: updated.facts,

@@ -24,8 +24,11 @@ export interface ContextoPanel {
   };
   /** The advisor is answering: panels that write to the case wait. */
   ocupado: boolean;
-  /** Change a fact of the case (null deletes it); resolves to whether it was saved. */
-  cambiarDato: (nombre: string, valor: ValorDato) => Promise<boolean>;
+  /**
+   * Change a fact of the account (null deletes it); resolves to whether it was saved. `origen`: the document the
+   * value was read from (the fact keeps it as its source); without it, the user typed it.
+   */
+  cambiarDato: (nombre: string, valor: ValorDato, origen?: string) => Promise<boolean>;
   guardandoDato: string | null;
   errorCaso: string | null;
   /** The facts that belong to the areas' modules (shown in each area's Datos and Ajustes, not in «Lo que sé de ti › Datos»). */
@@ -61,7 +64,14 @@ export interface ContextoPanel {
   /** Figures the optimiser handed to the simulator for this conversation (null: none). */
   semillaSimulador: { id: number; seed: SimulatorSeed } | null;
   usarEnSimulador: (seed: SimulatorSeed) => void;
+  /** Figures an answer handed to the optimiser or to Autónomos for this conversation (null: none). */
+  semillaCalculo: { id: number; calculadora: CalculadoraConSemilla; cifras: Record<string, string> } | null;
+  /** Open the optimiser or Autónomos with these figures typed over the account (the boxes' text, «1500,5»). */
+  abrirConCifras: (calculadora: CalculadoraConSemilla, cifras: Record<string, string>) => void;
 }
+
+/** The calculators an answer can open with its figures, besides the simulator (which has its own seed). */
+export type CalculadoraConSemilla = "optimizador" | "autonomos";
 
 export interface PropsPanel {
   ctx: ContextoPanel;

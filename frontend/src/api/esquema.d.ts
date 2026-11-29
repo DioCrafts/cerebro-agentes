@@ -4569,6 +4569,8 @@ export interface components {
         };
         /** FactUpdateRequest */
         FactUpdateRequest: {
+            /** Origen */
+            origen?: string | null;
             /** Value */
             value: string | number | boolean;
         };

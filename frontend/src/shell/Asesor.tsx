@@ -23,7 +23,7 @@ import type { Ruta } from "../lib/rutas";
 import { navegar, rutaAHref, useRuta, volver } from "../lib/rutas";
 import { useTheme } from "../lib/theme";
 import { modulosActivos, panelesVisibles, rutaDePanel } from "../paneles/registro";
-import type { ContextoPanel, Insignias } from "../paneles/tipos";
+import type { CalculadoraConSemilla, ContextoPanel, Insignias } from "../paneles/tipos";
 import type { Comando, ItemNavegacion } from "../ui";
 import { BarraInferior, Button, CargandoTexto, Flash, HuecoBarraInferior, NavegacionLateral, PageLayout } from "../ui";
 import { CommentDiscussionIcon, MoonIcon, PlusIcon, SunIcon } from "../ui/iconos";
@@ -83,6 +83,9 @@ export function Asesor({ account }: { account?: AccountControls }) {
     conversationId: string;
     seed: SimulatorSeed;
   } | null>(null);
+  // Figures an answer hands to the optimiser or to Autónomos («Abrir en … con estas cifras»): that calculator is
+  // remounted with them, for the conversation the answer is in.
+  const [semillaCalculo, setSemillaCalculo] = useState<{ id: number; conversationId: string; calculadora: CalculadoraConSemilla; cifras: Record<string, string> } | null>(null);
   // «Calidad del asistente» unfolded (it stays folded until asked for, once per visit).
   const [calidadVisible, setCalidadVisible] = useState(false);
   // A question asked from Hoy while another conversation was open: it goes to a new conversation, sent once
@@ -93,6 +96,7 @@ export function Asesor({ account }: { account?: AccountControls }) {
   const consulta = useConsulta({
     alCambiarDeConversacion: () => {
       setSimulatorSeed(null);
+      setSemillaCalculo(null);
       setMenuOpen(false);
     },
     alPrepararAcciones: () => modulos.recargarAcciones(),
@@ -237,6 +241,12 @@ export function Asesor({ account }: { account?: AccountControls }) {
     usarEnSimulador: (seed) => {
       setSimulatorSeed((prev) => ({ id: (prev?.id ?? 0) + 1, conversationId: activeId, seed }));
       irAPanel("simulador");
+    },
+    semillaCalculo:
+      semillaCalculo?.conversationId === activeId ? { id: semillaCalculo.id, calculadora: semillaCalculo.calculadora, cifras: semillaCalculo.cifras } : null,
+    abrirConCifras: (calculadora, cifras) => {
+      setSemillaCalculo((prev) => ({ id: (prev?.id ?? 0) + 1, conversationId: activeId, calculadora, cifras }));
+      irAPanel(calculadora);
     },
   };
 
