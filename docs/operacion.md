@@ -837,6 +837,16 @@ Una fila por llamada en la tabla `llm_usage` de la misma base de datos SQLite qu
 de caché y escritos en caché, y el coste en USD. No se guarda ningún texto de la consulta ni de
 la respuesta.
 
+Desde la versión 2 de la migración `consumo`, cada fila lleva también el esfuerzo que pidió la llamada
+(`effort`: `low`, `high`… o vacío si el proveedor no tiene ese ajuste), lo que tardó en segundos (`duration_s`)
+y el turno al que pertenece (`turn_id`). El turno es un identificador aleatorio de 32 caracteres que se crea al
+entrar la pregunta (`contexto_consumo`, en la API de chat, el runner de evaluación, las tareas y el consejo) y
+que heredan todas las llamadas de esa pregunta, también las de los hilos que lanza y las de una capacidad que
+abre su propio bloque dentro del turno. El evento `agent_answer` de la auditoría del caso guarda el mismo
+`turn_id`. Cuando una llamada factura varias peticiones a la API, la duración va solo en la última fila, así
+que sumar las duraciones de un turno no cuenta dos veces la misma llamada. Las filas anteriores a la migración
+quedan con esas tres columnas vacías.
+
 Los tokens son los que devuelve la propia API. Si la API no los devuelve (pasa con algunos
 servidores locales, sobre todo en respuestas en streaming), la llamada se apunta igualmente, con
 los tokens y el coste vacíos.
@@ -902,7 +912,16 @@ Lo que conviene saber antes de fiarse de ellos:
 ```bash
 # Total y desglose por día, propósito, usuario y caso de los últimos 7 días, en JSON.
 uv run python -m asistente.plataforma.cli.consumo resumen --dias 7
+# Todas las llamadas de un turno (el turn_id del evento agent_answer), con sus totales, en JSON.
+uv run python -m asistente.plataforma.cli.consumo turno 3f2a…
 ```
+
+`consumo turno` responde a «por qué esta respuesta tardó 40 segundos y costó 0,30 €». Lista cada llamada en
+orden, con propósito, modelo, nivel, esfuerzo, si fue un reintento escalado, tokens, coste y duración, y suma
+por propósito y por modelo. `transcurrido_s` va del inicio de la primera llamada al final de la última;
+`total.duracion_s` suma lo que tardó cada una. Si la segunda es mucho mayor, hubo llamadas en paralelo (dos
+investigadores a la vez, por ejemplo); si es mucho menor, el turno pasó tiempo fuera del modelo, en
+herramientas o en el corpus.
 
 `GET /usage` (con la cabecera `X-API-Key` si `HACIENDA_API_KEY` está definida) devuelve los
 totales de hoy y de los últimos 30 días, en conjunto y por propósito, junto con los límites
@@ -912,8 +931,9 @@ quien lo opera.
 El resumen de la línea de órdenes trae además el desglose por modelo (`por_modelo`), y cada grupo
 dice qué parte del prompt salió de la caché (`proporcion_cache`), cuántas llamadas fueron por lotes
 (`llamadas_lote`) y cuántas fueron el reintento de una salida no válida en el nivel superior
-(`llamadas_escaladas`). La tabla `llm_usage` gana las columnas `tier`, `escalated`, `batch` y
-`cache_write_1h_tokens` al abrirse por primera vez (las filas anteriores quedan con `0` / vacío).
+(`llamadas_escaladas`), y `duracion_s` suma los segundos de las llamadas con duración registrada. La tabla
+`llm_usage` gana las columnas `tier`, `escalated`, `batch` y `cache_write_1h_tokens` al abrirse por primera vez
+(las filas anteriores quedan con `0` / vacío), y `effort`, `duration_s` y `turn_id` con la versión 2.
 
 ### Varios modelos según la tarea, caché y lotes
 

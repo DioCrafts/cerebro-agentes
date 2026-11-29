@@ -7,8 +7,10 @@ twice). This module:
 * records every call in ``llm_usage`` (same SQLite file as the cases) with the
   tokens the API reported and their cost according to a price table kept as
   DATA (``data/precios_llm.json``) — an unknown model or price gives a NULL
-  cost, never an estimate;
-* aggregates by day (Europe/Madrid), user, case and purpose;
+  cost, never an estimate — plus the effort requested, how long the call took
+  and the turn it belongs to;
+* aggregates by day (Europe/Madrid), user, case and purpose, and lays out one
+  whole turn (:meth:`ConsumoStore.resumen_turno`);
 * enforces optional limits (:class:`Presupuesto`) BEFORE each call;
 * provides :class:`MeteredProvider`, a wrapper with the ``LLMProvider``
   protocol that does the checking and the recording around any provider, and
@@ -37,7 +39,9 @@ from pathlib import Path
 import re
 import sqlite3
 from threading import Event, Lock, RLock
+import time as reloj
 from typing import Any, Literal
+import uuid
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -65,12 +69,14 @@ __all__ = [
     "anonimizar_consumo",
     "ConsumoStore",
     "ContextoConsumo",
+    "LlamadaRegistrada",
     "MeteredConversation",
     "MeteredProvider",
     "Precio",
     "Presupuesto",
     "PresupuestoAgotadoError",
     "ResumenConsumo",
+    "ResumenTurno",
     "TablaPrecios",
     "Tarifa",
     "TramoLargo",
@@ -82,6 +88,7 @@ __all__ = [
     "contexto_consumo",
     "hoy_madrid",
     "medir",
+    "nuevo_turno_id",
 ]
 
 PRECIOS_PATH = Path(__file__).resolve().parent / "data" / "precios_llm.json"
@@ -258,6 +265,9 @@ class Agregado(BaseModel):
     # Calls served by a batch API, and one-off retries of an invalid output on the next tier.
     llamadas_lote: int = 0
     llamadas_escaladas: int = 0
+    # Seconds spent in the calls whose duration was recorded (rows from before ``duration_s`` add nothing). Calls
+    # that ran in parallel add up, so for one turn this can exceed its wall-clock time (``ResumenTurno.transcurrido_s``).
+    duracion_s: float = 0.0
 
 
 class ResumenConsumo(BaseModel):
@@ -274,6 +284,51 @@ class ResumenConsumo(BaseModel):
     por_modelo: list[Agregado] = Field(default_factory=list)
 
 
+class LlamadaRegistrada(BaseModel):
+    """One row of the usage log, as :meth:`ConsumoStore.resumen_turno` lists it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # When the call ended (UTC); it started ``duracion_s`` earlier.
+    momento: datetime
+    proposito: str
+    proveedor: str
+    modelo: str
+    nivel: str | None = None
+    esfuerzo: str | None = None
+    escalada: bool = False
+    lote: bool = False
+    # None when the API reported no usage.
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    cache_read_tokens: int | None = None
+    cache_write_tokens: int | None = None
+    coste_usd: Decimal | None = None
+    duracion_s: float | None = None
+
+
+class ResumenTurno(BaseModel):
+    """Every model call of one turn: totals, breakdowns and the calls themselves, oldest first.
+
+    ``transcurrido_s`` runs from the start of the first call to the end of the last one (None when no call has a
+    duration); ``total.duracion_s`` adds the calls' own durations, so the two differ when calls overlapped (a team
+    of researchers) or when the turn spent time outside the model (tools, the corpus).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    turno_id: str
+    user_id: str | None = None
+    case_id: str | None = None
+    inicio: datetime | None = None
+    fin: datetime | None = None
+    transcurrido_s: float | None = None
+    total: Agregado
+    por_proposito: list[Agregado] = Field(default_factory=list)
+    por_modelo: list[Agregado] = Field(default_factory=list)
+    llamadas: list[LlamadaRegistrada] = Field(default_factory=list)
+
+
 class _Acumulador:
     def __init__(self, clave: str | None) -> None:
         self.clave = clave
@@ -283,6 +338,7 @@ class _Acumulador:
         self.escaladas = 0
         self.tokens = [0, 0, 0, 0]
         self.coste = Decimal(0)
+        self.duracion = 0.0
 
     def sumar(self, row: sqlite3.Row) -> None:
         self.llamadas += 1
@@ -294,6 +350,7 @@ class _Acumulador:
             self.sin_coste += 1
         else:
             self.coste += Decimal(str(row["cost_usd"]))
+        self.duracion += row["duration_s"] or 0.0
 
     def agregado(self) -> Agregado:
         prompt = self.tokens[0] + self.tokens[2] + self.tokens[3]
@@ -309,7 +366,35 @@ class _Acumulador:
             proporcion_cache=(Decimal(self.tokens[2]) / prompt).quantize(Decimal("0.0001")) if prompt else None,
             llamadas_lote=self.lote,
             llamadas_escaladas=self.escaladas,
+            duracion_s=round(self.duracion, 3),
         )
+
+
+def _ordenados(grupo: dict[str | None, _Acumulador]) -> list[Agregado]:
+    """The groups by cost (then calls), biggest first."""
+    agregados = [acumulador.agregado() for acumulador in grupo.values()]
+    agregados.sort(key=lambda item: (-item.coste_usd, -item.llamadas, item.clave or ""))
+    return agregados
+
+
+def _llamada_de(row: sqlite3.Row) -> LlamadaRegistrada:
+    coste = row["cost_usd"]
+    return LlamadaRegistrada(
+        momento=datetime.fromisoformat(row["ts"]),
+        proposito=row["purpose"],
+        proveedor=row["provider"],
+        modelo=row["model"],
+        nivel=row["tier"],
+        esfuerzo=row["effort"],
+        escalada=bool(row["escalated"]),
+        lote=bool(row["batch"]),
+        input_tokens=row["input_tokens"],
+        output_tokens=row["output_tokens"],
+        cache_read_tokens=row["cache_read_tokens"],
+        cache_write_tokens=row["cache_write_tokens"],
+        coste_usd=None if coste is None else Decimal(str(coste)),
+        duracion_s=row["duration_s"],
+    )
 
 
 _COLUMNAS_NUEVAS: tuple[tuple[str, str], ...] = (
@@ -317,6 +402,9 @@ _COLUMNAS_NUEVAS: tuple[tuple[str, str], ...] = (
     ("tier", "TEXT"),
     ("escalated", "INTEGER NOT NULL DEFAULT 0"),
     ("batch", "INTEGER NOT NULL DEFAULT 0"),
+    ("effort", "TEXT"),
+    ("duration_s", "REAL"),
+    ("turn_id", "TEXT"),
 )
 
 
@@ -351,11 +439,13 @@ class ConsumoStore:
                 )
                 """)
             self._conn.execute("CREATE INDEX IF NOT EXISTS idx_llm_usage_ts ON llm_usage(ts)")
-            # Columns added after the first release: routing tier, escalation, batch, 1-hour cache writes.
+            # Columns added after the first release: routing tier, escalation, batch, 1-hour cache writes; then the
+            # requested effort, the call's duration and its turn (migration 2 of ``consumo``).
             existentes = {row[1] for row in self._conn.execute("PRAGMA table_info(llm_usage)")}
             for columna, tipo in _COLUMNAS_NUEVAS:
                 if columna not in existentes:
                     self._conn.execute(f"ALTER TABLE llm_usage ADD COLUMN {columna} {tipo}")
+            self._conn.execute("CREATE INDEX IF NOT EXISTS idx_llm_usage_turn ON llm_usage(turn_id)")
 
     def close(self) -> None:
         with self._lock:
@@ -371,8 +461,15 @@ class ConsumoStore:
         user_id: str | None = None,
         case_id: str | None = None,
         ts: datetime | None = None,
+        turn_id: str | None = None,
+        effort: str | None = None,
+        duration_s: float | None = None,
     ) -> Decimal | None:
-        """Record one call and return its cost (None when unknown)."""
+        """Record one call and return its cost (None when unknown).
+
+        ``effort`` is the reasoning effort the call asked for (None: the provider's default or no such setting);
+        ``duration_s`` its wall-clock time; ``turn_id`` the turn it was made for (see :func:`contexto_consumo`).
+        """
         coste = calcular_coste(usage, self.precios())
         tokens: tuple[int | None, ...] = (
             (
@@ -388,8 +485,9 @@ class ConsumoStore:
         with self._lock, self._conn:
             self._conn.execute(
                 "INSERT INTO llm_usage (ts, user_id, case_id, purpose, provider, model, input_tokens, output_tokens,"
-                " cache_read_tokens, cache_write_tokens, cache_write_1h_tokens, cost_usd, tier, escalated, batch)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " cache_read_tokens, cache_write_tokens, cache_write_1h_tokens, cost_usd, tier, escalated, batch,"
+                " effort, duration_s, turn_id)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     _ts(ts or datetime.now(UTC)),
                     user_id,
@@ -402,6 +500,9 @@ class ConsumoStore:
                     usage.tier or None,
                     int(usage.escalated),
                     int(usage.batch),
+                    effort or None,
+                    None if duration_s is None else round(duration_s, 3),
+                    turn_id,
                 ),
             )
         return coste
@@ -454,14 +555,45 @@ class ConsumoStore:
                 grupo.setdefault(clave, _Acumulador(clave)).sumar(row)
         resumen = ResumenConsumo(desde=desde, hasta=hasta, total=total.agregado())
         for dimension, grupo in grupos.items():
-            agregados = [acumulador.agregado() for acumulador in grupo.values()]
             # Days in order; everything else by cost (then calls), biggest first.
             if dimension == "dia":
-                agregados.sort(key=lambda item: item.clave or "")
+                agregados = sorted((a.agregado() for a in grupo.values()), key=lambda item: item.clave or "")
             else:
-                agregados.sort(key=lambda item: (-item.coste_usd, -item.llamadas, item.clave or ""))
+                agregados = _ordenados(grupo)
             setattr(resumen, _CAMPO[dimension], agregados)
         return resumen
+
+    def resumen_turno(self, turno_id: str) -> ResumenTurno | None:
+        """Every call recorded for one turn (``turn_id``), with its totals; None when the log has none."""
+        with self._lock:
+            filas = self._conn.execute(
+                "SELECT * FROM llm_usage WHERE turn_id = ? ORDER BY ts, id", (turno_id,)
+            ).fetchall()
+        if not filas:
+            return None
+        total = _Acumulador(None)
+        por_proposito: dict[str | None, _Acumulador] = {}
+        por_modelo: dict[str | None, _Acumulador] = {}
+        for row in filas:
+            total.sumar(row)
+            por_proposito.setdefault(row["purpose"], _Acumulador(row["purpose"])).sumar(row)
+            por_modelo.setdefault(row["model"], _Acumulador(row["model"])).sumar(row)
+        llamadas = [_llamada_de(row) for row in filas]
+        medidas = [llamada for llamada in llamadas if llamada.duracion_s is not None]
+        inicio = min((ll.momento - timedelta(seconds=ll.duracion_s or 0.0) for ll in medidas), default=None)
+        fin = max((ll.momento for ll in medidas), default=None)
+        return ResumenTurno(
+            turno_id=turno_id,
+            user_id=next((row["user_id"] for row in filas if row["user_id"] is not None), None),
+            case_id=next((row["case_id"] for row in filas if row["case_id"] is not None), None),
+            inicio=inicio,
+            fin=fin,
+            transcurrido_s=None if inicio is None or fin is None else round((fin - inicio).total_seconds(), 3),
+            total=total.agregado(),
+            por_proposito=_ordenados(por_proposito),
+            por_modelo=_ordenados(por_modelo),
+            llamadas=llamadas,
+        )
 
 
 _CAMPO: dict[Dimension, str] = {
@@ -642,17 +774,24 @@ class TurnoCanceladoError(BaseException):
     """
 
 
+def nuevo_turno_id() -> str:
+    """A fresh turn id: random, so it says nothing about the user or the question."""
+    return uuid.uuid4().hex
+
+
 @dataclass
 class ContextoConsumo:
-    """Who a question is for, how many model calls it has made so far and whether it was cancelled.
+    """Who a question is for, which turn it is, how many model calls it has made so far and whether it was cancelled.
 
-    ``cancelacion`` is the question's cancellation token: once set, every metered call made for the question
-    raises :class:`TurnoCanceladoError` before it starts (the threads it fans out to share the same context
-    object, so they stop too).
+    ``turno_id`` goes into every row of ``llm_usage`` the question writes, so one turn's calls can be read back
+    together (:meth:`ConsumoStore.resumen_turno`). ``cancelacion`` is the question's cancellation token: once set,
+    every metered call made for the question raises :class:`TurnoCanceladoError` before it starts (the threads it
+    fans out to share the same context object, so they stop too).
     """
 
     user_id: str | None = None
     case_id: str | None = None
+    turno_id: str | None = None
     llamadas: int = 0
     cancelacion: Event | None = field(default=None, repr=False, compare=False)
     _lock: Lock = field(default_factory=Lock, repr=False, compare=False)
@@ -670,20 +809,31 @@ _CAPTURA: ContextVar[list[Usage] | None] = ContextVar("consumo_captura", default
 
 @contextmanager
 def contexto_consumo(
-    *, user_id: str | None = None, case_id: str | None = None, cancelacion: Event | None = None
+    *,
+    user_id: str | None = None,
+    case_id: str | None = None,
+    cancelacion: Event | None = None,
+    turno_id: str | None = None,
 ) -> Generator[ContextoConsumo]:
     """Attribute the model calls made inside the block to one user question.
 
     For providers that live longer than a question (the API builds its agent
     once): every :class:`MeteredProvider` call made inside the block is recorded
-    with this user / case and counted against the per-question cap. It is a
-    context variable: code that fans out to threads must run them inside a copy
+    with this user / case / turn and counted against the per-question cap. It is
+    a context variable: code that fans out to threads must run them inside a copy
     of the context (``contextvars.copy_context()``) or their calls are recorded
-    without user / case and outside the cap.
+    without user / case / turn and outside the cap.
 
-    ``cancelacion`` is the question's cancellation token (see :class:`ContextoConsumo`).
+    The block is one turn: its id is ``turno_id``, else the enclosing block's (a
+    capability that opens its own block inside a chat turn stays in that turn),
+    else a new one (:func:`nuevo_turno_id`). The entry points open the block
+    (the chat API, the evaluation runner), so the agent loops and the brain never
+    carry the id. ``cancelacion`` is the question's cancellation token (see
+    :class:`ContextoConsumo`).
     """
-    contexto = ContextoConsumo(user_id=user_id, case_id=case_id, cancelacion=cancelacion)
+    exterior = _CONTEXTO.get()
+    turno = turno_id or (exterior.turno_id if exterior is not None else None) or nuevo_turno_id()
+    contexto = ContextoConsumo(user_id=user_id, case_id=case_id, turno_id=turno, cancelacion=cancelacion)
     token = _CONTEXTO.set(contexto)
     try:
         yield contexto
@@ -737,18 +887,31 @@ def _instalar_captura(provider: Any) -> None:
 # --- Metering wrapper ---------------------------------------------------------
 
 
+@dataclass(frozen=True)
+class _Destino:
+    """Who and which turn one metered call is recorded for, read once when the call starts."""
+
+    user_id: str | None
+    case_id: str | None
+    turno_id: str | None
+
+
 class MeteredProvider:
     """An ``LLMProvider`` that checks the budget before each call and records it after.
 
     Results (and exceptions) are exactly those of the wrapped provider; the only
     added behaviour is :class:`PresupuestoAgotadoError` when a limit is reached.
 
-    ``user_id`` / ``case_id`` and the per-question call count come from the
-    active :func:`contexto_consumo` when there is one. Without it they come from
-    this wrapper: build one wrapper per question, or pass ``compartido=True``
-    for a long-lived wrapper, in which case calls made outside a context are
-    recorded without user / case and are not subject to the per-question cap
-    (a counter that never resets would end up blocking every call).
+    ``user_id`` / ``case_id`` / the turn and the per-question call count come
+    from the active :func:`contexto_consumo` when there is one. Without it they
+    come from this wrapper: build one wrapper per question (it is one turn), or
+    pass ``compartido=True`` for a long-lived wrapper, in which case calls made
+    outside a context are recorded without user / case / turn and are not subject
+    to the per-question cap (a counter that never resets would end up blocking
+    every call).
+
+    Each row also gets the effort the served provider was asked for and the
+    call's wall-clock time.
 
     Routing: the purpose picks the model through the routing table
     (:mod:`asistente.nucleo.agent.enrutado`); with no routing setting it is the
@@ -774,7 +937,9 @@ class MeteredProvider:
         self._store = store
         self._presupuesto = presupuesto
         self._compartido = compartido
-        self._propio = _contexto or ContextoConsumo(user_id=user_id, case_id=case_id)
+        self._propio = _contexto or ContextoConsumo(
+            user_id=user_id, case_id=case_id, turno_id=None if compartido else nuevo_turno_id()
+        )
         self._avisados: set[str] = set()
         self._escalado = _escalado
         self.purpose = purpose
@@ -841,11 +1006,18 @@ class MeteredProvider:
         return None if ruta is None else self._hermano(self.purpose, ruta=ruta, escalado=True)
 
     def nueva_pregunta(self, *, user_id: str | None = None, case_id: str | None = None) -> None:
-        """Start counting a new question on this wrapper (when no :func:`contexto_consumo` is used)."""
+        """Start counting a new question (a new turn) on this wrapper (when no :func:`contexto_consumo` is used)."""
         with self._propio._lock:
             self._propio.user_id = user_id
             self._propio.case_id = case_id
+            self._propio.turno_id = nuevo_turno_id()
             self._propio.llamadas = 0
+
+    @property
+    def effort(self) -> str | None:
+        """The reasoning effort the served provider asks for; None when it has no such setting."""
+        effort = getattr(self._provider, "effort", None)
+        return effort if isinstance(effort, str) and effort else None
 
     def _contexto_activo(self) -> tuple[ContextoConsumo, bool]:
         """The context to charge and whether its call count is per question."""
@@ -876,7 +1048,13 @@ class MeteredProvider:
             tier=usage.tier or self.ruta.nivel,
         )
         try:
-            return self._store.registrar(etiquetada, user_id=contexto.user_id, case_id=contexto.case_id)
+            return self._store.registrar(
+                etiquetada,
+                user_id=contexto.user_id,
+                case_id=contexto.case_id,
+                turn_id=contexto.turno_id,
+                effort=self.effort,
+            )
         except Exception:  # bookkeeping never breaks the work it measures
             logger.warning("could not record LLM usage", exc_info=True)
             return None
@@ -886,29 +1064,35 @@ class MeteredProvider:
         # A cancelled question makes no further call (nothing is spent on an answer nobody will read).
         contexto.comprobar_cancelacion()
         with contexto._lock:
-            user_id, case_id = contexto.user_id, contexto.case_id
+            user_id, case_id, turno_id = contexto.user_id, contexto.case_id, contexto.turno_id
             if self._presupuesto is not None:
                 self._presupuesto.comprobar(user_id, case_id, llamadas_en_pregunta=contexto.llamadas if cuenta else 0)
             contexto.llamadas += 1
+        destino = _Destino(user_id=user_id, case_id=case_id, turno_id=turno_id)
         captura: list[Usage] = []
         token = _CAPTURA.set(captura)
+        inicio = reloj.perf_counter()
         try:
             resultado = llamada()
         except BaseException:
             _CAPTURA.reset(token)
             # A failed call may still have billed requests (e.g. the first of two).
-            self._registrar(captura, user_id, case_id)
+            self._registrar(captura, destino, reloj.perf_counter() - inicio)
             raise
+        duracion = reloj.perf_counter() - inicio
         _CAPTURA.reset(token)
         if not captura:
             usage = usage_de(resultado) if usage_de is not None else None
             # The call happened even if nobody said how big it was.
             captura.append(usage or Usage(provider=self.name, model=self.model, reported=False))
-        self._registrar(captura, user_id, case_id)
+        self._registrar(captura, destino, duracion)
         return resultado
 
-    def _registrar(self, usages: list[Usage], user_id: str | None, case_id: str | None) -> None:
-        for usage in usages:
+    def _registrar(self, usages: list[Usage], destino: _Destino, duracion: float) -> None:
+        """Record the requests one call billed. The call's duration goes on its LAST row only (the others get
+        None), so adding up the durations of a turn never counts a call twice."""
+        effort = self.effort
+        for indice, usage in enumerate(usages):
             etiquetada = replace(
                 usage,
                 purpose=self.purpose,
@@ -916,7 +1100,14 @@ class MeteredProvider:
                 escalated=usage.escalated or self._escalado,
             )
             try:
-                coste = self._store.registrar(etiquetada, user_id=user_id, case_id=case_id)
+                coste = self._store.registrar(
+                    etiquetada,
+                    user_id=destino.user_id,
+                    case_id=destino.case_id,
+                    turn_id=destino.turno_id,
+                    effort=effort,
+                    duration_s=duracion if indice == len(usages) - 1 else None,
+                )
             except Exception:  # the answer is already paid for: never lose it over bookkeeping
                 logger.warning("could not record LLM usage", exc_info=True)
                 continue

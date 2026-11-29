@@ -33,8 +33,11 @@ No se guarda nada nuevo en producción. La trayectoria se construye a partir de 
   `eval:<ejecución>:<caso>:<repetición>` que pone el runner. Abre la base en solo lectura. El runner la usa para
   rellenar `Ejecucion.llamadas` en cada caso, así que las aserciones de `modelos` se miden en las pasadas con modelo.
 
-`llm_usage` no registra ni el esfuerzo ni la duración de cada llamada ni un identificador de turno. Esos campos quedan
-vacíos hasta que `plataforma/ops/consumo.py` los guarde, y la aserción que los necesita sale «sin medir».
+`llm_usage` guarda el esfuerzo (`effort`) y la duración (`duration_s`) de cada llamada y el turno al que pertenece
+(`turn_id`), así que `llamadas_de_consumo` rellena `esfuerzo` y `duracion_s`. En una base anterior a la versión 2 de la
+migración `consumo`, o en una fila escrita sin ellos, quedan vacíos y la aserción que los necesita sale «sin medir».
+`desde_auditoria` toma como `turno` el `turn_id` del evento, que es la clave de las llamadas de ese turno real en
+`llm_usage` (`ConsumoStore.resumen_turno`, o `python -m asistente.plataforma.cli.consumo turno <id>`).
 
 ## Aserciones
 
@@ -196,9 +199,3 @@ uv run python -m asistente.nucleo.evaluacion.reproduccion grabar informe.json --
 Cada grabación espera lo que sus aserciones dan en ese momento, así que hay que revisarla antes de versionarla. Un
 informe con casos reales no se graba en el repositorio. La trayectoria de un turno real, sacada con `desde_auditoria`,
 se enmascara antes (`redaccion.py`) y, como cualquier caso real, vive en la base privada.
-
-## Lo que falta fuera de esta área
-
-- `llm_usage` (`plataforma/ops/consumo.py`) necesita la duración y el identificador de turno, como pide la auditoría,
-  y el esfuerzo de cada llamada (hoy solo guarda el nivel). `llamadas_de_consumo` ya lee columnas `duration_s` y
-  `effort` si existen.

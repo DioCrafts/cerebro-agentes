@@ -78,9 +78,13 @@ def test_the_session_cost_is_exactly_what_the_usage_log_recorded(db: str, provee
     conn = sqlite3.connect(db)
     try:
         propositos = {f[0] for f in conn.execute("SELECT DISTINCT purpose FROM llm_usage WHERE case_id = 'c1'")}
+        turnos = conn.execute("SELECT turn_id, duration_s FROM llm_usage WHERE case_id = 'c1'").fetchall()
     finally:
         conn.close()
     assert "consejo:expediente" in propositos and "consejo:presidente" in propositos
+    # The session's own store writes the turn and the duration too: the whole session is one turn.
+    assert len({turno for turno, _ in turnos}) == 1 and turnos[0][0] is not None
+    assert all(duracion is not None for _, duracion in turnos)
     assert any(p.startswith("consejo:miembro:") for p in propositos)
     assert NotificationStore(db).list("c1")[0].title == "Dictamen del consejo listo"
 
