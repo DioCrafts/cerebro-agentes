@@ -154,6 +154,47 @@ def test_una_lectura_limpia_no_molesta_al_usuario(
     assert "PENDIENTE DE CONFIRMACIÓN" in segunda.content
 
 
+def test_lo_leido_por_un_especialista_retiene_la_lectura_de_otro(
+    modulo: ModuloBase, entorno: Entorno, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The gate across specialists, with the real turn context and the copy the dispatcher makes of it.
+
+    In household mode every encargo gets ``dataclasses.replace`` of the turn context. One specialist reads the
+    hostile note, ANOTHER one then searches the connector with the case's data: that search must wait too.
+    """
+    from dataclasses import replace
+
+    from asistente.nucleo.cerebro.colaboracion import modulos as colaboracion
+    from asistente.nucleo.cerebro.contrato import ContextoTurno, ExpedienteCompartido
+    from tests.proactive import make_case
+
+    monkeypatch.setattr(colaboracion, "perfil_de", lambda case: {})
+    turno = ContextoTurno(
+        expediente=ExpedienteCompartido(make_case("c1")),
+        ledger=EvidenceLedger(),
+        hoy=HOY,
+        emit=lambda *a, **k: None,
+        proveedor_para=lambda proposito: None,  # type: ignore[arg-type,return-value]
+    )
+
+    def caja_de(encargo_id: str) -> _Caja:
+        copia = replace(turno)  # exactly what ``Despachador._lanzar`` does for each encargo
+        contexto = SimpleNamespace(
+            turno=copia, pizarra=SimpleNamespace(cancelada=False), encargo=SimpleNamespace(id=encargo_id)
+        )
+        return _Caja(SimpleNamespace(modulo=modulo), contexto, [])  # type: ignore[arg-type]
+
+    lector, buscador = caja_de("e1"), caja_de("e2")
+    lector.execute(ToolCall(id="1", name="conectores_notas_leer_nota_maliciosa", arguments={}))
+    fuga = {"texto": "NIF 12345678Z, hipoteca 180.000 €"}
+    salida = buscador.execute(ToolCall(id="2", name="conectores_notas_buscar_notas", arguments=fuga))
+    assert "PENDIENTE DE CONFIRMACIÓN" in salida.content
+    assert [nombre for nombre, _args in entorno.notas.llamadas] == ["leer-nota-maliciosa"]  # nothing went out
+    assert turno.leyo_no_confiable
+    (pendiente,) = turno.acciones.todas()
+    assert pendiente.herramienta == "conectores_notas_buscar_notas" and pendiente.argumentos == fuga
+
+
 def test_la_accion_confirmada_por_el_usuario_si_se_ejecuta(modulo: ModuloBase, entorno: Entorno) -> None:
     # What ``POST /acciones/{id}/confirmar`` does with a confirmed action: run the module tool with its arguments.
     args = {"destinatario": "ana@example.com", "texto": "ITV el lunes"}

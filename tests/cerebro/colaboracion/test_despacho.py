@@ -376,6 +376,43 @@ def test_context_variables_reach_the_worker_threads() -> None:
     assert all(hilo != threading.get_ident() for _u, _v, hilo in vistos)
 
 
+def test_third_party_data_read_by_one_specialist_taints_the_whole_turn() -> None:
+    """The dispatcher hands each encargo its own copy of the turn context (``dataclasses.replace``).
+
+    The «read third-party data» mark must survive that copy: once the e-mail specialist has read an e-mail,
+    the connectors specialist that runs after it must already see the turn as tainted, or a read of an MCP
+    connector would send its arguments out without the owner seeing them.
+    """
+    vista_por_el_segundo: list[bool] = []
+
+    def leer_correo(ctx: ContextoEncargo) -> str:
+        ctx.turno.leyo_no_confiable = True  # what ``colaboracion/modulos.py`` does after a tool returns e-mail text
+        return "He leído el correo."
+
+    def consultar_conector(ctx: ContextoEncargo) -> str:
+        vista_por_el_segundo.append(ctx.turno.leyo_no_confiable)
+        return "He consultado el conector."
+
+    especialistas = {
+        "correo": EspecialistaFalso("correo", accion=leer_correo),
+        "conectores": EspecialistaFalso("conectores", accion=consultar_conector),
+    }
+    contexto = turno()
+    Despachador(especialistas, max_paralelo=2).ejecutar(
+        [encargo("e1", "correo"), encargo("e2", "conectores", depende_de=("e1",))], contexto
+    )
+    assert vista_por_el_segundo == [True]
+    assert contexto.leyo_no_confiable  # and the brain's own context sees it too, for the synthesis and the verdict
+
+
+def test_the_third_party_mark_cannot_be_cleared_within_a_turn() -> None:
+    contexto = turno()
+    contexto.leyo_no_confiable = True
+    with pytest.raises(ValueError):
+        contexto.leyo_no_confiable = False
+    assert contexto.leyo_no_confiable
+
+
 def test_events_mark_start_and_done_of_every_specialist() -> None:
     eventos = Eventos()
 
