@@ -5,7 +5,11 @@ import App from './App.tsx'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { iniciarPwa } from './lib/pwa'
 import { precargarAlArrancar } from './shell/precargas'
+import { redirigirEnlaceAntiguo } from './shell/redirecciones'
 import { ProveedorUI } from './ui'
+
+// Old links (`/?panel=<id>`, push notices already sent) go to their new place before anything reads the URL.
+redirigirEnlaceAntiguo()
 
 // Installable app: service worker (production builds) and the install prompt.
 iniciarPwa()

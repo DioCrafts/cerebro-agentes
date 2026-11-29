@@ -58,7 +58,7 @@ Las notificaciones push ya enviadas y los accesos directos de la app instalada l
 
 | `?panel=` | Dirección nueva |
 |---|---|
-| `avisos` | `/hoy` |
+| `avisos` | `/hoy` (la hoja «Todos los avisos» sigue en `/hoy/avisos`) |
 | `modulos` | `/areas` (con `?correo=` de vuelta de Google, `/tu/conexiones`) |
 | `expediente` | `/tu/lo-que-se/datos` |
 | `preferencias` | `/tu/lo-que-se/preferencias` |

@@ -29,10 +29,9 @@ function pintar(extra: Partial<Parameters<typeof Portada>[0]> = {}) {
   const props = {
     onPick: vi.fn(),
     onAbrir: vi.fn(),
+    onIrAAreas: vi.fn(),
     paneles: REGISTRO,
     modulos: null,
-    avisosSinLeer: 0,
-    accionesPendientes: 0,
     ...extra,
   };
   render(<Portada {...props} />);
@@ -73,23 +72,22 @@ describe("Portada", () => {
   it("un área con todos sus módulos apagados lleva a activarla en vez de proponer preguntas", async () => {
     const { onAbrir } = pintar({ modulos: [modulo("luz", false), modulo("hipoteca", false), modulo("caducidades", false)] });
     const casa = tarjeta("Casa y suministros");
-    expect(within(casa).getByText("Desactivada")).toBeInTheDocument();
+    expect(within(casa).getByText("Apagada")).toBeInTheDocument();
     expect(within(casa).queryByRole("button", { name: /luz/ })).not.toBeInTheDocument();
-    await userEvent.click(within(casa).getByRole("button", { name: "Activar en Áreas" }));
-    expect(onAbrir).toHaveBeenCalledWith("modulos");
+    await userEvent.click(within(casa).getByRole("button", { name: "Encender en Ajustes" }));
+    expect(onAbrir).toHaveBeenCalledWith("ajustes-casa");
   });
 
-  it("enseña lo pendiente solo cuando hay algo", async () => {
-    const { onAbrir } = pintar({ avisosSinLeer: 2, accionesPendientes: 1 });
-    const pendiente = screen.getByRole("region", { name: "Pendiente para ti" });
-    expect(within(pendiente).getByText("Tienes 2 avisos sin leer")).toBeInTheDocument();
-    await userEvent.click(within(pendiente).getByRole("button", { name: "Revisar" }));
-    expect(onAbrir).toHaveBeenCalledWith("modulos");
+  it("lleva a Áreas desde la cabecera de la lista", async () => {
+    const { onIrAAreas } = pintar();
+    await userEvent.click(screen.getByRole("button", { name: "Ir a Áreas" }));
+    expect(onIrAAreas).toHaveBeenCalled();
   });
 
-  it("sin nada pendiente no hay sección de pendientes", () => {
-    pintar();
-    expect(screen.queryByRole("region", { name: "Pendiente para ti" })).not.toBeInTheDocument();
+  it("en Hoy va sin saludo, porque Hoy tiene su propia cabecera", () => {
+    pintar({ saludo: false });
+    expect(screen.queryByRole("heading", { name: "¿En qué te ayudo hoy?" })).not.toBeInTheDocument();
+    expect(tarjeta("Impuestos y trámites")).toBeInTheDocument();
   });
 });
 

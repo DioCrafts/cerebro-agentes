@@ -53,9 +53,16 @@ self.addEventListener("message", (event) => {
   if (event.data && event.data.tipo === "ACTUALIZAR") self.skipWaiting();
 });
 
-/** The app's start page: the scope itself or index.html, with any query (`?panel=…`). */
+// The app's own places (docs/ui/arbol-navegacion.md): every one is index.html, also offline.
+const RUTAS_APP = ["hoy", "c", "encargos", "areas", "tu"];
+
+/** The app's start page or one of its places: the scope itself, index.html or /hoy, /c/…, with any query. */
 function esInicio(url) {
-  return url.origin === BASE.origin && (url.pathname === BASE.pathname || url.href.split("?")[0] === INICIO);
+  if (url.origin !== BASE.origin) return false;
+  if (url.pathname === BASE.pathname || url.href.split("?")[0] === INICIO) return true;
+  if (!url.pathname.startsWith(BASE.pathname)) return false;
+  const primero = url.pathname.slice(BASE.pathname.length).split("/")[0];
+  return RUTAS_APP.includes(primero);
 }
 
 self.addEventListener("fetch", (event) => {
@@ -93,7 +100,7 @@ self.addEventListener("push", (event) => {
   }
   const titulo = typeof datos.titulo === "string" ? datos.titulo.slice(0, 80) : "Cerebro";
   const cuerpo = typeof datos.cuerpo === "string" ? datos.cuerpo.slice(0, 160) : "Tienes un aviso nuevo: abre la app";
-  const destino = (typeof datos.url === "string" && mismoOrigen(datos.url)) || new URL("?panel=avisos", BASE).href;
+  const destino = (typeof datos.url === "string" && mismoOrigen(datos.url)) || new URL("hoy", BASE).href;
   event.waitUntil(
     self.registration.showNotification(titulo, {
       body: cuerpo,

@@ -98,6 +98,15 @@ export function informe(r) {
   s.push(`- Claro: ${p.fueraClaro.slice(0, 20).map(([h, n]) => `\`${h}\` ×${n}`).join(", ")}`);
   s.push(`- Oscuro: ${p.fueraOscuro.slice(0, 20).map(([h, n]) => `\`${h}\` ×${n}`).join(", ")}`, "");
 
+  const conDestinos = r.contextos.filter((c) => c.navegacion?.destinosEnPantalla);
+  if (conDestinos.length) {
+    s.push("## Destinos de la navegación a la vista", "", "Con la página arriba del todo y sin desplazar nada: el enlace entero dentro del viewport, sin nada encima y con el tamaño mínimo (44 px en móvil, 24 px en escritorio).", "");
+    const filas = conDestinos.flatMap((c) =>
+      c.navegacion.destinosEnPantalla.destinos.map((d) => [c.viewport, c.tema, d.id, d.dentro ? "sí" : "no", d.alcanzable ? "sí" : "no", `${d.ancho}×${d.alto}`]),
+    );
+    s.push(tabla(["Viewport", "Tema", "Destino", "Dentro", "Sin tapar", "Tamaño (px)"], filas), "");
+  }
+
   s.push("## Flujos: clics, campos y pasos", "");
   const filasFlujo = [];
   for (const c of r.contextos.filter((x) => x.tema === "claro")) {

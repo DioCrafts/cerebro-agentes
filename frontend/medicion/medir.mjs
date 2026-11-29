@@ -50,15 +50,39 @@ const TEMAS = ["claro", "oscuro"];
 
 // Selectores de la UI. Se aceptan los de la UI anterior y los de la UI con Primer, para que la misma medición
 // valga antes y después: el botón de enviar se llamaba «Enviar» y ahora «Preguntar»; el de parar, «Detener la
-// respuesta» y ahora «Detener»; la barra «Herramientas» con botones pasa a las pestañas «Secciones» con enlaces.
+// respuesta» y ahora «Detener». Desde la fase 2 del rediseño (docs/ui/arbol-navegacion.md) no hay pestañas ni
+// «Más»: la navegación son cinco destinos (`nav[aria-label="Destinos"] a[data-destino=…]`, barra lateral en
+// escritorio y barra inferior en móvil) y cada panel vive dentro de uno, detrás de un enlace `a[data-panel=…]`.
 const ENVIAR = { name: /^(Enviar|Preguntar)$/ };
 const DETENER = { name: /^(Detener la respuesta|Detener)$/ };
-const NAV = 'nav[aria-label="Secciones"]';
-const BOTON_MAS = `${NAV} button[aria-haspopup]`;
-const ENLACE_PANEL = (id) => `${NAV} a[data-panel="${id}"]`;
+const NAV = 'nav[aria-label="Destinos"]';
+const DESTINO = (id) => `${NAV} a[data-destino="${id}"]:visible`;
+const ENLACE_PANEL = (id) => `main a[data-panel="${id}"]:visible`;
 // Un panel abierto: una hoja lateral (diálogo modal visible) o una página en la columna principal.
 const HOJA_VISIBLE = "[role=dialog][aria-modal=true]:visible";
 const PAGINA_VISIBLE = "main [data-ranura]:not([hidden])";
+const DESTINOS = ["hoy", "preguntar", "encargos", "areas", "tu"];
+
+// Los mismos paneles que medía la UI de pestañas, con el camino que sigue una persona para llegar a cada uno ahora
+// (destino, enlaces dentro de él) y su dirección propia para Lighthouse. «modulos» (la página «Áreas» de antes) se
+// mide como los Ajustes de Impuestos y trámites, que montan el mismo componente.
+const PANELES = {
+  avisos: { url: "/hoy/avisos", pasos: [DESTINO("hoy"), ENLACE_PANEL("avisos")] },
+  modulos: { url: "/areas/impuestos/ajustes", pasos: [DESTINO("areas"), ENLACE_PANEL("ajustes-impuestos")], ranura: "ajustes-impuestos" },
+  expediente: { url: "/tu/lo-que-se/datos", pasos: [DESTINO("tu")] },
+  planificar: { url: "/areas/dinero/calcular/planificar", pasos: [DESTINO("areas"), 'main a[data-area="dinero"]', ENLACE_PANEL("planificar")] },
+  simulador: { url: "/areas/impuestos/calcular/simulador", pasos: [DESTINO("areas"), 'main a[data-area="impuestos"]', ENLACE_PANEL("simulador")] },
+  autonomos: { url: "/areas/impuestos/calcular/autonomos", pasos: [DESTINO("areas"), 'main a[data-area="impuestos"]', ENLACE_PANEL("autonomos")] },
+  optimizador: { url: "/areas/impuestos/calcular/optimizador", pasos: [DESTINO("areas"), 'main a[data-area="impuestos"]', ENLACE_PANEL("optimizador")] },
+  investigar: { url: "/encargos/investigar", pasos: [DESTINO("encargos"), ENLACE_PANEL("investigar")] },
+  consejo: { url: "/encargos/consejo", pasos: [DESTINO("encargos"), ENLACE_PANEL("consejo")] },
+  tareas: { url: "/encargos/tareas", pasos: [DESTINO("encargos"), ENLACE_PANEL("tareas")] },
+  navegador: { url: "/encargos/navegador", pasos: [DESTINO("encargos"), ENLACE_PANEL("navegador")] },
+  preferencias: { url: "/tu/lo-que-se/preferencias", pasos: [DESTINO("tu"), ENLACE_PANEL("preferencias")] },
+  recuerdos: { url: "/tu/lo-que-se/recuerdos", pasos: [DESTINO("tu"), ENLACE_PANEL("recuerdos")] },
+  movil: { url: "/tu/avisos", pasos: [DESTINO("tu"), ENLACE_PANEL("movil")] },
+  revision: { url: "/tu/calidad", pasos: [DESTINO("tu"), ENLACE_PANEL("revision"), 'main button:has-text("Mostrar la revisión de errores")'] },
+};
 
 const PREGUNTA = "¿Tengo que hacer la declaración de la renta si gano 34.000 € con un solo pagador?";
 const log = (...a) => console.log(`[medir ${new Date().toISOString().slice(11, 19)}]`, ...a);
@@ -306,25 +330,22 @@ async function preguntar(page, contexto) {
   await medirPantalla(page, contexto, "conversacion", { foco: contexto.tema === "claro" });
 }
 
-/** Abre un panel como lo haría una persona: su pestaña o, si no está a la vista, «Más». */
+/** Abre un panel como lo haría una persona: su destino en la navegación y los enlaces que llevan a él. */
 async function abrirPanel(page, id, c) {
-  const directo = page.locator(ENLACE_PANEL(id)).first();
-  if (await directo.isVisible().catch(() => false)) {
-    await clic(page, directo, c, `Pulsar la pestaña del panel «${id}»`);
-  } else {
-    const mas = page.locator(BOTON_MAS).first();
-    if (!(await mas.isVisible().catch(() => false))) return null;
-    await clic(page, mas, c, "Abrir «Más»");
-    await page.locator("[role=menu]").waitFor();
-    const item = page.locator(`[role=menu] [data-panel="${id}"]`);
-    if (!(await item.count())) {
-      // El panel no se ofrece ahora (p. ej. depende de una respuesta del servicio que falta).
-      await page.keyboard.press("Escape");
+  const camino = PANELES[id];
+  if (!camino) return null;
+  for (const [i, paso] of camino.pasos.entries()) {
+    const objetivo = page.locator(paso).first();
+    // El enlace puede tardar un poco en aparecer (la página del destino se pinta al llegar).
+    if (!(await objetivo.waitFor({ timeout: 3000 }).then(() => true, () => false))) {
+      // El panel no se ofrece ahora (un módulo apagado, una función que el servicio no tiene).
       return null;
     }
-    await clic(page, item.first(), c, `Elegir «${id}» en el menú`);
+    // Si el destino ya abre el panel (Tú abre «Datos»), no hace falta seguir.
+    if (i > 0 && (await page.locator(`main [data-ranura="${camino.ranura ?? id}"]:not([hidden])`).isVisible().catch(() => false))) break;
+    await clic(page, objetivo, c, i === 0 ? `Ir al destino del panel «${id}»` : `Pulsar el enlace hacia «${id}»`);
   }
-  const panel = await panelAbierto(page, id);
+  const panel = await panelAbierto(page, camino.ranura ?? id);
   // El código del panel se descarga la primera vez (React.lazy): se espera a que llegue, no a sus datos.
   await page
     .waitForFunction(() => !document.querySelector("[data-cargando-codigo]"), null, { timeout: 10000 })
@@ -352,39 +373,56 @@ async function cerrarPanel(page) {
     }
     await page.locator(HOJA_VISIBLE).first().waitFor({ state: "detached", timeout: 5000 }).catch(() => undefined);
   } else if (await page.locator(PAGINA_VISIBLE).count()) {
-    // Una página se cierra volviendo a la pestaña «Conversación», como en GitHub.
-    await page.locator(ENLACE_PANEL("conversacion")).first().click();
+    // Una página se deja volviendo a la conversación (antes, la pestaña «Conversación»; ahora, el destino «Preguntar»).
+    await page.locator(DESTINO("preguntar")).first().click();
     await page.locator(PAGINA_VISIBLE).first().waitFor({ state: "hidden", timeout: 5000 }).catch(() => undefined);
   }
   await page.waitForTimeout(150);
 }
 
-async function panelesOfrecidos(page) {
-  // Las pestañas a la vista (la lista oculta que mide lo que cabe no tiene enlaces) menos «Conversación».
-  const enBarra = (await page.locator(`${NAV} a[data-panel]`).evaluateAll((els) => els.filter((e) => e.offsetParent !== null).map((e) => e.dataset.panel))).filter(
-    (id) => id !== "conversacion",
+/**
+ * ¿Se ve cada destino de la navegación sin desplazar nada? Playwright desplaza por código hasta lo que pulsa, así
+ * que un destino fuera de la pantalla (el «Más» de la barra de pestañas a 375 px) pasaba sin que nadie lo viera.
+ * Aquí se mira con la página arriba del todo: el enlace entero dentro del viewport, sin nada encima en su centro, y
+ * en móvil con un objetivo de 44 px o más.
+ */
+async function destinosEnPantalla(page, viewport) {
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(100);
+  const destinos = await page.evaluate(
+    ({ nav, ids }) =>
+      ids.map((id) => {
+        const enlace = [...document.querySelectorAll(`${nav} a[data-destino="${id}"]`)].find((a) => a.getClientRects().length > 0);
+        if (!enlace) return { id, existe: false, dentro: false, alcanzable: false, ancho: 0, alto: 0 };
+        const r = enlace.getBoundingClientRect();
+        const dentro = r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight;
+        const encima = dentro ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
+        return { id, existe: true, dentro, alcanzable: Boolean(encima && enlace.contains(encima)), ancho: Math.round(r.width), alto: Math.round(r.height) };
+      }),
+    { nav: NAV, ids: DESTINOS },
   );
-  const mas = page.locator(BOTON_MAS).first();
-  let enMenu = [];
-  if (await mas.isVisible().catch(() => false)) {
-    await mas.click();
-    await page.locator("[role=menu]").waitFor();
-    enMenu = await page.locator("[role=menu] [data-panel]").evaluateAll((els) => els.map((e) => e.dataset.panel));
-    await medirPantalla(page, contextoActual, "menu-mas");
-    await page.keyboard.press("Escape");
-  }
-  return { enBarra, enMenu };
+  const minimo = viewport.isMobile ? 44 : 24;
+  const fallos = destinos.filter((d) => !d.dentro || !d.alcanzable || d.ancho < minimo || d.alto < minimo);
+  return { destinos, fallos: fallos.map((d) => d.id), minimoPx: minimo };
 }
-let contextoActual = null;
 
 async function recorrerPaneles(page, contexto) {
-  const { enBarra, enMenu } = await panelesOfrecidos(page);
-  contexto.navegacion = { enBarra, enMenu };
-  for (const id of [...new Set([...enBarra, ...enMenu])]) {
+  const visibles = await destinosEnPantalla(page, contexto.viewport);
+  contexto.navegacion = { enBarra: DESTINOS, enMenu: [], destinosEnPantalla: visibles, paneles: [] };
+  if (visibles.fallos.length > 0) {
+    await page.screenshot({ path: join(CAPTURAS, `destinos-fuera--${contexto.viewport.id}--${contexto.tema}.png`), animations: "disabled" });
+    throw new Error(`Destinos de la navegación fuera de la pantalla o demasiado pequeños (${contexto.viewport.id}): ${visibles.fallos.join(", ")}`);
+  }
+  for (const id of Object.keys(PANELES)) {
     const c = new Contador();
     const t0 = Date.now();
     const disparador = await page.evaluate(() => document.activeElement?.outerHTML?.slice(0, 80));
     const panel = await abrirPanel(page, id, c);
+    if (!panel) {
+      contexto.flujos[`abrir-${id}`] = { noSeOfrece: true };
+      continue;
+    }
+    contexto.navegacion.paneles.push(id);
     await esperarCalma(page);
     const msAbrir = Date.now() - t0;
     await medirPantalla(page, contexto, `panel-${id}`, { foco: contexto.tema === "claro" });
@@ -392,7 +430,7 @@ async function recorrerPaneles(page, contexto) {
     // ¿Vuelve el foco al control que abrió el panel?
     const focoTrasCerrar = await page.evaluate(() => {
       const el = document.activeElement;
-      return el && el !== document.body ? { panel: el.getAttribute("data-panel"), titulo: el.getAttribute("title") } : null;
+      return el && el !== document.body ? { panel: el.getAttribute("data-panel") ?? el.getAttribute("data-destino"), titulo: el.getAttribute("title") } : null;
     });
     contexto.flujos[`abrir-${id}`] = { ...c.resumen(), ms: msAbrir, focoVuelve: Boolean(focoTrasCerrar), disparadorPrevio: disparador, presentacion: panel?.tipo ?? null };
   }
@@ -422,7 +460,7 @@ async function guardarEnExpediente(page, contexto) {
 
 async function verAvisos(page, contexto) {
   const c = new Contador();
-  const pestana = page.locator(ENLACE_PANEL("avisos")).first();
+  const pestana = page.locator(DESTINO("hoy")).first();
   const insignia = (await pestana.isVisible().catch(() => false))
     ? await pestana.evaluate((el) => (el.textContent ?? "").replace(/\s+/g, " ").trim())
     : null;
@@ -498,13 +536,13 @@ async function recorridoTeclado(browser, viewport) {
         .then(() => page.getByText("Sí, tienes que presentar").first().isVisible())
         .catch(() => false);
     }
-    // Hasta el botón de «Tu expediente».
+    // Hasta «Tú», que abre «Lo que sé de ti › Datos» (antes, la pestaña «Tus datos»).
     await esperarCalma(page);
     const antes = r.pulsaciones;
     for (let i = 0; i < 80; i++) {
       await page.keyboard.press("Tab");
       r.pulsaciones++;
-      if (await page.evaluate(() => document.activeElement?.getAttribute("data-panel") === "expediente")) {
+      if (await page.evaluate(() => document.activeElement?.getAttribute("data-panel") === "expediente" || document.activeElement?.getAttribute("data-destino") === "tu")) {
         await page.keyboard.press("Enter");
         r.pulsaciones++;
         const abierto = await panelAbierto(page, "expediente", 5000).catch(() => null);
@@ -516,12 +554,12 @@ async function recorridoTeclado(browser, viewport) {
     }
     r.tabsHastaExpediente = r.pulsaciones - antes;
     if (r.abrePanel && r.presentacion === "pagina") {
-      // Una página no se cierra con Escape (como en GitHub): se vuelve a «Conversación» con Mayús+Tab e Intro.
+      // Una página no se cierra con Escape (como en GitHub): se vuelve a «Preguntar» con Mayús+Tab e Intro.
       const antesDeCerrar = r.pulsaciones;
       for (let i = 0; i < 80; i++) {
         await page.keyboard.press("Shift+Tab");
         r.pulsaciones++;
-        if (await page.evaluate(() => document.activeElement?.getAttribute("data-panel") === "conversacion")) {
+        if (await page.evaluate(() => document.activeElement?.getAttribute("data-destino") === "preguntar")) {
           await page.keyboard.press("Enter");
           r.pulsaciones++;
           break;
@@ -531,14 +569,14 @@ async function recorridoTeclado(browser, viewport) {
       await page.waitForTimeout(300);
       r.cierraConTeclado = (await page.locator(PAGINA_VISIBLE).count()) === 0;
       r.cierraConEscape = null;
-      r.focoVuelve = await page.evaluate(() => document.activeElement?.getAttribute("data-panel") === "expediente");
+      r.focoVuelve = await page.evaluate(() => ["expediente", "tu"].includes(document.activeElement?.getAttribute("data-panel") ?? document.activeElement?.getAttribute("data-destino") ?? ""));
     } else if (r.abrePanel) {
       await page.keyboard.press("Escape");
       r.pulsaciones++;
       await page.waitForTimeout(300);
       r.cierraConEscape = (await page.locator(HOJA_VISIBLE).count()) === 0;
       r.cierraConTeclado = r.cierraConEscape;
-      r.focoVuelve = await page.evaluate(() => document.activeElement?.getAttribute("data-panel") === "expediente");
+      r.focoVuelve = await page.evaluate(() => ["expediente", "tu"].includes(document.activeElement?.getAttribute("data-panel") ?? document.activeElement?.getAttribute("data-destino") ?? ""));
     }
   } catch (err) {
     r.error = String(err).slice(0, 300);
@@ -705,7 +743,7 @@ async function medirLighthouse(paneles) {
   const urls = [
     { pantalla: "entrar", url: `${BASE_URL}/`, cookie: false },
     { pantalla: "inicio", url: `${BASE_URL}/`, cookie: true },
-    ...paneles.map((id) => ({ pantalla: `panel-${id}`, url: `${BASE_URL}/?panel=${id}`, cookie: true })),
+    ...paneles.map((id) => ({ pantalla: `panel-${id}`, url: `${BASE_URL}${PANELES[id]?.url ?? `/?panel=${id}`}`, cookie: true })),
   ];
   // Un Chromium nuevo por ejecución (más lento, pero un fallo no arrastra a las siguientes) y un reintento.
   async function unaVez(u, vp) {
@@ -880,7 +918,6 @@ async function principal() {
           // Los 4xx esperados (sesión sin iniciar, repaso inexistente) los pinta Chrome como «Failed to load resource».
           page.on("console", (m) => m.type() === "error" && !m.text().startsWith("Failed to load resource") && errores.push(m.text().slice(0, 200)));
           const contexto = { viewport, tema, pantallas: [], flujos: {}, errores };
-          contextoActual = contexto;
           try {
             await entrar(page, contexto);
             await preguntar(page, contexto);
@@ -893,7 +930,7 @@ async function principal() {
             await page.screenshot({ path: join(CAPTURAS, `fallo--${viewport.id}--${tema}.png`) }).catch(() => undefined);
           }
           contexto.tokens = await page.evaluate(tokensDeColor).catch(() => ({}));
-          if (contexto.navegacion) paneles = [...new Set([...paneles, ...contexto.navegacion.enBarra, ...contexto.navegacion.enMenu])];
+          if (contexto.navegacion) paneles = [...new Set([...paneles, ...contexto.navegacion.paneles])];
           resultados.contextos.push({ ...contexto, viewport: viewport.id });
           await ctx.close();
         }
