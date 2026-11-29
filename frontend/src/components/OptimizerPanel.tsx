@@ -29,7 +29,6 @@ import type { SimulatorSeed } from "./SimulatorPanel";
 interface OptimizerPanelProps {
   caseId: string | null;
   facts: Fact[];
-  taxPeriod: string | null;
   /** Persist one fact to the case (null deletes it). Resolves true when saved. */
   onSaveFact?: (factName: string, value: string | number | boolean | null) => Promise<boolean>;
   busy?: boolean;
@@ -39,11 +38,11 @@ interface OptimizerPanelProps {
   onUseInSimulator?: (seed: SimulatorSeed) => void;
 }
 
-export function OptimizerPanel({ caseId, facts, taxPeriod, onSaveFact, busy = false, onOpenSimulator, onUseInSimulator }: OptimizerPanelProps) {
+export function OptimizerPanel({ caseId, facts, onSaveFact, busy = false, onOpenSimulator, onUseInSimulator }: OptimizerPanelProps) {
   // Always mounted while the panel host keeps it: what was typed survives closing and reopening.
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const headlineRef = useRef<HTMLElement | null>(null);
-  const o = useOptimizador({ caseId, facts, taxPeriod, onSaveFact, onOpenSimulator, onUseInSimulator, scrollRef, headlineRef });
+  const o = useOptimizador({ caseId, facts, onSaveFact, onOpenSimulator, onUseInSimulator, scrollRef, headlineRef });
   const { state, stale, year, acciones } = o;
   const { tab, computed, loading, error } = state;
 

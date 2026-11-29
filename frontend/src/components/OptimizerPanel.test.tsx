@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Fact } from "../api";
+import * as apiOptimizador from "../apiOptimizador";
 import { simularMatchMedia } from "./calculos/entornoPruebas";
 import { OptimizerPanel } from "./OptimizerPanel";
 
@@ -15,7 +16,6 @@ function renderPanel(onSaveFact = vi.fn().mockResolvedValue(true)) {
     <OptimizerPanel
       caseId="c1"
       facts={[fact("rendimiento_trabajo_bruto", 30000)]}
-      taxPeriod="2026"
       onSaveFact={onSaveFact}
       onOpenSimulator={() => undefined}
     />,
@@ -40,5 +40,20 @@ describe("OptimizerPanel", () => {
     expect(screen.getByText("No puede ser negativo.")).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Hay un dato que revisar");
     expect(screen.queryByRole("button", { name: /Guardar/ })).not.toBeInTheDocument();
+  });
+
+  it("plans the year still running, not the case's: in November 2026 it asks for 2026", async () => {
+    vi.useFakeTimers({ now: new Date("2026-11-29T10:00:00+01:00"), shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
+      const optimizar = vi.spyOn(apiOptimizador, "optimizar").mockReturnValue(new Promise(() => undefined));
+      renderPanel();
+      await user.click(screen.getByRole("button", { name: "Calcular mi plan" }));
+      await waitFor(() => expect(optimizar).toHaveBeenCalled());
+      expect(optimizar.mock.calls[0]?.[0]).toMatchObject({ case_id: "c1", ejercicio: 2026 });
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
   });
 });
