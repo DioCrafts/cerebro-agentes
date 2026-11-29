@@ -1,14 +1,14 @@
 """Corpus search behind the agent's ``buscar_fuentes`` tool.
 
-Unlike the legacy ``/qa`` chain there is no LLM here: no MultiQuery fan-out and
-no history-aware rewriting. The agent writes its own queries, reads the results
-and searches again if they fall short — that *is* the query rewriting, and it
-is driven by what the model actually found missing.
+There is no LLM here: no query fan-out and no history-aware rewriting. The agent
+writes its own queries, reads the results and searches again if they fall short
+— that *is* the query rewriting, and it is driven by what the model actually
+found missing.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
 import logging
 import re
@@ -34,12 +34,6 @@ class SearchFilters:
 
     def is_empty(self) -> bool:
         return not (self.source_type or self.tributo or self.jurisdiction_scope or self.binding_only or self.date_from)
-
-
-class Reordenador(Protocol):
-    """Second stage of the search (the cross-encoder reranker): reorders and trims what the first stage found."""
-
-    def reordenar(self, fragmentos: Sequence[FragmentoRecuperado], consulta: str) -> list[FragmentoRecuperado]: ...
 
 
 class CorpusSearcher(Protocol):
@@ -129,8 +123,7 @@ class SinCorpus:
 def buscador_del_corpus() -> CorpusSearcher:
     """The process's shared corpus searcher (``SqliteCorpusSearcher`` over ``INDICE_SQLITE_PATH``).
 
-    Loaded once per configuration and reused: the embedder, the reranker and the index are loaded only once per
-    process. With no index it is :class:`SinCorpus`, which is looked for again on the next call.
+    Loaded once per configuration and reused: the embedder and the index are loaded only once per process. With no index it is :class:`SinCorpus`, which is looked for again on the next call.
     """
     from asistente.conocimiento.indice.buscador import SqliteCorpusSearcher
     from asistente.plataforma import settings
@@ -140,11 +133,6 @@ def buscador_del_corpus() -> CorpusSearcher:
         bool(settings.BM25_ENABLED),
         float(settings.BM25_DENSE_WEIGHT),
         float(settings.BM25_BM25_WEIGHT),
-        bool(settings.RERANKER_ENABLED),
-        str(settings.RERANKER_MODEL),
-        int(settings.RERANKER_TOP_K),
-        int(settings.RERANKER_FIRST_STAGE_K),
-        str(settings.RERANKER_INSTRUCTION),
     )
     with _BUSCADORES_LOCK:
         buscador = _BUSCADORES.get(clave)

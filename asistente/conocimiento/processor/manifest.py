@@ -54,10 +54,8 @@ class FileEntry:
     When the strategy responsible for a file (per the current registry)
     differs from the strategy stored here, the diff treats the file as
     **modified** and re-ingests it — letting strategy changes invalidate
-    only the files they own without forcing a full rebuild. Legacy
-    manifests (pre-strategy) carry ``None`` here, which is treated as
-    "trust the existing entry, don't reprocess on strategy mismatch
-    alone" — backward-compatible migration without losing indexed work.
+    only the files they own without forcing a full rebuild. It is required:
+    an entry without it does not load (see :meth:`from_dict`).
     """
 
     sha256: str
@@ -65,33 +63,34 @@ class FileEntry:
     n_chunks: int
     chunk_ids: list[str]
     ingested_at: str  # ISO-8601 UTC
-    strategy_id: str | None = None
+    strategy_id: str
 
     def to_dict(self) -> dict[str, Any]:
-        out: dict[str, Any] = {
+        return {
             "sha256": self.sha256,
             "size_bytes": self.size_bytes,
             "n_chunks": self.n_chunks,
             "chunk_ids": list(self.chunk_ids),
             "ingested_at": self.ingested_at,
+            "strategy_id": self.strategy_id,
         }
-        # Persist strategy_id only when set, keeping legacy entries clean
-        # JSON (so a manifest from before the strategies feature reads as
-        # ``strategy_id=None`` after a roundtrip).
-        if self.strategy_id is not None:
-            out["strategy_id"] = self.strategy_id
-        return out
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> FileEntry:
-        raw_strategy = raw.get("strategy_id")
+        """Read one entry. An entry without ``strategy_id`` comes from a manifest written before the ingest
+        strategies existed: nothing says which strategy chunked that file, so the manifest is rejected
+        (``ValueError``) and :func:`load_manifest` falls back to a full rebuild."""
+        if not raw.get("strategy_id"):
+            raise ValueError(
+                "manifest entry without strategy_id (written before the ingest strategies); rebuild the index"
+            )
         return cls(
             sha256=str(raw["sha256"]),
             size_bytes=int(raw["size_bytes"]),
             n_chunks=int(raw["n_chunks"]),
             chunk_ids=[str(x) for x in raw.get("chunk_ids", [])],
             ingested_at=str(raw["ingested_at"]),
-            strategy_id=str(raw_strategy) if raw_strategy is not None else None,
+            strategy_id=str(raw["strategy_id"]),
         )
 
 
@@ -287,9 +286,6 @@ def diff_files_against_manifest(
     whose stored ``strategy_id`` differs from the current claim are
     marked as **modified** — the strategy change invalidates that file's
     chunks without forcing a full rebuild of the rest of the index.
-    Manifest entries with ``strategy_id is None`` (legacy, pre-strategy
-    feature) are left alone — we trust the existing chunks rather than
-    forcing a costly migration on every legacy index.
     """
     if manifest is None:
         # First-time ingest — everything is new.
@@ -322,10 +318,8 @@ def diff_files_against_manifest(
             continue
         # SHA matches. Re-check strategy ownership: if the file is now
         # claimed by a different strategy than the one stored, the file
-        # must be reprocessed by the new owner. Legacy entries
-        # (strategy_id=None) skip this gate to avoid forcing a full
-        # migration on existing indexes.
-        if strategy_for is not None and prev.strategy_id is not None:
+        # must be reprocessed by the new owner.
+        if strategy_for is not None:
             try:
                 current_sid = strategy_for(abs_path)
             except Exception:  # noqa: BLE001

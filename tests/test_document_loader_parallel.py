@@ -4,14 +4,13 @@ The single-core CPU bottleneck we measured on a 10-core M-series box (Python
 holding the GIL through Docling's HTML pipeline) only goes away when each
 worker runs in its own interpreter. These tests pin the seams:
 
-- Round-robin sharding gives every worker a balanced workload.
-- `num_workers=1` keeps the original sequential code path (regression guard
-  for the existing single-core ingest behaviour).
+- `num_workers=1` (or a single file) runs in-process, file by file, through
+  the same strategy seam as the pool.
 - The CLI surfaces `--num-workers` and threads it down into the processor.
 
-We don't actually spawn worker processes here — that would require shipping
-a real Docling-installed runtime to CI. The pool entry point is exercised by
-calling `_process_shard_worker` directly with a stubbed loader.
+We don't actually spawn worker processes here: that would need a real Docling
+runtime. The worker entry point is exercised by calling `_process_one_file`
+directly with a stubbed chunker.
 """
 
 from __future__ import annotations
@@ -20,7 +19,7 @@ from click.testing import CliRunner
 import pytest
 
 from asistente.conocimiento.fragmento import FragmentoRecuperado
-from asistente.conocimiento.processor.document_loader import DocumentProcessor, _shard_files
+from asistente.conocimiento.processor.document_loader import DocumentProcessor
 from asistente.plataforma.cli import processor as cli_module
 
 
@@ -40,31 +39,6 @@ def _processor(num_workers: int = 1, max_tokens: int | None = 512) -> DocumentPr
         max_tokens=max_tokens,
         num_workers=num_workers,
     )
-
-
-# --------------------------------------------------------------------------- #
-# Sharding
-# --------------------------------------------------------------------------- #
-
-
-def test_shard_files_round_robin_is_balanced() -> None:
-    files = [f"f{i}.html" for i in range(11)]
-    shards = _shard_files(files, 4)
-    assert len(shards) == 4
-    sizes = sorted(len(s) for s in shards)
-    # 11 files / 4 workers ⇒ sizes are {2,3,3,3}: max-min ≤ 1.
-    assert max(sizes) - min(sizes) <= 1
-    # Every file appears exactly once.
-    flat = [f for s in shards for f in s]
-    assert sorted(flat) == sorted(files)
-
-
-def test_shard_files_round_robin_handles_more_workers_than_files() -> None:
-    files = ["only.html"]
-    shards = _shard_files(files, 4)
-    # 1 worker gets the file; the other 3 are empty — handled in load_chunks.
-    non_empty = [s for s in shards if s]
-    assert non_empty == [["only.html"]]
 
 
 # --------------------------------------------------------------------------- #
@@ -102,9 +76,9 @@ def test_process_one_file_uses_per_worker_chunker(monkeypatch: pytest.MonkeyPatc
     assert captured["file_path"] == "/tmp/some.html"
 
 
-def test_iter_docling_chunks_keeps_the_langchain_docling_output() -> None:
-    """Text = ``contextualize(chunk)``; metadata = ``source`` + ``dl_meta``, as langchain-docling produced, so the
-    chunk ids and the metadata of an existing index stay valid."""
+def test_iter_docling_chunks_keeps_the_indexed_shape() -> None:
+    """Text = ``contextualize(chunk)``; metadata = ``source`` + ``dl_meta``: the shape the chunk ids and the
+    metadata of an existing index depend on."""
     from asistente.conocimiento.processor import document_loader as dl
 
     class _Meta:
@@ -198,15 +172,18 @@ def test_init_worker_configures_logging(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 # --------------------------------------------------------------------------- #
-# load_chunks routing
+# Streaming routing
 # --------------------------------------------------------------------------- #
 
 
-def test_load_chunks_num_workers_1_uses_sequential_path(monkeypatch: pytest.MonkeyPatch) -> None:
-    """With ``num_workers=1`` the loader takes the in-process path: no
-    multiprocessing pool is spawned, ``_process_one_file`` is called per
-    file directly so the strategy registry still dispatches the same way
-    it does in the parallel branch."""
+def _drain(proc: DocumentProcessor) -> None:
+    for _ in proc._iter_chunks_streaming(proc.discover_files()):
+        pass
+
+
+def test_num_workers_1_runs_in_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With ``num_workers=1`` no multiprocessing pool is spawned: ``_process_one_file`` is called per file
+    directly, so the strategy registry dispatches the same way it does in the pool."""
     proc = _processor(num_workers=1)
     monkeypatch.setattr(proc, "discover_files", lambda: ["/tmp/a.html", "/tmp/b.html"])
 
@@ -222,49 +199,47 @@ def test_load_chunks_num_workers_1_uses_sequential_path(monkeypatch: pytest.Monk
     # Make _init_worker a no-op so the test doesn't try to load Docling.
     monkeypatch.setattr(dl, "_init_worker", lambda max_tokens: None)
 
-    proc.load_chunks()
+    _drain(proc)
 
-    # Each file went through the strategy seam, in-process.
     assert process_calls == ["/tmp/a.html", "/tmp/b.html"]
 
 
-def test_load_chunks_num_workers_gt1_uses_parallel_path(monkeypatch: pytest.MonkeyPatch) -> None:
-    """With multiple workers the loader must NOT fall back to the sequential
-    code path. After the streaming refactor the parallel branch lives
-    inside ``_iter_chunks_streaming`` (single persistent pool over the whole
-    corpus), so we verify the negative: ``_load_chunks_sequential`` is never
-    called when ``num_workers > 1``."""
+def test_num_workers_gt1_spawns_the_pool(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With several workers and several files the loader opens one spawn pool over the whole list."""
     proc = _processor(num_workers=4)
     monkeypatch.setattr(proc, "discover_files", lambda: [f"/tmp/{i}.html" for i in range(8)])
 
-    seq_called: dict[str, int] = {"n": 0}
-    monkeypatch.setattr(
-        proc,
-        "_load_chunks_sequential",
-        lambda files: seq_called.__setitem__("n", seq_called["n"] + 1) or [],
-    )
-    # Intercept the streaming seam so the test never actually spawns workers
-    # — we just want to confirm we entered the parallel branch (the one that
-    # avoids ``_load_chunks_sequential``).
-    streaming_calls: dict[str, list] = {"files": []}
+    from asistente.conocimiento.processor import document_loader as dl
 
-    def fake_stream(self, files):
-        streaming_calls["files"].append(list(files))
-        yield from ()  # empty stream, no chunks
+    pools: list[dict] = []
 
-    monkeypatch.setattr(DocumentProcessor, "_iter_chunks_streaming", fake_stream)
+    class _Pool:
+        def __init__(self, processes, initializer, initargs):
+            pools.append({"processes": processes, "initargs": initargs})
 
-    proc.load_chunks()
+        def __enter__(self):
+            return self
 
-    # Sequential path was NOT taken; streaming was invoked once with all files.
-    assert seq_called["n"] == 0
-    assert streaming_calls["files"] == [[f"/tmp/{i}.html" for i in range(8)]]
+        def __exit__(self, *exc):
+            return False
+
+        def imap_unordered(self, func, files, chunksize):
+            return ((f, []) for f in files)
+
+    class _Ctx:
+        Pool = _Pool
+
+    monkeypatch.setattr(dl.mp, "get_context", lambda method: _Ctx())
+    monkeypatch.setattr(dl, "_process_one_file", lambda f: pytest.fail("the pool path must not run in-process"))
+
+    _drain(proc)
+
+    assert pools == [{"processes": 4, "initargs": (512,)}]
 
 
-def test_load_chunks_single_file_skips_pool_even_with_workers(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Pool overhead isn't worth it for a single file — sequential wins
-    regardless of `num_workers`. The single file still routes through the
-    strategy registry via ``_process_one_file``."""
+def test_single_file_skips_pool_even_with_workers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pool overhead isn't worth it for a single file: it runs in-process regardless of ``num_workers``, still
+    through the strategy registry via ``_process_one_file``."""
     proc = _processor(num_workers=8)
     monkeypatch.setattr(proc, "discover_files", lambda: ["/tmp/only.html"])
 
@@ -279,26 +254,9 @@ def test_load_chunks_single_file_skips_pool_even_with_workers(monkeypatch: pytes
     monkeypatch.setattr(dl, "_process_one_file", fake_process)
     monkeypatch.setattr(dl, "_init_worker", lambda max_tokens: None)
 
-    proc.load_chunks()
+    _drain(proc)
 
     assert process_calls == ["/tmp/only.html"]
-    return  # rest of the legacy test body is irrelevant under the new path
-
-    # Legacy mocks below kept commented for reference only.
-    called: dict[str, int] = {"seq": 0, "par": 0}
-    monkeypatch.setattr(  # pragma: no cover
-        proc,
-        "_load_chunks_sequential",
-        lambda files: called.__setitem__("seq", called["seq"] + 1) or [FragmentoRecuperado(texto="x", metadatos={})],
-    )
-    monkeypatch.setattr(
-        proc,
-        "_load_chunks_parallel",
-        lambda files: called.__setitem__("par", called["par"] + 1) or [],
-    )
-
-    proc.load_chunks()
-    assert called == {"seq": 1, "par": 0}
 
 
 def test_num_workers_floor_is_one() -> None:

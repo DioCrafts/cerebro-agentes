@@ -284,9 +284,9 @@ def _engine_for_directory(rules_directory: str) -> RulesEngine:
     """Build (and reuse) the engine for a rules directory.
 
     Loading a directory globs, reads and Pydantic-validates every rule file.
-    That is static for the process lifetime, so — mirroring the cached case
-    store and QA chain — the first turn pays the cost and the rest reuse the
-    warm engine instead of re-parsing the rules on every request.
+    That is static for the process lifetime, so the first turn pays the cost
+    and the rest reuse the warm engine instead of re-parsing the rules on
+    every request.
     """
     return RulesEngine.from_rules_directory(rules_directory)
 

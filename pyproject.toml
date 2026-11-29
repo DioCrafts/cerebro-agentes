@@ -28,8 +28,7 @@ dependencies = [
     "pathvalidate==3.3.1",
     "scrapy-playwright==0.0.48",
     # Tokenizer for Docling's HybridChunker (loaded from the local converted
-    # model dir via HF AutoTokenizer). The embedder itself runs on MLX, so we
-    # don't need sentence-transformers / langchain-huggingface anywhere.
+    # model dir via HF AutoTokenizer). The embedder itself runs on MLX.
     "transformers>=4.51.0,<6.0.0",
     # MLX backend for Apple Silicon — bf16 weights, no quantization. The
     # project targets Apple Silicon Macs at runtime; this dep is non-optional
@@ -40,7 +39,7 @@ dependencies = [
     # never the real inference path.
     "mlx==0.31.2 ; sys_platform == 'darwin' and platform_machine == 'arm64'",
     "mlx-embeddings==0.1.0 ; sys_platform == 'darwin' and platform_machine == 'arm64'",
-    # Local LLM (reranker, contextualizer) on MLX; imported lazily.
+    # Local LLM for the contextual embeddings prefix, on MLX; imported lazily.
     "mlx-lm>=0.28 ; sys_platform == 'darwin' and platform_machine == 'arm64'",
     "fastapi==0.165.0",
     "uvicorn==0.54.0",
