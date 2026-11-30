@@ -9,12 +9,13 @@ import shutil
 from click.testing import CliRunner
 import pytest
 
-from asistente.nucleo.decision.schemas import CaseState, Fact, FactValueType
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.decision.schemas import Fact, FactValueType
 from asistente.nucleo.evaluacion import suite as s
 from asistente.nucleo.evaluacion import variantes as v
 from asistente.nucleo.evaluacion.captura import CONSENTIMIENTO_VERSION, FeedbackEntrada, FeedbackStore, capturar
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.plataforma.cli.evaluacion import cli
+from tests.gemelos import gemelo
 
 PRESTAMO = {
     "capital_inicial": "100000",
@@ -56,12 +57,12 @@ def test_validar_and_replay_are_the_model_free_ci_part(suite_copia: Path) -> Non
 
 def _db_con_feedback(tmp_path: Path, **correccion) -> tuple[str, str]:  # type: ignore[no-untyped-def]
     db = str(tmp_path / "state.sqlite3")
-    cases = SQLiteCaseStateStore(db)
-    case = CaseState(
-        case_id="case_1",
-        user_id="u1",
-        jurisdiction="ES",
-        tax_period="2026",
+    cases = AlmacenGemelo(db)
+    case = gemelo(
+        "case_1",
+        "u1",
+        ejercicio="2026",
+        ambito_territorial="ES",
         facts=[
             Fact(
                 fact_id="fact_hipoteca_prestamo",
@@ -73,9 +74,9 @@ def _db_con_feedback(tmp_path: Path, **correccion) -> tuple[str, str]:  # type: 
             )
         ],
     )
-    cases.save_case(case)
+    cases.guardar(case)
     pregunta = "¿Cuál es la cuota de mi hipoteca? Soy ana@example.com"
-    cases.append_audit_event(
+    cases.registrar_auditoria(
         "case_1",
         {
             "event_type": "agent_answer",
@@ -109,7 +110,7 @@ def _db_con_feedback(tmp_path: Path, **correccion) -> tuple[str, str]:  # type: 
             **correccion,
         ),
         FeedbackStore(db),
-        case=cases.get_case("case_1"),
+        case=cases.obtener("case_1"),
         cases=cases,
     )
     return db, registro.id
@@ -165,7 +166,7 @@ def test_the_operator_reviews_and_promotes_a_case(tmp_path: Path, suite_copia: P
     assert real.case_id == "case_1" and real.feedback_id == feedback_id
     assert real.caso.origen.revisado_por == "Operadora" and real.caso.origen.referencia.startswith("fb-")
     assert FeedbackStore(db).get(feedback_id).estado == "promovido"  # type: ignore[union-attr]
-    revision = SQLiteCaseStateStore(db).list_audit_events("case_1")[-1]
+    revision = AlmacenGemelo(db).listar_auditoria("case_1")[-1]
     assert revision["event_type"] == "evaluacion_revision" and revision["estado"] == "promovido"
     # It runs with the suite and its expected figure still comes from the calculator.
     assert s.validar(suite_copia, casos=[real.caso]).ok

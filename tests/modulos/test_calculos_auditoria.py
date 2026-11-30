@@ -49,12 +49,12 @@ def test_hipoteca_lee_150_mil_con_punto_de_miles():
 
 def _ejecucion(periodo: str | None):
     from asistente.ambitos.fiscal.herramientas import EjecucionFiscal
-    from asistente.nucleo.decision.schemas import CaseState
+    from tests.gemelos import gemelo
 
-    case = None
+    twin = None
     if periodo is not None:
-        case = CaseState(case_id="c", user_id="u", jurisdiction="ES", tax_period=periodo, facts=[])
-    return EjecucionFiscal(ledger=None, case=case)  # type: ignore[arg-type]
+        twin = gemelo("c", "u", ejercicio=periodo, ambito_territorial="ES")
+    return EjecucionFiscal(ledger=None, gemelo=twin)  # type: ignore[arg-type]
 
 
 def test_ejercicio_como_texto_se_respeta():

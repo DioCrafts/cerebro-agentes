@@ -26,6 +26,7 @@ import binascii
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 import io
+import logging
 import re
 import tempfile
 from pathlib import Path
@@ -33,6 +34,8 @@ from typing import Any, Literal
 import unicodedata
 
 from asistente.nucleo.agent.providers.base import Attachment
+
+logger = logging.getLogger(__name__)
 
 MAX_DOCUMENT_BYTES = 10 * 1024 * 1024
 MAX_PAGES = 60
@@ -422,7 +425,13 @@ def _extraer_pdf_geometrico(data: bytes) -> DocumentoEstructurado:
 def extraer_documento_estructurado(data: bytes, filename: str) -> DocumentoEstructurado:
     """Parse `data` into a layout-aware `DocumentoEstructurado` (Markdown tables + bboxes)."""
     if data[:5] == b"%PDF-":
-        docling_doc = _extraer_con_docling(data, filename)
+        try:
+            docling_doc = _extraer_con_docling(data, filename)
+        except DocumentoEscaneadoError:
+            raise
+        except Exception as exc:  # a PDF Docling cannot convert, or its models cannot be fetched (offline)
+            logger.warning("Docling could not read %s (%s): falling back to the geometric extractor", filename, exc)
+            docling_doc = None
         if docling_doc is not None:
             return docling_doc
         return _extraer_pdf_geometrico(data)

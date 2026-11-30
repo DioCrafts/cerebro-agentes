@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-from asistente.nucleo.decision.schemas import CaseState, Fact, FactValueType
+from asistente.nucleo.decision.schemas import Fact, FactValueType
 from asistente.nucleo.evaluacion.captura import (
     CONSENTIMIENTO_VERSION,
     FeedbackEntrada,
@@ -23,6 +23,8 @@ from asistente.nucleo.evaluacion.captura import (
 from asistente.nucleo.evaluacion.modelos import CasoEvaluacion, ExpCifra
 from asistente.nucleo.evaluacion.senales import agregar, es_repregunta, senales_de_auditoria
 from asistente.nucleo.evaluacion.suite import cifras_esperadas
+from asistente.nucleo.gemelo import GemeloDigital
+from tests.gemelos import gemelo
 
 PRESTAMO = {
     "capital_inicial": "100000",
@@ -37,12 +39,12 @@ def _fact(nombre: str, valor, tipo: FactValueType = FactValueType.NUMBER) -> Fac
     return Fact(fact_id=f"fact_{nombre}", name=nombre, value=valor, value_type=tipo, source="usuario", confidence=1.0)
 
 
-def _case() -> CaseState:
-    return CaseState(
-        case_id="case_1",
-        user_id="u1",
-        jurisdiction="ES",
-        tax_period="2025",
+def _case() -> GemeloDigital:
+    return gemelo(
+        "case_1",
+        "u1",
+        ejercicio="2025",
+        ambito_territorial="ES",
         facts=[
             _fact("comunidad_autonoma", "Madrid", FactValueType.STRING),
             _fact("rendimiento_trabajo_bruto", 30000.0),

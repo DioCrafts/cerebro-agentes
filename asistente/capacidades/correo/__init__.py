@@ -3,8 +3,7 @@
 Two faces: ``CAPACIDAD`` (``capacidad.py``: the read-only operations any domain asks for through
 ``capacidades.pedir``, e.g. «facturas de este emisor») and ``MODULO`` (the chat front: its specialist, notices,
 facts and switch, discovered by the module registry, which also looks for ``MODULO`` in the capabilities' packages). Consent
-is ONE switch for both (the module choice ``correo``). Moved here from ``hacienda_gpt/modulos/correo`` (an alias in
-the compatibility package ``hacienda_gpt``).
+is ONE switch for both (the module choice ``correo``).
 
 Connects with OAuth 2.0 + PKCE and the single scope ``gmail.readonly``; syncs incrementally by
 ``historyId``; parses each message in memory, classifies it deterministically (administration notices,
@@ -20,6 +19,7 @@ actions); none exists in this phase.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Any
 
 from asistente.capacidades.correo import almacen
@@ -30,6 +30,7 @@ from asistente.capacidades.correo.herramientas import HERRAMIENTAS
 from asistente.capacidades.correo.normativa import cargar as cargar_normativa
 from asistente.capacidades.correo.sincronizacion import EVENTO
 from asistente.nucleo.modulos.contrato import AvisoModulo, ContextoModulo, FuenteModulo, HechoModulo, ModuloBase
+from asistente.nucleo.modulos.ganchos import Ganchos, GanchosEventos
 
 HECHO_VENTANA = "correo_ventana_dias"
 
@@ -63,6 +64,15 @@ def validar_ventana(valor: Any) -> float:
 @dataclass
 class ModuloCorreo(ModuloBase):
     eventos: Any = field(default_factory=lambda: ("perfil.cambiado", "modulo.activado", "fecha.umbral", EVENTO))
+
+    @cached_property
+    def ganchos(self) -> Ganchos:
+        """Contract v2 (``modulos/ganchos.py``). The core reads only this since the v1 adapter went (0a6d6de): the
+        events that wake the module and the erasure when it is switched off with «borrar datos» are declared here."""
+        return Ganchos(
+            eventos=GanchosEventos(tipos=tuple(self.eventos), al_evento=self.al_evento),
+            borrar_datos_de_caso=self.borrar_datos_de_caso,
+        )
 
     def avisos(self, contexto: ContextoModulo) -> list[AvisoModulo]:
         return generar_avisos(contexto)

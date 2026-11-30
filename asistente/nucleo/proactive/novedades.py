@@ -30,7 +30,7 @@ from asistente.conocimiento.formatos_boe import (
     extraer_documento_xml,
     extraer_sumario,
 )
-from asistente.conocimiento.fuentes import comunidad_de, norma_de_parametros
+from asistente.conocimiento.fuentes import comunidad_de, nombre_de_comunidad, norma_de_parametros
 from asistente.nucleo.gemelo.modelo import GemeloDigital
 from asistente.nucleo.proactive.impacto import CRITERIOS, VOCABULARIO
 from asistente.nucleo.proactive.store import Notification, NotificationStore
@@ -272,7 +272,7 @@ def _comunidad(departamento: str, origen: str) -> tuple[str | None, str | None]:
     nombre = _AUTONOMICO.sub("", plano).strip() or plano
     clave = comunidad_de(nombre) or comunidad_de(plano)
     if clave is not None:
-        return clave, clave.replace("_", " ").title()
+        return clave, nombre_de_comunidad(clave)
     return nombre, departamento.strip().title()
 
 

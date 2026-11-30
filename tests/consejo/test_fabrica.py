@@ -12,7 +12,7 @@ import pytest
 
 from asistente.nucleo.consejo import servicio as servicio_mod
 from asistente.nucleo.consejo.servicio import ServicioConsejo
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.nucleo.proactive.store import NotificationStore
 from asistente.plataforma import settings
 from tests.consejo.motor.fakes import ProveedorConsejo, por_esquema
@@ -48,9 +48,9 @@ def proveedores(monkeypatch: pytest.MonkeyPatch) -> list[ProveedorConsejo]:
 
 def _sesion(db: str) -> tuple[ServicioConsejo, str]:
     servicio = ServicioConsejo(db, en_segundo_plano=False, hoy=lambda: HOY)
-    case = SQLiteCaseStateStore(db).get_case("c1")
+    case = AlmacenGemelo(db).obtener("c1")
     assert case is not None
-    sesion = servicio.convocar(case=case, pregunta=PREGUNTA)
+    sesion = servicio.convocar(gemelo=case, pregunta=PREGUNTA)
     servicio.confirmar(sesion.id, case_id="c1")
     return servicio, sesion.id
 

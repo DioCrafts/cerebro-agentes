@@ -14,11 +14,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import pytest
 
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
 from asistente.nucleo.eventos import despacho, productores
 from asistente.nucleo.eventos.bus import Bus
 from asistente.nucleo.eventos.esquema import TABLAS
 from asistente.nucleo.eventos.tipos import MODULO_ACTIVADO
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.nucleo.proactive.store import NotificationStore
 from asistente.plataforma import settings
 from asistente.plataforma.api.api import app, get_agent, get_case_store, get_notification_store
@@ -40,7 +40,7 @@ CONSENTS = {"tratamiento_datos": True, "envio_documentos_a_proveedor_llm": False
 class Env:
     client: TestClient
     db_path: str
-    cases: SQLiteCaseStateStore
+    cases: AlmacenGemelo
     notifications: NotificationStore
 
     def register(self, email: str) -> dict:
@@ -49,9 +49,9 @@ class Env:
         return {"Authorization": f"Bearer {response.json()['token']}"}
 
     def new_case(self, headers: dict) -> str:
-        response = self.client.post("/cases", json={"user_id": "x", "tax_period": "2026"}, headers=headers)
+        response = self.client.post("/cases", json={"user_id": "x", "periodo_fiscal": "2026"}, headers=headers)
         assert response.status_code == 200, response.text
-        return str(response.json()["case_id"])
+        return str(response.json()["gemelo_id"])
 
 
 @pytest.fixture
@@ -66,7 +66,7 @@ def env(tmp_path, monkeypatch) -> Iterator[Env]:
     environment = Env(
         client=TestClient(app),
         db_path=db_path,
-        cases=SQLiteCaseStateStore(db_path),
+        cases=AlmacenGemelo(db_path),
         notifications=NotificationStore(db_path),
     )
     auth = AuthStore(db_path)
@@ -99,15 +99,25 @@ def test_switching_a_module_on_and_editing_its_fact_wake_only_it_and_erasure_lea
     bus = Bus(env.db_path, hoy=lambda: HOY)  # the real routing: the owner's choices in the auth store
     bus.drenar()
     entregas = [(f["tipo"], f["modulo"], f["estado"]) for f in bus._leer("SELECT * FROM eventos_entregas")]
-    assert entregas == [(MODULO_ACTIVADO, "agua", "hecho"), ("perfil.cambiado", "agua", "hecho")]
-    assert [n.key for n in env.notifications.list(case_id)] == ["modulo:agua:factura"]
+    # The tax module, on by default, declares hechos_leidos=("*",) since 0a6d6de: every profile change wakes it too.
+    # No other module is woken.
+    assert sorted(entregas) == sorted(
+        [
+            (MODULO_ACTIVADO, "agua", "hecho"),
+            ("perfil.cambiado", "agua", "hecho"),
+            ("perfil.cambiado", "fiscal", "hecho"),
+        ]
+    )
+    # The water module's own notice; the tax module (woken above) adds only its year-end plan.
+    claves = [n.key for n in env.notifications.list(case_id)]
+    assert [k for k in claves if not k.startswith("fin_de_ejercicio:")] == ["modulo:agua:factura"]
     assert "3.0" not in str(bus._leer("SELECT payload_json FROM eventos"))
 
     # Off again: the timer and the pending work of the module go.
     bus.programar(case_id, "agua", HOY)
     assert env.client.put("/me/modulos/agua", json={"activo": False}, headers=ana).status_code == 200
     bus.avanzar_consumidores()
-    assert bus.temporizadores() == []
+    assert [t for t in bus.temporizadores() if t[1] == "agua"] == []  # the tax module keeps its own review date
 
     assert env.client.request("DELETE", "/me", json={"password": PASSWORD}, headers=ana).status_code == 204
     bus.close()
@@ -131,7 +141,7 @@ def test_the_health_endpoint_reports_aggregates(env, monkeypatch) -> None:
 
 
 def test_the_router_wires_the_bus_at_start_up_and_stops_it_at_shutdown(tmp_path) -> None:
-    store = SQLiteCaseStateStore(str(tmp_path / "e.sqlite3"))
+    store = AlmacenGemelo(str(tmp_path / "e.sqlite3"))
     mini = FastAPI()
     mini.include_router(eventos_router.build_router(get_case_store=lambda: store))
     assert not productores.instalado()
@@ -147,10 +157,10 @@ def test_in_process_dispatch_wakes_the_module_within_seconds(tmp_path, monkeypat
     m = contador("agua")
     instalar(m)
     db = str(tmp_path / "e.sqlite3")
-    casos, notas = SQLiteCaseStateStore(db), NotificationStore(db)
+    casos, notas = AlmacenGemelo(db), NotificationStore(db)
     productores.instalar()
     assert despacho.habilitar(db)
-    casos.save_case(make_case("c1", agua_dato=1))
+    casos.guardar(make_case("c1", agua_dato=1))
     limite = time.monotonic() + 10
     while not notas.list("c1") and time.monotonic() < limite:
         time.sleep(0.05)
@@ -170,7 +180,7 @@ def test_the_worker_runs_once_from_cron(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(settings, "AUTH_MODE", "off")
     db = str(tmp_path / "e.sqlite3")
     productores.instalar()
-    SQLiteCaseStateStore(db).save_case(make_case("c1", **SALARIED))
+    AlmacenGemelo(db).guardar(make_case("c1", **SALARIED))
     resultado = CliRunner().invoke(eventos_cli, ["worker", "--una-vez", "--db-path", db])
     assert resultado.exit_code == 0, resultado.output
     resumen = json.loads(resultado.output)
@@ -197,7 +207,7 @@ def test_ops_doctor_shows_the_bus_and_its_dead_letters(tmp_path, monkeypatch) ->
 
     m = contador("agua", fallos=99)
     instalar(m)
-    SQLiteCaseStateStore(db).save_case(make_case("c1"))
+    AlmacenGemelo(db).guardar(make_case("c1"))
     bus = crear_bus(db, modulos=[m], max_intentos=1)
     bus.emitir(MODULO_ACTIVADO, case_id="c1", payload={"modulo": "agua"})
     bus.drenar()

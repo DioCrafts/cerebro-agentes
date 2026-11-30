@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from asistente.nucleo.decision.state_store import CaseVersionConflictError
+from asistente.nucleo.gemelo import ConflictoVersionGemeloError
 from asistente.nucleo.modulos.acciones import (
     MENSAJE_INTERRUMPIDA,
     MENSAJE_SIN_GUARDAR,
@@ -46,7 +46,7 @@ def test_a_version_conflict_is_retried_and_then_saved(store: AccionStore) -> Non
     def guardar() -> None:
         intentos.append(1)
         if len(intentos) < 2:
-            raise CaseVersionConflictError("c1", 1, 2)
+            raise ConflictoVersionGemeloError("c1", expected=1, found=2)
 
     final = completar_accion(store, accion_id, ejecutar=lambda: ("hecho", False), guardar=guardar)
     assert final.estado == "ejecutada" and len(intentos) == 2
@@ -56,7 +56,7 @@ def test_a_save_that_keeps_failing_ends_failed_not_stuck(store: AccionStore) -> 
     accion_id = _en_marcha(store)
 
     def guardar() -> None:
-        raise CaseVersionConflictError("c1", 1, 2)
+        raise ConflictoVersionGemeloError("c1", expected=1, found=2)
 
     final = completar_accion(store, accion_id, ejecutar=lambda: ("hecho", False), guardar=guardar)
     assert final.estado == "fallida" and final.resultado == MENSAJE_SIN_GUARDAR

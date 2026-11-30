@@ -346,7 +346,7 @@ def test_literal_check_is_strict_about_figures_negations_and_quotes() -> None:
 
 def test_the_advisor_cuts_what_failed_and_checks_against_the_case_year() -> None:
     from asistente.nucleo.agent.agent import AgentMode, TaxAgent
-    from asistente.nucleo.decision.schemas import CaseState
+    from tests.gemelos import gemelo
     from .fakes import FakeSearcher, corpus, text_turn, tool_turn, verdict
 
     answer = "El plazo para reinvertir es de dos años [F2]. Además hay una deducción del 15 % por la venta [F9]."
@@ -363,9 +363,9 @@ def test_the_advisor_cuts_what_failed_and_checks_against_the_case_year() -> None
         return original(**kwargs)
 
     agent._verifier.verify = verify  # type: ignore[method-assign]
-    case = CaseState(case_id="case_1", user_id="u1", jurisdiction="ES", tax_period="2025")
+    expediente = gemelo("case_1", "u1", ejercicio="2025", ambito_territorial="ES")
 
-    result = agent.run("¿Qué plazo tengo para reinvertir?", case=case)
+    result = agent.run("¿Qué plazo tengo para reinvertir?", gemelo=expediente)
 
     assert fechas == ["2025"]
     assert result.answer == "El plazo para reinvertir es de dos años [F2]."

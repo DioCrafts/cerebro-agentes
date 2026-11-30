@@ -16,7 +16,7 @@ Provides `IndiceLance`:
 from __future__ import annotations
 
 from array import array
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 import json
 import math
@@ -381,17 +381,26 @@ class IndiceLance:
             except Exception:
                 self._lance = None
 
+        self._migrar_grafo = False
         if not solo_lectura:
             self._inicializar_esquema()
 
+        # A schema-1 index opened read-only stores words, not stems: it is queried the same way.
         self._lematizado = self._tiene_tabla("fragmentos") and "texto_lex" in self._columnas("fragmentos")
         self._con_preceptos = self._tiene_tabla("preceptos")
         self._grafo_temporal = False
         self._snapshot: tuple[_FilaColumnar, ...] = ()
         self._recargar_snapshot()
+        if self._migrar_grafo:
+            self._actualizar_a_esquema_3()
 
     def _inicializar_esquema(self) -> None:
         self._conn.execute("CREATE TABLE IF NOT EXISTS indice_meta (clave TEXT PRIMARY KEY, valor TEXT NOT NULL)")
+        if self._tiene_tabla("fragmentos") and "texto_lex" not in self._columnas("fragmentos"):
+            self._actualizar_a_esquema_2()
+        # An index from before the graph (schema 2): its references come out of the text it already stores, once
+        # the snapshot is loaded (``__init__``).
+        self._migrar_grafo = self._tiene_tabla("fragmentos") and not self._tiene_tabla("referencias")
         self._conn.executescript(
             f"""
             CREATE TABLE IF NOT EXISTS fragmentos (
@@ -443,6 +452,30 @@ class IndiceLance:
             (ESQUEMA_VERSION,),
         )
         self._conn.commit()
+
+    def _actualizar_a_esquema_2(self) -> None:
+        """Schema 1 -> 2 in place: each fragment's stems and FTS5 rebuilt on them. The vectors do not change."""
+        with self._conn:
+            self._conn.execute("ALTER TABLE fragmentos ADD COLUMN texto_lex TEXT NOT NULL DEFAULT ''")
+            filas = self._conn.execute("SELECT rowid, texto FROM fragmentos").fetchall()
+            self._conn.executemany(
+                "UPDATE fragmentos SET texto_lex = ? WHERE rowid = ?", [(lematizar(f[1]), f[0]) for f in filas]
+            )
+            self._conn.execute("DROP TABLE IF EXISTS fts_fragmentos")
+            self._conn.execute(
+                f"CREATE VIRTUAL TABLE fts_fragmentos USING fts5("
+                f"texto_lex, content='fragmentos', content_rowid='rowid', tokenize='{TOKENIZADOR_FTS}')"
+            )
+            self._conn.execute("INSERT INTO fts_fragmentos(fts_fragmentos) VALUES ('rebuild')")
+
+    def _actualizar_a_esquema_3(self) -> None:
+        """Schema 2 -> 3 in place: the references come out of the text the index already stores."""
+        from asistente.conocimiento.indice.grafo import referencias_guardadas
+
+        filas = referencias_guardadas(self)
+        with self._write_lock, self._conn:
+            self._insertar_referencias(filas)
+            self._marcar_grafo_pendiente()
 
     def _conn_lectura(self) -> sqlite3.Connection:
         """Return a thread-local WAL reader connection for disk DBs so threads never block each other."""
@@ -668,9 +701,11 @@ class IndiceLance:
             return int(self._conn.execute("DELETE FROM preceptos WHERE fuente = ?", (fuente,)).rowcount)
 
     def fuentes_de_norma(self, norma_id: str) -> list[str]:
-        filas = self._conn_lectura().execute(
-            "SELECT DISTINCT fuente FROM preceptos WHERE norma_id = ? ORDER BY fuente", (norma_id,)
-        ).fetchall()
+        filas = (
+            self._conn_lectura()
+            .execute("SELECT DISTINCT fuente FROM preceptos WHERE norma_id = ? ORDER BY fuente", (norma_id,))
+            .fetchall()
+        )
         return [str(f[0]) for f in filas]
 
     def _marcar_grafo_pendiente(self) -> None:
@@ -723,17 +758,23 @@ class IndiceLance:
     def referencias(self) -> list[FilaReferencia]:
         if not self._tiene_tabla("referencias"):
             return []
-        filas = self._conn_lectura().execute(
-            f"SELECT {', '.join(COLUMNAS_REFERENCIA)} FROM referencias ORDER BY id"
-        ).fetchall()
+        filas = (
+            self._conn_lectura()
+            .execute(f"SELECT {', '.join(COLUMNAS_REFERENCIA)} FROM referencias ORDER BY id")
+            .fetchall()
+        )
         return [FilaReferencia(**dict(zip(COLUMNAS_REFERENCIA, f, strict=True))) for f in filas]
 
     def fichas_de_normas(self) -> list[tuple[str, str, str]]:
         if not self._con_preceptos:
             return []
-        filas = self._conn_lectura().execute(
-            "SELECT norma_id, max(sigla), max(norma_titulo) FROM preceptos GROUP BY norma_id ORDER BY norma_id"
-        ).fetchall()
+        filas = (
+            self._conn_lectura()
+            .execute(
+                "SELECT norma_id, max(sigla), max(norma_titulo) FROM preceptos GROUP BY norma_id ORDER BY norma_id"
+            )
+            .fetchall()
+        )
         return [(str(f[0]), str(f[1] or ""), str(f[2] or "")) for f in filas]
 
     @property
@@ -812,10 +853,14 @@ class IndiceLance:
     def normas(self) -> list[NormaIndexada]:
         if not self._con_preceptos:
             return []
-        filas = self._conn_lectura().execute(
-            "SELECT norma_id, max(sigla), max(norma_titulo), count(*) FROM preceptos "
-            "WHERE vigente_hasta IS NULL GROUP BY norma_id ORDER BY norma_id"
-        ).fetchall()
+        filas = (
+            self._conn_lectura()
+            .execute(
+                "SELECT norma_id, max(sigla), max(norma_titulo), count(*) FROM preceptos "
+                "WHERE vigente_hasta IS NULL GROUP BY norma_id ORDER BY norma_id"
+            )
+            .fetchall()
+        )
         return [NormaIndexada(str(f[0]), str(f[1] or ""), str(f[2] or ""), int(f[3])) for f in filas]
 
     def versiones(
@@ -864,12 +909,16 @@ class IndiceLance:
     def indice_norma(self, norma_id: str) -> list[Precepto]:
         if not self._con_preceptos:
             return []
-        filas = self._conn_lectura().execute(
-            "SELECT fuente, norma_id, sigla, norma_titulo, bloque_id, titulo, numero, rotulo, jerarquia, orden, "
-            "vigente_desde, vigente_hasta, id_norma, '' AS texto, '[]' AS notas, '[]' AS remisiones, sin_contenido "
-            "FROM preceptos WHERE norma_id = ? AND vigente_hasta IS NULL ORDER BY orden",
-            (norma_id,),
-        ).fetchall()
+        filas = (
+            self._conn_lectura()
+            .execute(
+                "SELECT fuente, norma_id, sigla, norma_titulo, bloque_id, titulo, numero, rotulo, jerarquia, orden, "
+                "vigente_desde, vigente_hasta, id_norma, '' AS texto, '[]' AS notas, '[]' AS remisiones, sin_contenido "
+                "FROM preceptos WHERE norma_id = ? AND vigente_hasta IS NULL ORDER BY orden",
+                (norma_id,),
+            )
+            .fetchall()
+        )
         return [self.precepto_de_fila(f) for f in filas]
 
     def resolver_norma(self, referencia: str) -> str | None:

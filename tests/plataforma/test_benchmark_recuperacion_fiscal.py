@@ -11,6 +11,7 @@ from click.testing import CliRunner
 import pytest
 
 from asistente.conocimiento.fragmento import FragmentoRecuperado
+from asistente.plataforma import settings
 from asistente.plataforma.cli import benchmark_recuperacion_fiscal as bench
 
 MANIFIESTO = bench.RAIZ / "eval_data" / "recuperacion" / "citas_indice.json"
@@ -99,15 +100,17 @@ def _buscador(*, k: int = 3, hibrido: bool = False):
 
 
 def test_la_variante_densa_es_el_buscador_del_agente() -> None:
-    """SqliteCorpusSearcher sobre el índice en memoria: los k vecinos más parecidos, saneados, sin abstención."""
-    from asistente.conocimiento.indice.buscador import SqliteCorpusSearcher
+    """LanceCorpusSearcher sobre el índice en memoria: k de los vecinos densos, reordenados por el reranker."""
+    from asistente.conocimiento.indice.buscador import LanceCorpusSearcher
 
     _, indice, base = _buscador()
-    assert isinstance(base.buscador, SqliteCorpusSearcher) and not base.buscador.hibrido
+    assert isinstance(base.buscador, LanceCorpusSearcher) and not base.buscador.hibrido
     consulta = "¿Qué tipo de IVA se aplica al pan?"
     docs = base.invoke(consulta)
-    vecinos = indice.buscar_denso(bench.EmbeddingsHash().embed_query(consulta), k=3)
-    assert [d.id for d in docs] == [a.fragmento.chunk_id for a in vecinos]
+    # The reranker (second stage) reorders the dense candidates of the first: what it returns comes from there.
+    vecinos = indice.buscar_denso(bench.EmbeddingsHash().embed_query(consulta), k=base.buscador._reranker_top_n)
+    assert len(docs) == 3
+    assert {d.id for d in docs} <= {a.fragmento.chunk_id for a in vecinos}
 
 
 def test_la_variante_rrf_fusiona_el_ranking_lexico() -> None:
@@ -127,10 +130,12 @@ def test_la_variante_rrf_fusiona_el_ranking_lexico() -> None:
 
 
 def test_la_busqueda_devuelve_la_cabeza_del_ranking() -> None:
-    """Sin segunda etapa, las k que devuelve el buscador son los k primeros de su ranking."""
+    """Las k que devuelve el buscador salen de la cabeza de su ranking (la que lee el reranker de la segunda etapa)."""
     _, _, base = _buscador(k=5)
     consulta = "¿Qué tipo de IVA se aplica al pan?"
-    assert [d.id for d in base.invoke(consulta)] == [d.id for d in base.ranking(consulta, 5)]
+    cabeza = {d.id for d in base.ranking(consulta, base.buscador._reranker_top_n)}
+    devueltos = [d.id for d in base.invoke(consulta)]
+    assert len(devueltos) == 5 and set(devueltos) <= cabeza
 
 
 def test_wilson() -> None:
@@ -201,7 +206,7 @@ def test_diagnostico_del_ranking() -> None:
 
 def test_corpus_del_indice_sqlite_con_sus_vectores(tmp_path) -> None:
     """``--indice`` lee indice.sqlite: solo las normas citadas (y la AEAT), con los vectores guardados."""
-    from asistente.conocimiento.indice import Fragmento, IndiceHibrido
+    from asistente.conocimiento.indice import Fragmento, IndiceLance
     from asistente.conocimiento.indice.ingesta import ruta_indice
 
     h = "7991f475f1019abe0f193dc325ae99bf"
@@ -215,7 +220,7 @@ def test_corpus_del_indice_sqlite_con_sus_vectores(tmp_path) -> None:
         Fragmento("o-0", "Otra ley.", {"headings": ["Artículo 1. Objeto"]}, "x/BOE-A-1999-1.html"),
         Fragmento("p-0", "Certificado.", {"headings": ["Certificados"]}, f"x/{h}.html"),
     ]
-    with IndiceHibrido(ruta_indice(tmp_path)) as ind:
+    with IndiceLance(ruta_indice(tmp_path)) as ind:
         ind.anadir(filas, [[1.0, 0.0], [0.0, 1.0], [0.6, 0.8]])
     pares = bench.leer_corpus_de_indice(tmp_path)
     assert [(d.id, d.metadatos["norma"]) for d, _ in pares] == [("l-0", "LIRPF"), ("p-0", "AEAT")]
@@ -232,7 +237,7 @@ def test_cli_imprime_tabla_y_guarda_json(tmp_path) -> None:
     assert datos["modo"] == "simulado" and len(datos["variantes"]) == 3
     assert "Ranking de `rrf`" in res.output and "| casi |" in res.output
     assert datos["variantes"][0]["ranking"]["profundidad"] == 50
-    assert datos["pesos_rrf"] == {"denso": 0.9, "lexico": 0.1}
+    assert datos["pesos_rrf"] == {"denso": settings.BM25_DENSE_WEIGHT, "lexico": settings.BM25_BM25_WEIGHT}
 
 
 def test_recalcular_vectores_mide_otro_modelo_y_lo_compara() -> None:

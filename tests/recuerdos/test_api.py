@@ -10,7 +10,6 @@ from asistente.nucleo.cerebro.contrato import TurnoConversacion
 from asistente.nucleo.recuerdos.servicio import Titular, servicio
 from asistente.plataforma import settings
 from tests.auth.conftest import PASSWORD, Env
-from tests.recuerdos.falso import HindsightFalso
 
 
 def _hablar(env: Env, titular: Titular, conversacion: str, texto: str, minuto: int = 0) -> None:
@@ -24,6 +23,13 @@ def _hablar(env: Env, titular: Titular, conversacion: str, texto: str, minuto: i
             respuesta="Entendido.",
         )
     )
+
+
+def _vacio(env: Env, titular: Titular) -> bool:
+    """Nothing of ``titular`` is left in the memory graph: no message and no fact derived from one."""
+    grafo = servicio(env.db_path).grafo
+    aristas = grafo.listar_aristas(titular.banco, tipos=("hecho", "vivencia", "observacion"), solo_vigentes=False)
+    return not grafo.listar_episodios(titular.banco) and not aristas
 
 
 @pytest.fixture
@@ -47,13 +53,13 @@ def test_the_owner_sees_what_is_remembered_with_its_conversation(env: Env, ana: 
     datos = env.client.get(f"/recuerdos{ana['base']}", headers=ana["h"]).json()
     assert datos["activa"] and datos["disponible"] and not datos["sin_cuenta"]
     assert datos["conversaciones"] == 2
-    [hipoteca, sevilla] = datos["recuerdos"]
-    assert hipoteca["texto"] == "Tengo la hipoteca en ING desde 2019" and hipoteca["tipo"] == "hecho"
+    [hipoteca, sevilla] = datos["recuerdos"]  # newest first
+    assert "ING desde 2019" in hipoteca["texto"] and hipoteca["tipo"] == "hecho"
     assert sevilla["titulo_conversacion"] == "Vivo en Sevilla y prefiero respuestas cortas"
     assert "nunca mis respuestas" in datos["explicacion"]
 
 
-def test_correct_forget_and_forget_everything(env: Env, ana: dict, hindsight: HindsightFalso) -> None:
+def test_correct_forget_and_forget_everything(env: Env, ana: dict) -> None:
     base, h = ana["base"], ana["h"]
     hipoteca = next(
         r for r in env.client.get(f"/recuerdos{base}", headers=h).json()["recuerdos"] if "ING" in r["texto"]
@@ -70,7 +76,7 @@ def test_correct_forget_and_forget_everything(env: Env, ana: dict, hindsight: Hi
     assert env.client.delete(f"/recuerdos/{nuevo['id']}{base}", headers=h).status_code == 204
     assert env.client.delete(f"/recuerdos/{nuevo['id']}{base}", headers=h).status_code == 404
     assert env.client.delete(f"/recuerdos{base}", headers=h).json() == {"recuerdos": 1, "conversaciones": 2}
-    assert ana["titular"].banco not in hindsight.bancos
+    assert _vacio(env, ana["titular"])
     assert env.client.get(f"/recuerdos{base}", headers=h).json()["recuerdos"] == []
 
 
@@ -95,44 +101,42 @@ def test_another_users_memory_is_404(env: Env, ana: dict) -> None:
     assert env.client.get("/recuerdos", headers=bob).json()["recuerdos"] == []
 
 
-def test_pause_and_resume(env: Env, ana: dict, hindsight: HindsightFalso) -> None:
+def test_pause_and_resume(env: Env, ana: dict) -> None:
     base, h = ana["base"], ana["h"]
     assert env.client.put(f"/recuerdos/interruptor{base}", json={"activa": False}, headers=h).json()["activa"] is False
     _hablar(env, ana["titular"], "conv-ana-0003", "Me he comprado un coche eléctrico nuevo", 3)
-    assert all("eléctrico" not in t for t in hindsight.textos(ana["titular"].banco))
+    episodios = servicio(env.db_path).grafo.listar_episodios(ana["titular"].banco)
+    assert all("eléctrico" not in e.texto_original for e in episodios)
     assert len(env.client.get(f"/recuerdos{base}", headers=h).json()["recuerdos"]) == 2  # nothing deleted
     assert env.client.put(f"/recuerdos/interruptor{base}", json={"activa": True}, headers=h).json()["activa"] is True
-
-
-def test_hindsight_down_is_a_503_that_says_so(env: Env, ana: dict, hindsight: HindsightFalso) -> None:
-    hindsight.caido = True
-    respuesta = env.client.get(f"/recuerdos{ana['base']}", headers=ana["h"])
-    assert respuesta.status_code == 503 and "no responde" in respuesta.json()["detail"]
 
 
 def test_the_account_export_contains_the_memory(env: Env, ana: dict) -> None:
     _hablar(env, Titular.de(None, ana["titular"].user_id), "conv-ana-sin-caso", "Prefiero que me tutees siempre", 4)
     exportado = env.client.get("/me/export", headers=ana["h"]).json()
     [caso] = exportado["cases"]
-    assert {r["texto"] for r in caso["recuerdos"]["recuerdos"]} == {
-        "Vivo en Sevilla y prefiero respuestas cortas",
-        "Tengo la hipoteca en ING desde 2019",
-    }
+    textos = sorted(r["texto"] for r in caso["recuerdos"]["recuerdos"])
+    assert len(textos) == 2 and "ING desde 2019" in textos[0] and "Sevilla" in textos[1]
     assert [c["id"] for c in exportado["recuerdos"]["conversaciones"]] == ["conv-ana-sin-caso"]
     assert "recuerdos" in exportado["not_included"]
 
 
-def test_deleting_the_account_erases_every_bank(env: Env, ana: dict, hindsight: HindsightFalso) -> None:
+def test_deleting_the_account_erases_every_bank(env: Env, ana: dict) -> None:
     sin_caso = Titular.de(None, ana["titular"].user_id)
     _hablar(env, sin_caso, "conv-ana-sin-caso", "Prefiero que me tutees siempre", 4)
     respuesta = env.client.request("DELETE", "/me", json={"password": PASSWORD}, headers=ana["h"])
     assert respuesta.status_code == 204, respuesta.text
-    assert ana["titular"].banco not in hindsight.bancos and sin_caso.banco not in hindsight.bancos
+    assert _vacio(env, ana["titular"]) and _vacio(env, sin_caso)
 
 
-def test_the_account_stays_when_hindsight_cannot_erase_the_memory(env: Env, ana: dict, hindsight) -> None:
-    hindsight.caido = True
-    with pytest.raises(Exception):  # noqa: B017 - the erasure must stop before the account goes
-        env.client.request("DELETE", "/me", json={"password": PASSWORD}, headers=ana["h"])
-    hindsight.caido = False
+def test_the_account_stays_when_the_memory_cannot_be_erased(env: Env, ana: dict) -> None:
+    def roto(_banco: str) -> None:
+        raise RuntimeError("disco lleno")
+
+    grafo = servicio(env.db_path).grafo
+    with pytest.MonkeyPatch.context() as parche:
+        parche.setattr(grafo, "borrar_banco", roto)
+        with pytest.raises(RuntimeError):  # the erasure must stop before the account goes
+            env.client.request("DELETE", "/me", json={"password": PASSWORD}, headers=ana["h"])
     assert env.client.get("/auth/me", headers=ana["h"]).status_code == 200
+    assert not _vacio(env, ana["titular"])

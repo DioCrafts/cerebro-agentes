@@ -141,11 +141,11 @@ def test_separate_filing_wins_with_two_similar_salaries() -> None:
 def test_joint_comparison_is_available_to_the_agent() -> None:
     from asistente.nucleo.agent.evidence import EvidenceLedger
     from asistente.nucleo.agent.providers.base import ToolCall
-    from asistente.nucleo.agent.tools import Toolbox
     from tests.agent.fakes import FakeSearcher
+    from tests.tax.agente_fiscal import toolbox_fiscal
 
     ledger = EvidenceLedger()
-    toolbox = Toolbox(searcher=FakeSearcher([]), ledger=ledger)
+    toolbox = toolbox_fiscal(searcher=FakeSearcher([]), ledger=ledger)
     assert "comparar_declaracion_conjunta" in {spec.name for spec in toolbox.specs()}
     outcome = toolbox.execute(
         ToolCall(
@@ -170,11 +170,11 @@ def test_joint_comparison_is_available_to_the_agent() -> None:
 def test_self_employed_calculators_are_available_to_the_agent() -> None:
     from asistente.nucleo.agent.evidence import EvidenceLedger
     from asistente.nucleo.agent.providers.base import ToolCall
-    from asistente.nucleo.agent.tools import Toolbox
     from tests.agent.fakes import FakeSearcher
+    from tests.tax.agente_fiscal import toolbox_fiscal
 
     ledger = EvidenceLedger()
-    toolbox = Toolbox(searcher=FakeSearcher([]), ledger=ledger)
+    toolbox = toolbox_fiscal(searcher=FakeSearcher([]), ledger=ledger)
     # 40.000 − 10.000 = 30.000; difficult-to-justify expenses: 5 % = 1.500 → net 28.500.
     actividad = toolbox.execute(
         ToolCall(
@@ -213,10 +213,10 @@ def test_self_employed_calculators_are_available_to_the_agent() -> None:
 def test_company_and_wealth_calculators_are_available_to_the_agent() -> None:
     from asistente.nucleo.agent.evidence import EvidenceLedger
     from asistente.nucleo.agent.providers.base import ToolCall
-    from asistente.nucleo.agent.tools import Toolbox
     from tests.agent.fakes import FakeSearcher
+    from tests.tax.agente_fiscal import toolbox_fiscal
 
-    toolbox = Toolbox(searcher=FakeSearcher([]), ledger=EvidenceLedger())
+    toolbox = toolbox_fiscal(searcher=FakeSearcher([]), ledger=EvidenceLedger())
     # Micro company in 2026: 19 % on the first 50.000 and 21 % on the rest: 9.500 + 2.100 = 11.600.
     sociedad = toolbox.execute(
         ToolCall(
@@ -247,10 +247,10 @@ def test_company_and_wealth_calculators_are_available_to_the_agent() -> None:
 def test_inheritance_calculator_is_available_to_the_agent() -> None:
     from asistente.nucleo.agent.evidence import EvidenceLedger
     from asistente.nucleo.agent.providers.base import ToolCall
-    from asistente.nucleo.agent.tools import Toolbox
     from tests.agent.fakes import FakeSearcher
+    from tests.tax.agente_fiscal import toolbox_fiscal
 
-    toolbox = Toolbox(searcher=FakeSearcher([]), ledger=EvidenceLedger())
+    toolbox = toolbox_fiscal(searcher=FakeSearcher([]), ledger=EvidenceLedger())
     hijo = {"modo": "sucesion", "parentesco": "hijo", "edad": 40, "valor_recibido": 300000}
     estatal = toolbox.execute(ToolCall(id="1", name="calcular_sucesiones_donaciones", arguments=hijo))
     madrid = toolbox.execute(

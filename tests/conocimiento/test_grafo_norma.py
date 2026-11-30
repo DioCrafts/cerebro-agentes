@@ -14,7 +14,7 @@ import pytest
 pytest.importorskip("sqlite_vec")
 pytest.importorskip("lxml")
 
-from asistente.conocimiento.indice.almacen import IndiceHibrido  # noqa: E402
+from asistente.conocimiento.indice.almacen import ESQUEMA_VERSION, IndiceLance  # noqa: E402
 from asistente.conocimiento.indice.grafo import NavegadorNorma, construir_grafo  # noqa: E402
 from asistente.conocimiento.indice.ingesta import EscritorSqlite  # noqa: E402
 from tests.conocimiento.corpus_grafo import DOCTRINA, LIRPF, RIRPF, corpus_completo  # noqa: E402
@@ -165,7 +165,7 @@ def test_un_indice_del_esquema_2_se_migra_extrayendo_las_referencias_del_texto_g
     conn.close()
 
     # Read-only: the graph is computed in temporary tables, from the stored text.
-    with IndiceHibrido(ruta, solo_lectura=True) as viejo:
+    with IndiceLance(ruta, solo_lectura=True) as viejo:
         nav = NavegadorNorma(viejo)
         a38 = nav.precepto(LIRPF, articulo="38")
         assert a38 is not None
@@ -173,8 +173,8 @@ def test_un_indice_del_esquema_2_se_migra_extrayendo_las_referencias_del_texto_g
         assert [a.origen for a in nav.doctrina(a38)] == ["DGT:V9901-26", "DGT:V9902-12"]
 
     # Writable: migrated in place.
-    with IndiceHibrido(ruta) as nuevo:
-        assert nuevo._meta("esquema") == "3" and nuevo.grafo_pendiente
+    with IndiceLance(ruta) as nuevo:
+        assert nuevo._meta("esquema") == ESQUEMA_VERSION and nuevo.grafo_pendiente
         nav = NavegadorNorma(nuevo)
         a38 = nav.precepto(LIRPF, articulo="38")
         assert a38 is not None

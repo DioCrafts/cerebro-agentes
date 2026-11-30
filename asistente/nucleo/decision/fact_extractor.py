@@ -41,17 +41,6 @@ KNOWN_FACT_NAMES: tuple[str, ...] = tuple(SHARED_HOUSEHOLD_FACTS.keys())
 EXTRACTOR_FACT_NAMES: tuple[str, ...] = KNOWN_FACT_NAMES
 
 
-def __getattr__(nombre: str) -> Any:
-    """``EXPECTED_FACT_TYPE``: every fact a tax case may hold and its type, as before the case -> twin refactor
-    (the household's plus the tax vocabulary, ``asistente/ambitos/fiscal/vocabulario.py``). Read lazily: the
-    vocabulary imports the tax engine, which imports this module."""
-    if nombre == "EXPECTED_FACT_TYPE":
-        from asistente.ambitos.fiscal.vocabulario import FISCAL_FACT_TYPES
-
-        return {**SHARED_HOUSEHOLD_FACTS, **FISCAL_FACT_TYPES}
-    raise AttributeError(f"module {__name__!r} has no attribute {nombre!r}")
-
-
 KNOWN_INTENTS = (
     "consulta_general",
     "planificacion",

@@ -9,9 +9,10 @@ import threading
 from typing import Any
 
 from asistente.ambitos.fiscal import MODULO as FISCAL
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
 from asistente.nucleo.eventos.bus import Bus, Configuracion
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.nucleo.modulos.contrato import AvisoModulo, ContextoModulo, HechoModulo, ModuloBase
+from asistente.nucleo.modulos.ganchos import Ganchos, GanchosEventos
 from asistente.nucleo.proactive.store import NotificationStore
 from tests.modulos_nucleo.fakes import Llamadas, ModuloFalso, agua, aviso, instalar, seguros
 
@@ -77,6 +78,12 @@ class Contador(ModuloBase):
     def __post_init__(self) -> None:
         self._lock = threading.Lock()
 
+    @property
+    def ganchos(self) -> Ganchos | None:
+        """The events it subscribes to, declared in v2 (the core stopped reading ``ModuloBase.eventos`` in 0a6d6de);
+        None, the core's defaults, when it names none."""
+        return Ganchos(eventos=GanchosEventos(tipos=tuple(self.eventos))) if self.eventos else None
+
     def avisos(self, contexto: ContextoModulo) -> list[AvisoModulo]:
         import time
 
@@ -106,6 +113,6 @@ def contador(clave: str = "agua", **kw: Any) -> Contador:
     )
 
 
-def stores(tmp_path: Any) -> tuple[str, SQLiteCaseStateStore, NotificationStore]:
+def stores(tmp_path: Any) -> tuple[str, AlmacenGemelo, NotificationStore]:
     db = str(tmp_path / "estado.sqlite3")
-    return db, SQLiteCaseStateStore(db), NotificationStore(db)
+    return db, AlmacenGemelo(db), NotificationStore(db)

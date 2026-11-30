@@ -311,13 +311,15 @@ def ejecutar_python_aislado(
             env_sub = {}
         else:
             datos_dir = tmp_path / "datos"
-            datos_dir.mkdir(mode=0o500, exist_ok=True)
+            # Writable only while the inputs are copied in; read-only (0o500) before the code runs.
+            datos_dir.mkdir(mode=0o700, exist_ok=True)
             rutas_en_sandbox = {}
             for alias, ruta_src in montajes_host.items():
                 destino = datos_dir / alias
                 shutil.copyfile(ruta_src, destino)
                 os.chmod(destino, 0o400)
                 rutas_en_sandbox[alias] = str(destino)
+            os.chmod(datos_dir, 0o500)
             work_dir = tmp_path / "work"
             work_dir.mkdir(mode=0o700, exist_ok=True)
             comando = [sys.executable or "python3", "-I", str(runner_path)]

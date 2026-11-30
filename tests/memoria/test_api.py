@@ -193,7 +193,7 @@ def test_erasing_a_case_by_any_path_erases_its_decisions(api: Env) -> None:
     case_id = api.new_case(ana)
     api.client.post(f"/cases/{case_id}/decisiones", json={"ambito": "fiscal:donativo", "razon": "no"}, headers=ana)
     assert _filas(api, "decisiones", case_id) == 1
-    assert api.cases.delete_case(case_id)
+    assert api.cases.borrar(case_id)
     assert _filas(api, "decisiones", case_id) == 0 and _filas(api, "decisiones_historial", case_id) == 0
 
 

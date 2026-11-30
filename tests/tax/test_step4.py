@@ -19,8 +19,8 @@ from asistente.ambitos.fiscal.documentos import (
 from asistente.ambitos.fiscal.profile import DatosInvalidosError
 from asistente.nucleo.agent.evidence import EvidenceLedger
 from asistente.nucleo.agent.providers.base import ProviderError, ToolCall
-from asistente.nucleo.agent.tools import Toolbox
 from asistente.plataforma.api.api import app, get_document_provider
+from tests.tax.agente_fiscal import toolbox_fiscal
 
 D = Decimal
 client = TestClient(app)
@@ -79,7 +79,7 @@ def test_calendar_tool_returns_citable_dates() -> None:
             return []
 
     ledger = EvidenceLedger()
-    outcome = Toolbox(searcher=NoSearch(), ledger=ledger).execute(
+    outcome = toolbox_fiscal(searcher=NoSearch(), ledger=ledger).execute(
         ToolCall(id="c", name="calendario_fiscal", arguments={"dias": 400})
     )
     assert not outcome.is_error and outcome.content.startswith("[F1] Calendario fiscal")
@@ -139,9 +139,7 @@ def test_simulate_endpoint_with_and_without_case() -> None:
     assert body["escenarios"][0]["resultado"]["cuota_liquida"] == "4939.50"
     assert any("aproximado" in aviso for aviso in body["escenarios"][0]["resultado"]["avisos"])
 
-    case_id = client.post("/cases", json={"user_id": "u-sim", "jurisdiction": "ES", "tax_period": "2026"}).json()[
-        "case_id"
-    ]
+    case_id = client.post("/cases", json={"user_id": "u-sim", "periodo_fiscal": "2026"}).json()["gemelo_id"]
     client.put(f"/cases/{case_id}/facts/rendimiento_trabajo_bruto", json={"value": "50.000 €"})
     with_case = client.post(
         "/simulate",
@@ -159,9 +157,7 @@ def test_simulate_endpoint_with_and_without_case() -> None:
 
 
 def test_calendar_endpoint_follows_the_case_profile() -> None:
-    case_id = client.post("/cases", json={"user_id": "u-cal", "jurisdiction": "ES", "tax_period": "2026"}).json()[
-        "case_id"
-    ]
+    case_id = client.post("/cases", json={"user_id": "u-cal", "periodo_fiscal": "2026"}).json()["gemelo_id"]
     before = client.get(f"/cases/{case_id}/calendar").json()
     assert {v["id"].split(":")[0] for v in before["vencimientos"]} == {"irpf_cierre_ejercicio", "irpf_declaracion"}
     assert "festivos" in before["aviso"]
@@ -255,9 +251,8 @@ def test_text_is_extracted_from_a_real_pdf() -> None:
 
 
 def test_document_endpoint_proposes_without_writing_to_the_case() -> None:
-    case_id = client.post("/cases", json={"user_id": "u-doc", "jurisdiction": "ES", "tax_period": "2026"}).json()[
-        "case_id"
-    ]
+    creado = client.post("/cases", json={"user_id": "u-doc", "periodo_fiscal": "2026"}).json()
+    case_id, antes = creado["gemelo_id"], creado["facts"]
     payload = {"filename": "certificado.txt", "content_base64": base64.b64encode(CERTIFICADO.encode()).decode()}
     app.dependency_overrides[get_document_provider] = lambda: _DocProvider(
         _doc_response(("retenciones", "6502.57", "Retenciones practicadas: 6.502,57"))
@@ -274,7 +269,7 @@ def test_document_endpoint_proposes_without_writing_to_the_case() -> None:
             }
         ]
         # Proposals only: the case is untouched until the user confirms.
-        assert client.get(f"/cases/{case_id}").json()["facts"] == []
+        assert client.get(f"/cases/{case_id}").json()["facts"] == antes
         events = client.get(f"/cases/{case_id}/audit").json()["events"]
         audited = next(e for e in events if e.get("event_type") == "document_analyzed")
         # ``event_time`` is left out: its microseconds can spell the figure by chance.

@@ -18,7 +18,9 @@ from asistente.nucleo.cerebro.contrato import (
     ExpedienteCompartido,
     InformeEspecialista,
 )
-from asistente.nucleo.decision.schemas import CaseState, Fact, FactValueType
+from asistente.nucleo.decision.schemas import Fact, FactValueType
+from asistente.nucleo.gemelo import GemeloDigital
+from tests.gemelos import gemelo as nuevo_gemelo
 
 HOY = date(2026, 11, 18)
 
@@ -123,15 +125,15 @@ class Eventos:
             return [d for t, d in self.lista if t == tipo]
 
 
-def caso(**hechos: Any) -> CaseState:
+def caso(**hechos: Any) -> GemeloDigital:
     ahora = datetime.now(UTC)
-    return CaseState(
-        case_id="case-hogar",
-        user_id="u",
-        jurisdiction="ES",
-        tax_period="2026",
-        created_at=ahora,
-        updated_at=ahora,
+    return nuevo_gemelo(
+        "case-hogar",
+        "u",
+        ejercicio="2026",
+        ambito_territorial="ES",
+        creado_el=ahora,
+        actualizado_el=ahora,
         facts=[
             Fact(
                 fact_id=f"fact_{k}",
@@ -149,14 +151,14 @@ def caso(**hechos: Any) -> CaseState:
 def turno(
     proveedor: Any = None,
     *,
-    case: CaseState | None = None,
+    gemelo: GemeloDigital | None = None,
     emit: Any = None,
     mensajes: Sequence[str] = (),
     ledger: EvidenceLedger | None = None,
 ) -> ContextoTurno:
     proveedor = proveedor or ProveedorGuion()
     return ContextoTurno(
-        expediente=ExpedienteCompartido(case),
+        expediente=ExpedienteCompartido(gemelo),
         ledger=ledger or EvidenceLedger(),
         hoy=HOY,
         emit=emit or Eventos(),

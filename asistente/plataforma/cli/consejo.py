@@ -82,7 +82,7 @@ def convocar(db_path: str | None, case_id: str, pregunta: str, preferencia: str 
         raise click.ClickException(f"No existe el caso {case_id}.")
     try:
         sesion = servicio.convocar(
-            case=case,
+            gemelo=case,
             pregunta=pregunta,
             origen="cli",
             preferencia=preferencia,

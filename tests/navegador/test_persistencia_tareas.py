@@ -20,7 +20,7 @@ import pytest
 from asistente.capacidades.navegador import persistencia, tareas
 from asistente.capacidades.navegador.persistencia import MENSAJE_HUERFANA
 from asistente.capacidades.navegador.tareas import ACTIVOS, GestorTareas, Servicios, Tarea, TareaError
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.nucleo.modulos import registro as registro_mod
 from asistente.nucleo.modulos.acciones import AccionStore
 from asistente.plataforma import settings
@@ -48,7 +48,7 @@ class Dos:
     a: GestorTareas
     b: GestorTareas
     servicios: Servicios
-    cases: SQLiteCaseStateStore
+    cases: AlmacenGemelo
 
     def preparar(self, gestor: GestorTareas, case_id: str = "c1", **params: Any) -> Tarea:
         return gestor.preparar(
@@ -77,9 +77,9 @@ def dos(tmp_path, monkeypatch: pytest.MonkeyPatch, entorno: Sitios) -> Iterator[
     monkeypatch.setattr(tareas, "LATIDO_S", 0.05)
     registro_mod.reiniciar()
     db = str(tmp_path / "state.sqlite3")
-    cases = SQLiteCaseStateStore(db)
+    cases = AlmacenGemelo(db)
     for case_id in ("c1", "c2", "c3"):
-        cases.save_case(make_case(case_id))
+        cases.guardar(make_case(case_id))
     servicios = Servicios(cases=cases, acciones=AccionStore(db))
     a, b = GestorTareas(db_path=db), GestorTareas(db_path=db)
     try:
@@ -189,7 +189,7 @@ def test_a_running_task_of_a_dead_process_is_closed_as_failed_and_audited(dos: D
     reiniciado = GestorTareas(db_path=dos.db)
     vista = reiniciado.get(tarea.id)
     assert vista is not None and vista.estado == "fallida" and vista.mensaje == MENSAJE_HUERFANA
-    eventos = [e for e in dos.cases.list_audit_events("c1") if e.get("tarea_id") == tarea.id]
+    eventos = [e for e in dos.cases.listar_auditoria("c1") if e.get("tarea_id") == tarea.id]
     assert eventos[-1]["event_type"] == "navegador_tarea_terminada" and eventos[-1]["motivo"] == "servicio_reiniciado"
 
 
@@ -209,7 +209,7 @@ def test_erasing_the_case_erases_its_tasks(dos: Dos) -> None:
     dos.a.detener(tarea)
     dos.a.esperar(tarea, 15)
     _esperar(lambda: dos.fila(tarea.id).get("estado") == "cancelada")
-    dos.cases.delete_case("c3")
+    dos.cases.borrar("c3")
     assert dos.fila(tarea.id) == {}
     conn = sqlite3.connect(dos.db)
     try:

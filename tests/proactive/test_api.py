@@ -3,7 +3,7 @@ from datetime import date
 from fastapi.testclient import TestClient
 import pytest
 
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.nucleo.proactive.store import Notification, NotificationStore
 from asistente.plataforma.api import api as api_module
 from asistente.plataforma.api.api import app, get_case_store, get_notification_store
@@ -15,8 +15,8 @@ def ctx(tmp_path, monkeypatch):
     """API wired to a temporary database (cases and notifications in the same file)."""
     monkeypatch.delenv("HACIENDA_API_KEY", raising=False)
     db = str(tmp_path / "state.sqlite3")
-    cases, notifications = SQLiteCaseStateStore(db), NotificationStore(db)
-    cases.save_case(make_case("case-1", **SALARIED))
+    cases, notifications = AlmacenGemelo(db), NotificationStore(db)
+    cases.guardar(make_case("case-1", **SALARIED))
     app.dependency_overrides[get_case_store] = lambda: cases
     app.dependency_overrides[get_notification_store] = lambda: notifications
     try:

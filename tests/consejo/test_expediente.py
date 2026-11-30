@@ -35,7 +35,7 @@ def _instruir(pregunta: str = PREGUNTA, *, respuestas: list[Any] | None = None, 
     kw.setdefault("decisiones", [])
     resultado = instruir(
         pregunta,
-        case=kw.pop("case", caso()),
+        gemelo=kw.pop("gemelo", caso()),
         modulos=[],
         proveedor_para=lambda proposito: proveedor,
         preferencia_usuario=kw.pop("preferencia_usuario", None),
@@ -161,7 +161,7 @@ def test_exclusive_and_covering_helpers() -> None:
 
 
 def test_the_dossier_carries_the_specialists_exact_figures_with_provenance() -> None:
-    resultado, _ = _instruir(case=caso(edad=44))
+    resultado, _ = _instruir(gemelo=caso(edad=44))
     expediente = resultado.expediente
     assert expediente.id == "exp_prueba"
     assert expediente.pregunta.startswith("¿Qué le conviene más a este hogar")
@@ -285,7 +285,7 @@ def test_nothing_identifying_reaches_the_dossier() -> None:
     )
     resultado, proveedor = _instruir(
         pregunta,
-        case=case,
+        gemelo=case,
         especialistas={"fiscal": eco},
         respuestas=[ProviderError("sin modelo")],
         memoria=MemoriaFalsa([("hecho", "Su IBAN es ES91 2100 0418 4502 0005 1332.")]),
@@ -322,7 +322,7 @@ def test_counterfactual_sex_and_origin_give_the_same_dossier() -> None:
     def dossier(sexo: str, origen: str, estado: str, frase: str) -> tuple[str, str]:
         case = caso(sexo=sexo, nacionalidad=origen, estado_civil=estado, edad=60, num_descendientes=2)
         pregunta = f"{frase}, con dos hijos. ¿Acepto la herencia de mi padre o renuncio?"
-        resultado, proveedor = _instruir(pregunta, case=case, especialistas={"fiscal": fiscal()})
+        resultado, proveedor = _instruir(pregunta, gemelo=case, especialistas={"fiscal": fiscal()})
         return resultado.expediente.model_dump_json(), proveedor.json_requests[0]["user"]
 
     ella = dossier("mujer", "rumana", "viuda", "Soy rumana y viuda")

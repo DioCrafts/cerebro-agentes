@@ -2,17 +2,19 @@ from datetime import UTC, datetime
 
 from asistente.nucleo.decision.interpreter import QuestionPrompt
 from asistente.nucleo.decision.question_policy import QuestionPolicy
-from asistente.nucleo.decision.schemas import CaseState, Fact, FactValueType, RiskLevel
+from asistente.nucleo.decision.schemas import Fact, FactValueType, RiskLevel
 from asistente.nucleo.decision.taxonomy import SupportedIntent
+from asistente.nucleo.gemelo import GemeloDigital
+from tests.gemelos import gemelo
 
 
-def _case_with_known_and_gave_up() -> CaseState:
+def _case_with_known_and_gave_up() -> GemeloDigital:
     now = datetime.now(UTC)
-    return CaseState(
-        case_id="c1",
+    return gemelo(
+        gemelo_id="c1",
         user_id="u1",
-        jurisdiction="ES",
-        tax_period="2025",
+        ambito_territorial="ES",
+        ejercicio="2025",
         facts=[
             Fact(
                 fact_id="f1",
@@ -24,8 +26,8 @@ def _case_with_known_and_gave_up() -> CaseState:
             )
         ],
         gave_up_facts=["tipo_renta"],
-        created_at=now,
-        updated_at=now,
+        creado_el=now,
+        actualizado_el=now,
     )
 
 
@@ -57,7 +59,7 @@ def test_question_policy_avoids_known_and_gave_up_facts() -> None:
         ),
     ]
 
-    result = policy.select_next_questions(case, SupportedIntent.DECLARACION_IRPF, questions, max_questions=2)
+    result = policy.select_next_questions(case, SupportedIntent.PLANIFICACION, questions, max_questions=2)
 
     assert [q.question_id for q in result.selected_questions] == ["q3"]
     assert result.newly_gave_up == []
@@ -65,14 +67,14 @@ def test_question_policy_avoids_known_and_gave_up_facts() -> None:
 
 def test_question_policy_reduces_turns_by_picking_highest_gain_first() -> None:
     now = datetime.now(UTC)
-    case = CaseState(
-        case_id="c2",
+    case = gemelo(
+        gemelo_id="c2",
         user_id="u2",
-        jurisdiction="ES",
-        tax_period="2025",
+        ambito_territorial="ES",
+        ejercicio="2025",
         facts=[],
-        created_at=now,
-        updated_at=now,
+        creado_el=now,
+        actualizado_el=now,
     )
 
     questions = [
@@ -94,7 +96,7 @@ def test_question_policy_reduces_turns_by_picking_highest_gain_first() -> None:
 
     result = QuestionPolicy().select_next_questions(
         case,
-        SupportedIntent.DECLARACION_IRPF,
+        SupportedIntent.PLANIFICACION,
         questions,
         max_questions=1,
     )
@@ -105,15 +107,15 @@ def test_question_policy_reduces_turns_by_picking_highest_gain_first() -> None:
 
 def test_question_policy_rephrases_after_first_ask() -> None:
     now = datetime.now(UTC)
-    case = CaseState(
-        case_id="c3",
+    case = gemelo(
+        gemelo_id="c3",
         user_id="u3",
-        jurisdiction="ES",
-        tax_period="2025",
+        ambito_territorial="ES",
+        ejercicio="2025",
         facts=[],
         ask_counts={"tipo_renta": 1},
-        created_at=now,
-        updated_at=now,
+        creado_el=now,
+        actualizado_el=now,
     )
 
     questions = [
@@ -126,7 +128,7 @@ def test_question_policy_rephrases_after_first_ask() -> None:
         )
     ]
 
-    result = QuestionPolicy().select_next_questions(case, SupportedIntent.DECLARACION_IRPF, questions, max_questions=1)
+    result = QuestionPolicy().select_next_questions(case, SupportedIntent.PLANIFICACION, questions, max_questions=1)
 
     assert len(result.selected_questions) == 1
     rephrased = result.selected_questions[0]
@@ -140,15 +142,15 @@ def test_question_policy_rephrases_after_first_ask() -> None:
 
 def test_question_policy_gives_up_after_max_asks() -> None:
     now = datetime.now(UTC)
-    case = CaseState(
-        case_id="c4",
+    case = gemelo(
+        gemelo_id="c4",
         user_id="u4",
-        jurisdiction="ES",
-        tax_period="2025",
+        ambito_territorial="ES",
+        ejercicio="2025",
         facts=[],
         ask_counts={"tipo_renta": QuestionPolicy.MAX_ASKS_PER_FACT},
-        created_at=now,
-        updated_at=now,
+        creado_el=now,
+        actualizado_el=now,
     )
 
     questions = [
@@ -161,7 +163,7 @@ def test_question_policy_gives_up_after_max_asks() -> None:
         )
     ]
 
-    result = QuestionPolicy().select_next_questions(case, SupportedIntent.DECLARACION_IRPF, questions, max_questions=1)
+    result = QuestionPolicy().select_next_questions(case, SupportedIntent.PLANIFICACION, questions, max_questions=1)
 
     assert result.selected_questions == []
     assert result.newly_gave_up == ["tipo_renta"]

@@ -7,8 +7,8 @@ from datetime import date
 import json
 import sqlite3
 
+from asistente.ambitos.fiscal.avisos import plan_fin_de_ejercicio
 from asistente.ambitos.fiscal.profile import DATOS_CONYUGE, PREFERENCIAS_OPTIMIZACION
-from asistente.nucleo.proactive.jobs import plan_fin_de_ejercicio
 from .conftest import PASSWORD, Env
 
 # Distinctive values: if any of them is left anywhere in the database file, the test sees it.
@@ -23,7 +23,9 @@ PREFERENCIAS = {
 
 
 def _caso_con_datos_del_optimizador(env: Env, headers: dict) -> str:
-    case_id = env.client.post("/cases", json={"user_id": "x", "tax_period": "2026"}, headers=headers).json()["case_id"]
+    case_id = env.client.post("/cases", json={"user_id": "x", "periodo_fiscal": "2026"}, headers=headers).json()[
+        "gemelo_id"
+    ]
     for nombre, valor in (
         ("rendimiento_trabajo_bruto", 52000),
         ("cotizaciones_seguridad_social", 3300),
@@ -35,7 +37,7 @@ def _caso_con_datos_del_optimizador(env: Env, headers: dict) -> str:
         respuesta = env.client.put(f"/cases/{case_id}/facts/{nombre}", json={"value": valor}, headers=headers)
         assert respuesta.status_code == 200, respuesta.text
     # The year-end plan quotes the stored figures in its assumptions: a notification of the account.
-    case = env.cases.get_case(case_id)
+    case = env.cases.obtener(case_id)
     assert case is not None
     assert plan_fin_de_ejercicio(case, hoy=date(2026, 11, 13), store=env.notifications) == 1
     return case_id
@@ -48,7 +50,7 @@ def test_the_export_carries_both_facts_and_what_was_derived_from_them(env: Env) 
 
     export = env.client.get("/me/export", headers=ana).json()
     [exportado] = export["cases"]
-    assert exportado["case"]["case_id"] == case_id
+    assert exportado["case"]["gemelo_id"] == case_id
     hechos = {f["name"]: f["value"] for f in exportado["case"]["facts"]}
     assert json.loads(hechos[DATOS_CONYUGE]) == {
         "cotizaciones_seguridad_social": "1490",
@@ -80,7 +82,7 @@ def test_deleting_the_account_leaves_nothing_of_them(env: Env) -> None:
     with sqlite3.connect(env.db_path) as conn:
         antes = "\n".join(
             str(row)
-            for table in ("case_states", "audit_events", "notifications")
+            for table in ("gemelo_digital", "audit_events", "notifications")
             for row in conn.execute(f"SELECT * FROM {table}")
         )
     assert SALARIO_CONYUGE in antes and DESCRIPCION in antes  # the needles are really stored
@@ -95,7 +97,7 @@ def test_deleting_the_account_leaves_nothing_of_them(env: Env) -> None:
         )
     for needle in (SALARIO_CONYUGE, "23.456,78", DESCRIPCION, case_id):
         assert needle not in dump, needle
-    assert env.cases.get_case(case_id) is None and env.notifications.list(case_id) == []
+    assert env.cases.obtener(case_id) is None and env.notifications.list(case_id) == []
 
 
 def test_removing_the_facts_takes_them_out_of_the_case(env: Env) -> None:
@@ -128,7 +130,7 @@ def test_removing_a_fact_also_erases_its_value_from_the_audit_trail(env: Env) ->
     case_id = _caso_con_datos_del_optimizador(env, ana)
     # The advisor also wrote the values in the shapes its trail keeps: the facts a recommendation rested on,
     # the facts it recorded and a tool call with the spouse's figures.
-    env.cases.append_audit_event(
+    env.cases.registrar_auditoria(
         case_id,
         {
             "event_type": "recommendation_audit",
@@ -138,7 +140,7 @@ def test_removing_a_fact_also_erases_its_value_from_the_audit_trail(env: Env) ->
             ],
         },
     )
-    env.cases.append_audit_event(
+    env.cases.registrar_auditoria(
         case_id,
         {
             "event_type": "agent_answer",
@@ -161,7 +163,7 @@ def test_removing_a_fact_also_erases_its_value_from_the_audit_trail(env: Env) ->
     for needle in (SALARIO_CONYUGE, "23456.78", "23.456,78", DESCRIPCION):
         assert needle not in volcado, needle
     # The rest of the trail is intact: other facts, what the user typed, and the record of each removal.
-    eventos = env.cases.list_audit_events(case_id)
+    eventos = env.cases.listar_auditoria(case_id)
     assert any(e.get("fact_name") == "estado_civil" and e.get("value") == "casado" for e in eventos)
     assert any(e.get("input") == "¿Cómo pagamos menos?" for e in eventos)
     borrados = [e for e in eventos if e["event_type"] == "fact_value_erased"]

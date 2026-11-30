@@ -199,7 +199,7 @@ def test_a_follow_up_inherits_the_previous_route() -> None:
     # The sub-question carries the context the specialist does not see.
     assert "IRPF" in lectura.intencion.encargos[0].pregunta
     _s, lectura = por_reglas("Sí, úsalo", FICHAS, chat_history=historial)
-    assert lectura.intencion is not None and es_paso_directo(lectura.intencion)
+    assert lectura.intencion is not None and es_paso_directo(lectura.intencion, admite_directo=lambda c: c == "fiscal")
 
 
 def test_a_yes_to_the_brains_own_question_stays_with_the_brain() -> None:

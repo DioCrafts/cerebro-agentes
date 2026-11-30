@@ -107,7 +107,7 @@ def test_judge_counts_only_with_a_literal_quote(tmp_path: Path) -> None:
         respuesta = {"veredictos": [{"criterio": 1, "cumple": True, "cita": cita, "motivo": "lo dice"}]}
         return lambda: ScriptedProvider([], [respuesta])
 
-    aprobado = _run([caso], VARIANTE_BASE, _entorno(tmp_path, {}, juez=juez("queda fuera de lo que llevo")))
+    aprobado = _run([caso], VARIANTE_BASE, _entorno(tmp_path, {}, juez=juez("queda fuera de los ámbitos activos")))
     assert aprobado.casos[0].aprobado and aprobado.resumen.juez_sin_cita == 0
     from asistente.plataforma.ops.consumo import hoy_madrid
 

@@ -4,6 +4,7 @@ from decimal import Decimal
 
 import pytest
 
+from asistente.ambitos.fiscal import MODULO
 from asistente.ambitos.fiscal.calculo.actividad import ActividadInput
 from asistente.ambitos.fiscal.calculo.irpf import IRPFInput
 from asistente.ambitos.fiscal.calculo.simulador import simular
@@ -15,8 +16,9 @@ from asistente.ambitos.fiscal.profile import (
     build_input,
     build_input_con_actividad,
 )
-from asistente.nucleo.decision.fact_extractor import _SYSTEM_PROMPT, EXPECTED_FACT_TYPE
 from asistente.nucleo.decision.schemas import FactValueType
+from tests.gemelos import TIPOS_DE_HECHO, gemelo
+from tests.tax.agente_fiscal import toolbox_fiscal
 
 D = Decimal
 # 40,000 - (3,600 + 6,400) = 30,000; flat allowance 5 % = 1,500; net 28,500
@@ -29,10 +31,12 @@ ACTIVIDAD = {
 }
 
 
-def test_activity_facts_are_in_the_extractor_vocabulary_with_their_descriptions() -> None:
+def test_activity_facts_are_in_the_tax_vocabulary_with_their_descriptions() -> None:
+    # Since 0a6d6de the tax module declares its facts (the core extractor only knows the household's).
+    declarados = {hecho.nombre: hecho for hecho in MODULO.hechos}
     for name, kind in ACTIVIDAD_FACT_TYPES.items():
-        assert EXPECTED_FACT_TYPE[name] == FactValueType(kind)
-        assert f"    {name} " in _SYSTEM_PROMPT
+        assert TIPOS_DE_HECHO[name] == FactValueType(kind)
+        assert declarados[name].descripcion, name
     # Every numeric activity fact maps onto a field of the activity calculator, none onto the IRPF input.
     numeric = {name for name, kind in ACTIVIDAD_FACT_TYPES.items() if kind == "number"}
     assert numeric == set(ACTIVIDAD_FACT_FIELDS)
@@ -275,20 +279,19 @@ class _NoSearch:
 
 def _toolbox(**facts):
     from asistente.nucleo.agent.evidence import EvidenceLedger
-    from asistente.nucleo.agent.tools import Toolbox
-    from asistente.nucleo.decision.schemas import CaseState, Fact
+    from asistente.nucleo.decision.schemas import Fact
 
-    case = CaseState(
-        case_id="c",
+    case = gemelo(
+        gemelo_id="c",
         user_id="u",
-        jurisdiction="ES",
-        tax_period="2026",
+        ambito_territorial="ES",
+        ejercicio="2026",
         facts=[
-            Fact(fact_id=f"f_{k}", name=k, value=v, value_type=EXPECTED_FACT_TYPE[k], source="t", confidence=1.0)
+            Fact(fact_id=f"f_{k}", name=k, value=v, value_type=TIPOS_DE_HECHO[k], source="t", confidence=1.0)
             for k, v in facts.items()
         ],
     )
-    return Toolbox(searcher=_NoSearch(), ledger=EvidenceLedger(), case=case)
+    return toolbox_fiscal(searcher=_NoSearch(), ledger=EvidenceLedger(), gemelo=case)
 
 
 def test_agent_tools_say_that_the_activity_income_was_derived() -> None:

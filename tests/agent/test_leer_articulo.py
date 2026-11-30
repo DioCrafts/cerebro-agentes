@@ -11,7 +11,7 @@ pytest.importorskip("sqlite_vec")
 pytest.importorskip("lxml")
 
 from asistente.conocimiento.boe.cargar import cargar_norma  # noqa: E402
-from asistente.conocimiento.indice.buscador import SqliteCorpusSearcher  # noqa: E402
+from asistente.conocimiento.indice.buscador import LanceCorpusSearcher  # noqa: E402
 from asistente.conocimiento.indice.ingesta import EscritorSqlite  # noqa: E402
 from asistente.conocimiento.processor.strategies.boe_bloques import fragmentos_de  # noqa: E402
 from asistente.nucleo.agent.evidence import EvidenceLedger  # noqa: E402
@@ -29,7 +29,9 @@ def toolbox(tmp_path: Path) -> Toolbox:
     docs = fragmentos_de(cargar_norma(FUENTE), str(FUENTE))
     escritor = EscritorSqlite(tmp_path / "indice", EmbeddingsDePrueba())
     escritor.add_documents(docs, ids=[d.metadatos["chunk_id"] for d in docs])
-    buscador = SqliteCorpusSearcher(escritor.indice, EmbeddingsDePrueba(), hibrido=True)
+    buscador = LanceCorpusSearcher(
+        escritor.indice, EmbeddingsDePrueba(), hibrido=True, peso_denso=1.0, peso_lexico=1.0, usar_reranker=False
+    )
     return Toolbox(searcher=buscador, ledger=EvidenceLedger(), modulos=())
 
 

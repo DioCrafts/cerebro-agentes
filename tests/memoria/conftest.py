@@ -7,8 +7,7 @@ from datetime import UTC, date, datetime, time
 
 import pytest
 
-from asistente.nucleo.decision.schemas import CaseState
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo import AlmacenGemelo, GemeloDigital
 from asistente.nucleo.memoria import almacen, modelo, reloj, servicio
 from asistente.nucleo.memoria.almacen import olvidar_almacenes
 from asistente.nucleo.modulos import registro
@@ -59,14 +58,14 @@ def reloj_fijo(monkeypatch: pytest.MonkeyPatch) -> Iterator[Reloj]:
 def db(tmp_path, monkeypatch: pytest.MonkeyPatch) -> str:
     """A private cases database (with the cases table, as in production) that the agent also uses."""
     path = str(tmp_path / "estado.sqlite3")
-    SQLiteCaseStateStore(path)
+    AlmacenGemelo(path)
     monkeypatch.setattr(settings, "DECISION_STATE_DB_PATH", path)
     return path
 
 
 @pytest.fixture
-def casos(db: str) -> SQLiteCaseStateStore:
-    return SQLiteCaseStateStore(db)
+def casos(db: str) -> AlmacenGemelo:
+    return AlmacenGemelo(db)
 
 
 @pytest.fixture
@@ -74,8 +73,8 @@ def bandeja(db: str) -> NotificationStore:
     return NotificationStore(db)
 
 
-def guardar(casos: SQLiteCaseStateStore, case: CaseState) -> CaseState:
-    actual = casos.get_case(case.case_id)
+def guardar(casos: AlmacenGemelo, case: GemeloDigital) -> GemeloDigital:
+    actual = casos.obtener(case.gemelo_id)
     if actual is not None:
         case = case.model_copy(update={"version": actual.version})
-    return casos.save_case(case)
+    return casos.guardar(case)

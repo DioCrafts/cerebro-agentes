@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from asistente.nucleo.agent.providers.base import EstadoLote, ProviderError, ResultadoLote, Usage
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.nucleo.memoria import reloj
 from asistente.nucleo.memoria.almacen import olvidar_almacenes
 from asistente.nucleo.modulos.acciones import AccionPendiente, AccionStore
@@ -43,7 +43,7 @@ def entorno(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 @pytest.fixture
 def db(tmp_path, monkeypatch: pytest.MonkeyPatch) -> str:
     path = str(tmp_path / "estado.sqlite3")
-    SQLiteCaseStateStore(path).save_case(make_case("c1"))
+    AlmacenGemelo(path).guardar(make_case("c1"))
     monkeypatch.setattr(settings, "DECISION_STATE_DB_PATH", path)
     return path
 

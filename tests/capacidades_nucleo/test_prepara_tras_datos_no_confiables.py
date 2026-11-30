@@ -51,8 +51,8 @@ def _llamada(nombre: str, **args: Any) -> ToolCall:
 
 
 def test_agente_central_retiene_escrituras_tras_leer_un_correo() -> None:
-    caso = SimpleNamespace(case_id="c")
-    caja_expediente = SimpleNamespace(case=caso, case_changed=False)
+    caso = SimpleNamespace(gemelo_id="c")
+    caja_expediente = SimpleNamespace(gemelo=caso, gemelo_changed=False)
     modulo = SimpleNamespace(clave="luz", nombre="Luz", herramientas=_herramientas([]))
     coordinador = Coordinador(provider=None, ledger=EvidenceLedger(), modulos=[modulo], emit=lambda *a, **k: None)  # type: ignore[arg-type,list-item]
     coordinador.vincular(caja_expediente)  # type: ignore[arg-type]
@@ -79,8 +79,8 @@ def test_especialista_del_cerebro_retiene_escrituras_tras_leer_un_correo(monkeyp
     from asistente.nucleo.cerebro.colaboracion import modulos as colaboracion
 
     escritos: list[Any] = []
-    caso = SimpleNamespace(case_id="c")
-    expediente = SimpleNamespace(case=caso, actualizar=lambda f: escritos.append(f))
+    caso = SimpleNamespace(gemelo_id="c")
+    expediente = SimpleNamespace(gemelo=caso, actualizar=lambda f: escritos.append(f))
     turno = SimpleNamespace(
         expediente=expediente,
         hoy=date(2026, 11, 23),
@@ -90,7 +90,7 @@ def test_especialista_del_cerebro_retiene_escrituras_tras_leer_un_correo(monkeyp
         mensajes_usuario=(),
         memoria=SimpleNamespace(recuerdos=()),
     )
-    monkeypatch.setattr(colaboracion, "perfil_de", lambda case: {})
+    monkeypatch.setattr(colaboracion, "perfil_de", lambda gemelo: {})
     modulo = SimpleNamespace(clave="luz", nombre="Luz", herramientas=_herramientas([]))
     contexto = SimpleNamespace(turno=turno, pizarra=SimpleNamespace(cancelada=False), encargo=SimpleNamespace(id="e1"))
     caja = _Caja(SimpleNamespace(modulo=modulo), contexto, [])  # type: ignore[arg-type]

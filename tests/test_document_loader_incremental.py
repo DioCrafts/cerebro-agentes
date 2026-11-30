@@ -1,7 +1,7 @@
 """End-to-end coverage of the incremental indexing flow.
 
 Stubs ``_iter_chunks_streaming`` (the primary parallelism seam) so we never
-need the heavy Docling stack, but exercises the **real** index (``IndiceHibrido``: sqlite-vec + FTS5) so the
+need the heavy Docling stack, but exercises the **real** index (``IndiceLance``: sqlite-vec + FTS5) so the
 add/delete semantics the incremental ingest depends on are validated against the actual store.
 
 Each test is a tiny end-to-end scenario: first ingest, a file added, modified or removed, a crash between batches.
@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from asistente.conocimiento.fragmento import FragmentoRecuperado
-from asistente.conocimiento.indice import IndiceHibrido
+from asistente.conocimiento.indice import IndiceLance
 from asistente.conocimiento.indice.ingesta import EscritorSqlite, ruta_indice
 from asistente.conocimiento.processor import document_loader as dl
 from asistente.conocimiento.processor import manifest as mf
@@ -128,7 +128,7 @@ def test_first_run_builds_index_and_manifest(corpus, patch_docling) -> None:
     assert ruta_indice(output_dir).exists()
     assert not (output_dir / "index.pkl").exists()  # no pickle anywhere
     assert (output_dir / mf.MANIFEST_FILENAME).exists()
-    with IndiceHibrido(ruta_indice(output_dir)) as ind:
+    with IndiceLance(ruta_indice(output_dir)) as ind:
         assert len(ind) == 4 and ind.num_vectores() == 4
 
     manifest = mf.load_manifest(output_dir)
@@ -501,7 +501,7 @@ def test_incremental_add_modify_remove_in_the_index(corpus, patch_docling) -> No
     _write(content_dir / "b.html")
     _make_processor(content_dir, output_dir).process_documents()
     assert not (output_dir / "index.pkl").exists()
-    with IndiceHibrido(ruta_indice(output_dir)) as ind:
+    with IndiceLance(ruta_indice(output_dir)) as ind:
         assert len(ind) == 4 and ind.num_vectores() == 4
 
     _write(content_dir / "a.html", "<html>v2</html>")
@@ -510,7 +510,7 @@ def test_incremental_add_modify_remove_in_the_index(corpus, patch_docling) -> No
     _make_processor(content_dir, output_dir).process_documents()
     manifest = mf.load_manifest(output_dir)
     assert set(manifest.files) == {"a.html"} and manifest.files["a.html"].n_chunks == 3
-    with IndiceHibrido(ruta_indice(output_dir)) as ind:
+    with IndiceLance(ruta_indice(output_dir)) as ind:
         assert len(ind) == 3 and ind.num_vectores() == 3
         assert [a.fragmento.metadatos["title"] for a in ind.buscar_lexico("chunk 2 of a.html", k=1)] == ["a"]
         assert all(a.fragmento.fuente.endswith("a.html") for a in ind.buscar_lexico("b.html", k=10))

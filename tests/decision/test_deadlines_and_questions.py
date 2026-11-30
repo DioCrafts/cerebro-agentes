@@ -4,7 +4,9 @@ from asistente.nucleo.decision.interpreter import interpret_turn
 from asistente.nucleo.decision.planner import Planner
 from asistente.nucleo.decision.rules import ObligationDeadline
 from asistente.nucleo.decision.rules_engine import evaluate_rules
-from asistente.nucleo.decision.schemas import CaseState, Fact, FactValueType, ObligationCandidate, RiskLevel
+from asistente.nucleo.decision.schemas import Fact, FactValueType, ObligationCandidate, RiskLevel
+from asistente.nucleo.gemelo import GemeloDigital
+from tests.gemelos import gemelo
 
 
 def _fact(name: str, value) -> Fact:
@@ -12,12 +14,12 @@ def _fact(name: str, value) -> Fact:
     return Fact(fact_id=f"fact_{name}", name=name, value=value, value_type=value_type, source="t", confidence=0.9)
 
 
-def _case(tax_period: str, **facts) -> CaseState:
-    return CaseState(
-        case_id="c",
+def _case(tax_period: str, **facts) -> GemeloDigital:
+    return gemelo(
+        gemelo_id="c",
         user_id="u",
-        jurisdiction="ES",
-        tax_period=tax_period,
+        ambito_territorial="ES",
+        ejercicio=tax_period,
         facts=[_fact(name, value) for name, value in facts.items()],
     )
 
@@ -30,7 +32,7 @@ def test_deadline_resolves_relative_to_fiscal_year() -> None:
 def test_irpf_obligation_is_due_the_following_june_not_on_december_31() -> None:
     case = _case("2025", residencia_fiscal="ES", periodo_fiscal="2025", tipo_renta="trabajo", menciona_ingresos=True)
 
-    (obligation,) = evaluate_rules(case_state=case, recent_facts=[]).candidate_obligations
+    (obligation,) = evaluate_rules(gemelo=case, recent_facts=[]).candidate_obligations
     plan = Planner().plan(case, [obligation])
 
     assert obligation.due_date == date(2026, 6, 30)
@@ -40,7 +42,7 @@ def test_irpf_obligation_is_due_the_following_june_not_on_december_31() -> None:
 
 def test_rules_cover_non_prescribed_past_years() -> None:
     case = _case("2022", residencia_fiscal="ES", periodo_fiscal="2022", tipo_renta="trabajo", menciona_ingresos=True)
-    assert [o.obligation_id for o in evaluate_rules(case_state=case, recent_facts=[]).candidate_obligations] == [
+    assert [o.obligation_id for o in evaluate_rules(gemelo=case, recent_facts=[]).candidate_obligations] == [
         "obl_irpf_candidate"
     ]
 
@@ -54,8 +56,8 @@ def test_urgency_follows_the_real_deadline() -> None:
             obligation_id="o",
             title="t",
             description="d",
-            jurisdiction="ES",
-            tax_period=str(today.year),
+            ambito_territorial="ES",
+            periodo_referencia=str(today.year),
             risk_level=RiskLevel.MEDIUM,
             confidence=0.5,
             due_date=due,
@@ -69,17 +71,14 @@ def test_urgency_follows_the_real_deadline() -> None:
     assert urgency(None) == 0.4
 
 
-def test_iva_intent_asks_for_every_fact_its_rule_requires() -> None:
-    # The IVA rule needs alta_actividad_economica + periodicidad_iva; neither had
-    # a question, so the rule could never fire unless the user volunteered them.
-    result = interpret_turn("Tengo dudas con el IVA del modelo 303", [], None)
+def test_planning_intent_asks_for_the_fact_it_requires() -> None:
+    result = interpret_turn("Quiero planificar el presupuesto del hogar", [], None)
 
     targets = {question.target_fact for question in result.next_questions}
-    assert {"residencia_fiscal", "alta_actividad_economica", "periodicidad_iva", "periodo_fiscal"} <= targets
-    assert "tipo_renta" not in targets  # not required for IVA
+    assert targets == {"comunidad_autonoma"}
 
 
 def test_known_facts_are_not_asked_again() -> None:
-    case = _case("2025", alta_actividad_economica=True, periodicidad_iva="trimestral", residencia_fiscal="ES")
-    result = interpret_turn("Tengo dudas con el IVA de 2025", [], case)
+    case = _case("2025", comunidad_autonoma="Madrid")
+    result = interpret_turn("Quiero planificar el presupuesto del hogar", [], case)
     assert {q.target_fact for q in result.next_questions} == set()

@@ -40,6 +40,12 @@ class QuestionPolicy:
             "¿Vives habitualmente en España? Si es así, ¿más de 183 días al año?",
             "Para precisar tu residencia fiscal: ¿en qué país pasas la mayor parte del año?",
         ],
+        # The household fact the domain-agnostic taxonomy asks first (0a6d6de): it needs its own rewordings too.
+        "comunidad_autonoma": [
+            "¿En qué comunidad autónoma vives?",
+            "¿En qué comunidad o ciudad autónoma tienes tu residencia habitual (por ejemplo, Madrid o Andalucía)?",
+            "Para afinar la respuesta necesito tu comunidad autónoma de residencia: ¿cuál es?",
+        ],
         "periodo_fiscal": [
             "¿A qué ejercicio fiscal (año) se refiere tu consulta?",
             "¿De qué año o campaña fiscal hablamos exactamente?",

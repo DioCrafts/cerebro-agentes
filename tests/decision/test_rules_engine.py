@@ -7,19 +7,21 @@ from asistente.nucleo.decision.rules_engine import (
     clear_rules_cache,
     evaluate_rules,
 )
-from asistente.nucleo.decision.schemas import CaseState, Fact, FactValueType, ObligationStatus
+from asistente.nucleo.decision.schemas import Fact, FactValueType, ObligationStatus
+from asistente.nucleo.gemelo import GemeloDigital
+from tests.gemelos import gemelo
 
 
-def _case_with_facts(*facts: Fact) -> CaseState:
+def _case_with_facts(*facts: Fact) -> GemeloDigital:
     now = datetime.now(UTC)
-    return CaseState(
-        case_id="case1",
+    return gemelo(
+        gemelo_id="case1",
         user_id="user1",
-        jurisdiction="ES",
-        tax_period="2025",
+        ambito_territorial="ES",
+        ejercicio="2025",
         facts=list(facts),
-        created_at=now,
-        updated_at=now,
+        creado_el=now,
+        actualizado_el=now,
     )
 
 
@@ -64,7 +66,7 @@ def test_rules_engine_emits_candidate_and_trace_when_rule_matches() -> None:
 
     engine = RulesEngine(ruleset)
     case = _case_with_facts(_fact("residencia_fiscal", "ES"))
-    result = engine.evaluate(case_state=case, recent_facts=[_fact("menciona_ingresos", True)])
+    result = engine.evaluate(gemelo=case, recent_facts=[_fact("menciona_ingresos", True)])
 
     assert len(result.candidate_obligations) == 1
     assert result.candidate_obligations[0].obligation_id == "obl_irpf"
@@ -113,7 +115,7 @@ def test_matched_obligation_carries_rule_source_refs_as_evidence() -> None:
 
     engine = RulesEngine(ruleset)
     case = _case_with_facts(_fact("residencia_fiscal", "ES"))
-    result = engine.evaluate(case_state=case, recent_facts=[])
+    result = engine.evaluate(gemelo=case, recent_facts=[])
 
     obligation = result.candidate_obligations[0]
     assert len(obligation.evidence_refs) == 1
@@ -150,7 +152,7 @@ def test_rules_engine_reports_missing_facts_and_no_candidate() -> None:
 
     engine = RulesEngine(ruleset)
     case = _case_with_facts(_fact("residencia_fiscal", "ES"))
-    result = engine.evaluate(case_state=case, recent_facts=[])
+    result = engine.evaluate(gemelo=case, recent_facts=[])
 
     assert result.candidate_obligations == []
     assert result.rule_traces[0].matched is False
@@ -160,11 +162,11 @@ def test_rules_engine_reports_missing_facts_and_no_candidate() -> None:
 def test_rules_engine_integration_loads_real_rules_directory() -> None:
     engine = RulesEngine.from_rules_directory("rules")
     now = datetime.now(UTC)
-    case = CaseState(
-        case_id="case_real",
+    case = gemelo(
+        gemelo_id="case_real",
         user_id="u_real",
-        jurisdiction="ES",
-        tax_period="2025",
+        ambito_territorial="ES",
+        ejercicio="2025",
         facts=[
             Fact(
                 fact_id="f1",
@@ -175,8 +177,8 @@ def test_rules_engine_integration_loads_real_rules_directory() -> None:
                 confidence=1.0,
             )
         ],
-        created_at=now,
-        updated_at=now,
+        creado_el=now,
+        actualizado_el=now,
     )
     recent = [
         Fact(
@@ -189,7 +191,7 @@ def test_rules_engine_integration_loads_real_rules_directory() -> None:
         )
     ]
 
-    result = engine.evaluate(case_state=case, recent_facts=recent)
+    result = engine.evaluate(gemelo=case, recent_facts=recent)
     assert len(result.rule_traces) >= 1
     assert any(trace.rule_id for trace in result.rule_traces)
 
@@ -203,8 +205,8 @@ def test_evaluate_rules_reuses_cached_engine_per_directory() -> None:
     case = _case_with_facts(_fact("residencia_fiscal", "ES"))
     recent = [_fact("menciona_ingresos", True)]
     # Two turns through the cached path produce identical obligation ids.
-    r1 = evaluate_rules(case_state=case, recent_facts=recent)
-    r2 = evaluate_rules(case_state=case, recent_facts=recent)
+    r1 = evaluate_rules(gemelo=case, recent_facts=recent)
+    r2 = evaluate_rules(gemelo=case, recent_facts=recent)
     assert [o.obligation_id for o in r1.candidate_obligations] == [o.obligation_id for o in r2.candidate_obligations]
 
     clear_rules_cache()
@@ -221,7 +223,7 @@ def test_evaluate_rules_loads_rules_from_any_cwd(tmp_path, monkeypatch) -> None:
     monkeypatch.chdir(tmp_path)  # a CWD that is NOT the repo root
     case = _case_with_facts(_fact("residencia_fiscal", "ES"))
     recent = [_fact("menciona_ingresos", True)]
-    result = evaluate_rules(case_state=case, recent_facts=recent)
+    result = evaluate_rules(gemelo=case, recent_facts=recent)
     assert result.rule_traces, "rules must load from an absolute path, not the CWD"
     clear_rules_cache()
 

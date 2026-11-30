@@ -966,7 +966,7 @@ enrutan como el resto.
 | `LLM_EFFORT_SMALL`, `LLM_EFFORT_MEDIUM`, `LLM_EFFORT_LARGE` | Esfuerzo de razonamiento de Claude por nivel (`low` … `max`). |
 | `LLM_ROUTES` | JSON propósito (admite `*`) → nivel o modelo, p. ej. `{"especialista:*": "pequeno"}`. |
 | `LLM_ROUTE_<PROPÓSITO>` | Lo mismo para un propósito: mayúsculas y lo que no sea letra o cifra cambiado por `_` (`LLM_ROUTE_ESPECIALISTA_LUZ=claude-haiku-5-5`). |
-| `LLM_ESCALATION` | `true` (por defecto): una salida no válida se repite **una vez** en el nivel superior, si es otro modelo; con perfil, una respuesta que rechazan el verificador o el crítico se repite un nivel de dificultad por encima. |
+| `LLM_ESCALATION` | `true` (por defecto): una salida no válida se repite **una vez** en el nivel superior, si es otro modelo; con perfil, una síntesis del cerebro que rechaza el verificador se revisa un nivel de dificultad por encima, en una conversación nueva. |
 | `LLM_DIFICULTAD_TOPE` | Nivel más alto al que puede llegar el escalado por dificultad: `maxima` por defecto; `alta` lo corta antes de `xhigh`. |
 | `LLM_DIFICULTAD_FIJA` | Vacío o `auto` (por defecto): decide el criterio. `baja`, `media`, `alta` o `maxima`: todos los turnos a ese nivel, para medir la batería nivel a nivel. |
 | `LLM_CACHE_TTL` | `5m` (por defecto) o `1h`: vida de la caché de prompts de Claude. |
@@ -1033,17 +1033,37 @@ dificultad: `LLM_ROUTE_*`, `LLM_ROUTES`, los modelos propios de cada propósito 
 `LLM_EFFORT_SMALL|MEDIUM|LARGE`. Fuera de un turno (la recodificación, el repaso, los lotes) se aplica
 el perfil tal cual, sin ajuste por dificultad.
 
-El cerebro abre el turno con `enrutado.en_turno(dificultad)`. Los proveedores que se re-proponen
-dentro (`enrutado.para`, `con_proposito`) salen enrutados para ese nivel; uno construido antes, como el
-verificador que el cerebro crea al arrancar, conserva su ruta.
+El cerebro abre el turno con `enrutado.en_turno(dificultad)` justo después de entender la pregunta (el
+entendimiento va antes porque es lo que calcula el nivel). Los especialistas, la síntesis y el juez del
+verificador piden su proveedor dentro del turno (`enrutado.para`, `con_proposito`), así que salen
+enrutados para ese nivel: en una pregunta `baja` el especialista de la luz va a Sonnet 5.5 en `medium` y
+la síntesis a Opus 5.5 en `medium`, por debajo del `high` que el proveedor usa por su cuenta. El
+verificador no necesita construirse por turno: su única llamada al modelo, la del juez
+(`verificador:juez`), pide el proveedor en el momento de llamar. El asesor fiscal (`agente`) usa todavía
+el proveedor con el que se construyó y no sigue el nivel del turno; sí lo siguen su planificador, sus
+investigadores y su crítico.
 
-**Escalado por dificultad.** Si el verificador o el crítico rechazan la respuesta, `enrutado.escalar`
-sube el turno al siguiente nivel en el que el propósito rechazado cambia de modelo o de esfuerzo: una
-síntesis rechazada en `baja` salta a `alta`, porque en `media` volvería a escribirse con Opus 5.5 en
-`medium`. Nunca pasa de `LLM_DIFICULTAD_TOPE` y cada salto queda en el motivo («escalado:
-verificador: 2 afirmaciones sin apoyo → alta»). `enrutado.con_escalado` recorre el ciclo de producir,
-juzgar y subir, y devuelve la última respuesta aunque se rechace, para que quien llama decida qué hacer
-con ella. Sin perfil no hay nivel que cambie la ruta y no se reintenta nada.
+**Escalado por dificultad.** Si el verificador rechaza la síntesis del cerebro, `enrutado.escalar` sube
+el turno al siguiente nivel en el que la síntesis cambia de modelo o de esfuerzo: una síntesis rechazada
+en `baja` salta a `alta`, porque en `media` volvería a escribirse con Opus 5.5 en `medium`. Una
+conversación va ligada a su modelo y a su esfuerzo (Claude reenvía los bloques de razonamiento que firmó
+su propio modelo), así que la revisión se hace en una conversación nueva con el proveedor del nivel
+superior: lleva el borrador rechazado como texto y, detrás, la misma lista de problemas. El escalado
+gasta una de las `CEREBRO_MAX_REVISIONES`, no añade rondas. En `maxima`, o en el tope que marque
+`LLM_DIFICULTAD_TOPE`, la siguiente revisión se hace en la misma conversación, como sin perfil. La
+puerta de cifras no escala: sus correcciones son deterministas y se piden en la misma conversación.
+Desde ahí, todo lo que se pide en el turno (una consulta nueva a un especialista, el juez) va al nivel
+nuevo.
+
+La traza del turno guarda la dificultad que calculó el entendimiento (`InformeCerebro.dificultad`, con
+nivel, puntos, señales y motivo; también va en el evento `plan`) y cada escalado
+(`InformeCerebro.escaladas`: quién rechazó, de qué nivel a cuál y por qué, por ejemplo «verificador:
+1 afirmación no pasa la verificación, de `baja` a `alta`»). La aserción `modelos` de la evaluación de
+trayectorias cuenta esos escalados en `max_escaladas` junto con las llamadas repetidas en el nivel
+superior. `enrutado.con_escalado` recorre el ciclo de producir, juzgar y subir para quien no tenga un
+bucle propio, y devuelve la última respuesta aunque se rechace. Sin perfil no hay nivel que cambie la
+ruta y no se reintenta nada. El crítico del modo equipo todavía no escala: sus objeciones se responden
+en el bucle del asesor fiscal, que no sigue el nivel del turno.
 
 **Antes de activarlo.** El perfil queda listo y apagado. Según el `TODO.md`, solo se activa con la
 batería en verde y medida con modelo real; esa medición la decide quien opera el servicio.
@@ -1297,8 +1317,8 @@ uv run python -m asistente.plataforma.cli.evaluacion promote --config candidata.
 
 - Una **variante** es un JSON: `{"id": "breve", "prompts": {"agente": "agente@breve"}, "modelo": "…"}`; el texto
   de `agente@breve` va en `prompts/agente@breve.txt` junto al fichero o en `textos`. Puede cambiar cualquier *prompt*
-  registrado: `agente`, `modulos`, `especialista`, `cerebro`, `cerebro_intencion`, `cerebro_sintesis` y `repaso`
-  (los que son plantillas deben conservar sus campos, como `{especialistas}`).
+  registrado: `agente`, `especialista`, `cerebro`, `cerebro_intencion`, `cerebro_sintesis`, `repaso` y los cinco del
+  consejo (los que son plantillas deben conservar sus campos, como `{nombre}` e `{instrucciones}` en `especialista`).
 - El agente evaluado se mide con los MISMOS propósitos que en producción (`agente`, `verificador`,
   `especialista:<clave>`, `cerebro`, `cerebro:intencion`…), así que la tabla de enrutado elige el mismo modelo que el
   asistente desplegado; el juez usa el propósito `evaluacion-juez` y el modelo configurado (el mismo para base y

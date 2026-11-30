@@ -1,15 +1,16 @@
-"""Unit tests for the MLX embedder factory.
+"""Unit tests for the multi-backend embedder factory (``asistente.conocimiento.llm.embeddings``).
 
-The real ``mlx_embeddings`` package is only installable on Apple Silicon, so
-these tests stub it via ``sys.modules`` to keep the factory's wiring testable
-on any platform. Behaviour checks (numerical equivalence, throughput) live in
-the integration suite that runs only on Apple Silicon.
+The MLX embedder (Apple Silicon only) was replaced in 9ad53ba by a cross-platform factory: FastEmbed/ONNX, a TEI
+HTTP endpoint, Gemini and a deterministic SimHash projection. The heavy backends are stubbed (a fake
+``fastembed`` module in ``sys.modules``, a fake ``urlopen`` for TEI) so the factory's wiring is testable on any
+machine without model weights or network.
 """
 
 from __future__ import annotations
 
+import io
 import json
-from pathlib import Path
+import math
 import sys
 import types
 from typing import Any
@@ -19,203 +20,166 @@ import pytest
 from asistente.conocimiento.llm import embeddings as factory
 
 
-class _FakeArray:
-    """Stand-in for an ``mlx.core.array`` — just enough to support
-    ``.tolist()`` on the embedder output path."""
-
-    def __init__(self, data: list[list[float]]) -> None:
-        self._data = data
-
-    def tolist(self) -> list[list[float]]:
-        return self._data
+@pytest.fixture(autouse=True)
+def cache_vacia(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every test builds its own embedders (the factory keeps one per process and configuration)."""
+    monkeypatch.setattr(factory, "_CACHE", {})
+    monkeypatch.setattr(factory.settings, "EMBEDDING_TEI_URL", "")
 
 
-class _FakeOutput:
-    def __init__(self, vecs: list[list[float]]) -> None:
-        self.text_embeds = _FakeArray(vecs)
+class _FakeTextEmbedding:
+    """Stand-in for ``fastembed.TextEmbedding``: records what the factory passed and what it embedded."""
+
+    instancias: list[_FakeTextEmbedding] = []
+
+    def __init__(self, *, model_name: str, max_length: int) -> None:
+        self.model_name = model_name
+        self.max_length = max_length
+        self.passages: list[dict[str, Any]] = []
+        self.queries: list[str] = []
+        _FakeTextEmbedding.instancias.append(self)
+
+    def query_embed(self, text: str):
+        self.queries.append(text)
+        yield [3.0, 4.0, 0.0, 0.0]
+
+    def passage_embed(self, texts: list[str], *, batch_size: int):
+        self.passages.append({"texts": list(texts), "batch_size": batch_size})
+        for _ in texts:
+            yield [1.0, 1.0, 1.0, 1.0]
 
 
-class _FakeModel:
-    """Captures the calls so tests can assert what the factory passed."""
-
-    def __init__(self) -> None:
-        self.calls: list[dict[str, Any]] = []
-
-    def __call__(self, *, input_ids, attention_mask):
-        self.calls.append({"input_ids": input_ids, "attention_mask": attention_mask})
-        # Pretend each row in the batch becomes a 4-dim vector — value irrelevant.
-        batch_size = len(input_ids) if hasattr(input_ids, "__len__") else 1
-        return _FakeOutput([[0.1, 0.2, 0.3, 0.4]] * batch_size)
+def _instalar_fastembed(monkeypatch: pytest.MonkeyPatch) -> type[_FakeTextEmbedding]:
+    _FakeTextEmbedding.instancias = []
+    mod = types.ModuleType("fastembed")
+    mod.TextEmbedding = _FakeTextEmbedding  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "fastembed", mod)
+    return _FakeTextEmbedding
 
 
-class _FakeTokenizer:
-    """Records inputs so we can assert prefixes/batching."""
-
-    def __init__(self) -> None:
-        self.calls: list[dict[str, Any]] = []
-
-    def __call__(self, batch, *, padding, truncation, max_length, return_tensors):
-        # Synthetic token ids: one row per input, fixed length 4.
-        n = len(batch)
-        ids = [[1, 2, 3, 4]] * n
-        mask = [[1, 1, 1, 1]] * n
-        self.calls.append(
-            {
-                "batch": list(batch),
-                "padding": padding,
-                "truncation": truncation,
-                "max_length": max_length,
-                "return_tensors": return_tensors,
-            }
-        )
-        return {"input_ids": ids, "attention_mask": mask}
+def _sin_fastembed(monkeypatch: pytest.MonkeyPatch) -> None:
+    # ``None`` in sys.modules makes ``from fastembed import …`` raise ImportError.
+    monkeypatch.setitem(sys.modules, "fastembed", None)
 
 
-def _install_fake_mlx(monkeypatch):
-    """Replace ``mlx_embeddings.load`` with a stub returning fake (model, tokenizer)."""
-    fake_model = _FakeModel()
-    fake_tok = _FakeTokenizer()
-
-    def fake_load(path):
-        return fake_model, fake_tok
-
-    mod = types.ModuleType("mlx_embeddings")
-    mod.load = fake_load
-    monkeypatch.setitem(sys.modules, "mlx_embeddings", mod)
-    return fake_model, fake_tok
+def _norma(vec: list[float]) -> float:
+    return math.sqrt(sum(v * v for v in vec))
 
 
-@pytest.fixture
-def model_dir(tmp_path: Path) -> Path:
-    """Minimal on-disk model directory with the Qwen3 prompt config."""
-    d = tmp_path / "model"
-    d.mkdir()
-    (d / "config_sentence_transformers.json").write_text(
-        json.dumps({"prompts": {"query": "Instruct: test\nQuery:", "document": ""}}),
-        encoding="utf-8",
-    )
-    return d
-
-
-def test_factory_returns_mlx_embedder(monkeypatch, model_dir: Path) -> None:
-    _install_fake_mlx(monkeypatch)
-    monkeypatch.setattr(factory.settings, "EMBEDDING_MODEL", str(model_dir))
-    monkeypatch.setattr(factory.settings, "EMBEDDING_BATCH_SIZE", 8)
-    monkeypatch.setattr(factory.settings, "EMBEDDING_MAX_SEQ_LENGTH", 512)
-
-    emb = factory.create_embeddings()
-
-    assert isinstance(emb, factory.MLXEmbeddings)
-
-
-def test_embed_documents_passes_through_tokenizer(monkeypatch, model_dir: Path) -> None:
-    _, tokenizer = _install_fake_mlx(monkeypatch)
-    monkeypatch.setattr(factory.settings, "EMBEDDING_MODEL", str(model_dir))
-    monkeypatch.setattr(factory.settings, "EMBEDDING_BATCH_SIZE", 8)
+def test_factory_returns_the_fastembed_embedder(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = _instalar_fastembed(monkeypatch)
+    monkeypatch.setattr(factory.settings, "EMBEDDING_MODEL", "BAAI/bge-m3")
     monkeypatch.setattr(factory.settings, "EMBEDDING_MAX_SEQ_LENGTH", 256)
 
-    emb = factory.create_embeddings()
+    emb = factory.create_embeddings(backend="fastembed")
+
+    assert isinstance(emb, factory.FastEmbedEmbeddings)
+    assert isinstance(emb, factory.Embedder)
+    (modelo,) = fake.instancias
+    assert (modelo.model_name, modelo.max_length) == ("BAAI/bge-m3", 256)
+    assert emb.dimension == 4  # probed from the model
+
+
+def test_embed_documents_passes_through_the_batch_size_and_normalizes(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = _instalar_fastembed(monkeypatch)
+    monkeypatch.setattr(factory.settings, "EMBEDDING_BATCH_SIZE", 8)
+
+    emb = factory.create_embeddings(backend="fastembed")
     vecs = emb.embed_documents(["foo", "bar"])
 
-    # 2 inputs → 2 vectors, deterministic from the fake model.
-    assert len(vecs) == 2
-    assert len(vecs[0]) == 4
-    # Documents must NOT receive the query instruction prefix.
-    assert tokenizer.calls[0]["batch"] == ["foo", "bar"]
-    assert tokenizer.calls[0]["padding"] is True
-    assert tokenizer.calls[0]["truncation"] is True
-    assert tokenizer.calls[0]["max_length"] == 256
-    assert tokenizer.calls[0]["return_tensors"] == "mlx"
+    assert len(vecs) == 2 and len(vecs[0]) == 4
+    assert all(math.isclose(_norma(v), 1.0) for v in vecs)
+    # Documents go through ``passage_embed`` (no query instruction) with the configured batch size.
+    assert fake.instancias[0].passages == [{"texts": ["foo", "bar"], "batch_size": 8}]
 
 
-def test_embed_query_prepends_instruction_prefix(monkeypatch, model_dir: Path) -> None:
-    _, tokenizer = _install_fake_mlx(monkeypatch)
-    monkeypatch.setattr(factory.settings, "EMBEDDING_MODEL", str(model_dir))
+def test_embed_query_uses_the_query_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = _instalar_fastembed(monkeypatch)
 
-    emb = factory.create_embeddings()
-    vec = emb.embed_query("¿es deducible el coche?")
+    vec = factory.create_embeddings(backend="fastembed").embed_query("¿es deducible el coche?")
 
-    assert len(vec) == 4
-    # The query string should be wrapped with the prompt from the config.
-    sent_to_tokenizer = tokenizer.calls[0]["batch"]
-    assert sent_to_tokenizer == ["Instruct: test\nQuery: ¿es deducible el coche?"]
+    assert vec == pytest.approx([0.6, 0.8, 0.0, 0.0])
+    assert fake.instancias[0].queries[-1] == "¿es deducible el coche?"
 
 
-def test_prompt_que_ya_acaba_en_espacio_no_recibe_otro(monkeypatch, tmp_path: Path) -> None:
-    """F2LLM-v2 ships "...Query: " (trailing space): the query must read "Query: texto", as in sentence-transformers."""
-    _, tokenizer = _install_fake_mlx(monkeypatch)
-    d = tmp_path / "f2llm"
-    d.mkdir()
-    (d / "config_sentence_transformers.json").write_text(
-        json.dumps({"prompts": {"query": "Instruct: test\nQuery: ", "document": ""}}), encoding="utf-8"
-    )
-    monkeypatch.setattr(factory.settings, "EMBEDDING_MODEL", str(d))
-
-    factory.create_embeddings().embed_query("¿es deducible el coche?")
-
-    assert tokenizer.calls[0]["batch"] == ["Instruct: test\nQuery: ¿es deducible el coche?"]
+def test_embed_documents_empty_list_returns_empty(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No texts → no work, no model call."""
+    fake = _instalar_fastembed(monkeypatch)
+    emb = factory.create_embeddings(backend="fastembed")
+    assert emb.embed_documents([]) == []
+    assert fake.instancias[0].passages == []
 
 
-def test_missing_prompt_config_disables_prefix_gracefully(monkeypatch, tmp_path: Path) -> None:
-    """No ``config_sentence_transformers.json`` → no prefix, no crash."""
-    _, tokenizer = _install_fake_mlx(monkeypatch)
-    d = tmp_path / "no_prompts"
-    d.mkdir()
-    monkeypatch.setattr(factory.settings, "EMBEDDING_MODEL", str(d))
+def test_auto_falls_back_to_the_projection_without_fastembed(monkeypatch: pytest.MonkeyPatch) -> None:
+    _sin_fastembed(monkeypatch)
+    monkeypatch.setattr(factory.settings, "EMBEDDING_DIMENSION", 64)
 
-    emb = factory.create_embeddings()
-    emb.embed_query("¿deducción?")
+    emb = factory.create_embeddings(backend="auto")
 
-    # Query goes through unprefixed.
-    assert tokenizer.calls[0]["batch"] == ["¿deducción?"]
+    assert isinstance(emb, factory.SimHashProjectionEmbeddings) and emb.dimension == 64
+    assert len(emb.embed_query("¿deducción?")) == 64
 
 
-def test_batches_respect_batch_size(monkeypatch, model_dir: Path) -> None:
-    """5 inputs / batch_size=2 → 3 tokenizer calls of sizes [2, 2, 1]."""
-    _, tokenizer = _install_fake_mlx(monkeypatch)
-    monkeypatch.setattr(factory.settings, "EMBEDDING_MODEL", str(model_dir))
+def test_the_projection_is_deterministic_normalized_and_close_for_related_texts() -> None:
+    emb = factory.create_embeddings(backend="simhash")
+    assert isinstance(emb, factory.SimHashProjectionEmbeddings)
+    a, b = emb.embed_documents(["deducción por vivienda habitual", "deducción por vivienda habitual"])
+    assert a == b and math.isclose(_norma(a), 1.0)
+    cerca = emb.embed_query("deducciones de la vivienda habitual")
+    lejos = emb.embed_query("tarifa de la luz con discriminación horaria")
+    coseno = lambda x, y: sum(p * q for p, q in zip(x, y, strict=True))  # noqa: E731
+    assert coseno(a, cerca) > coseno(a, lejos)
+
+
+def test_tei_needs_its_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Loud failure when the TEI backend is chosen without an endpoint."""
+    with pytest.raises(ValueError, match="EMBEDDING_TEI_URL"):
+        factory.create_embeddings(backend="tei")
+
+
+class _FakeUrlopen:
+    """Records the TEI requests and answers one 2-dim vector per input."""
+
+    def __init__(self) -> None:
+        self.cuerpos: list[dict[str, Any]] = []
+        self.urls: list[str] = []
+
+    def __call__(self, req, timeout):
+        cuerpo = json.loads(req.data.decode("utf-8"))
+        self.cuerpos.append(cuerpo)
+        self.urls.append(req.full_url)
+        return io.BytesIO(json.dumps([[3.0, 4.0]] * len(cuerpo["inputs"])).encode("utf-8"))
+
+
+def test_tei_batches_respect_the_batch_size(monkeypatch: pytest.MonkeyPatch) -> None:
+    """5 inputs / batch_size=2 → 3 requests of sizes [2, 2, 1]; ``auto`` picks TEI when its URL is set."""
+    fake = _FakeUrlopen()
+    monkeypatch.setattr(factory.urllib.request, "urlopen", fake)
+    monkeypatch.setattr(factory.settings, "EMBEDDING_TEI_URL", "http://tei.test:8080/")
     monkeypatch.setattr(factory.settings, "EMBEDDING_BATCH_SIZE", 2)
 
-    emb = factory.create_embeddings()
+    emb = factory.create_embeddings(backend="auto")
     vecs = emb.embed_documents(["a", "b", "c", "d", "e"])
 
-    assert len(vecs) == 5
-    sizes = [len(call["batch"]) for call in tokenizer.calls]
-    assert sizes == [2, 2, 1]
+    assert isinstance(emb, factory.TEIEmbeddings)
+    assert len(vecs) == 5 and vecs[0] == pytest.approx([0.6, 0.8]) and emb.dimension == 2
+    assert [len(c["inputs"]) for c in fake.cuerpos] == [2, 2, 1]
+    assert set(fake.urls) == {"http://tei.test:8080/embed"}
 
 
-def test_missing_model_directory_raises(monkeypatch, tmp_path: Path) -> None:
-    """Loud failure when EMBEDDING_MODEL points at a path that doesn't exist."""
-    _install_fake_mlx(monkeypatch)
-    missing = tmp_path / "does-not-exist"
-    monkeypatch.setattr(factory.settings, "EMBEDDING_MODEL", str(missing))
-
-    with pytest.raises(FileNotFoundError, match="MLX model directory not found"):
-        factory.create_embeddings()
-
-
-def test_embed_documents_empty_list_returns_empty(monkeypatch, model_dir: Path) -> None:
-    """No texts → no work, no tokenizer call."""
-    _, tokenizer = _install_fake_mlx(monkeypatch)
-    monkeypatch.setattr(factory.settings, "EMBEDDING_MODEL", str(model_dir))
-
-    emb = factory.create_embeddings()
-    assert emb.embed_documents([]) == []
-    assert tokenizer.calls == []
-
-
-def test_model_override_argument(monkeypatch, model_dir: Path) -> None:
+def test_model_override_argument(monkeypatch: pytest.MonkeyPatch) -> None:
     """The factory's ``model=`` arg overrides settings.EMBEDDING_MODEL."""
-    _install_fake_mlx(monkeypatch)
-    monkeypatch.setattr(factory.settings, "EMBEDDING_MODEL", "/wrong/path")
+    fake = _instalar_fastembed(monkeypatch)
+    monkeypatch.setattr(factory.settings, "EMBEDDING_MODEL", "otro/modelo")
 
-    # Pass the real path — should not consult settings.
-    emb = factory.create_embeddings(model=str(model_dir))
-    assert isinstance(emb, factory.MLXEmbeddings)
+    factory.create_embeddings(model="BAAI/bge-small", backend="fastembed")
+
+    assert fake.instancias[0].model_name == "BAAI/bge-small"
 
 
-def test_one_embedder_per_process_and_model(monkeypatch, model_dir: Path) -> None:
-    _install_fake_mlx(monkeypatch)
-    monkeypatch.setattr(factory.settings, "EMBEDDING_MODEL", str(model_dir))
-    monkeypatch.setattr(factory, "_CACHE", {})
-    assert factory.create_embeddings() is factory.create_embeddings()
+def test_one_embedder_per_process_and_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = _instalar_fastembed(monkeypatch)
+    assert factory.create_embeddings(backend="fastembed") is factory.create_embeddings(backend="fastembed")
+    assert len(fake.instancias) == 1
+    otro = factory.create_embeddings(model="otro/modelo", backend="fastembed")
+    assert otro is not factory.create_embeddings(backend="fastembed") and len(fake.instancias) == 2

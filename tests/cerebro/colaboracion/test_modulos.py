@@ -74,7 +74,7 @@ def test_a_module_specialist_answers_with_cited_figures(hogar, sin_memoria) -> N
             ]
         }
     )
-    contexto = turno(proveedor, case=caso(comunidad_autonoma="Madrid", seguros_poliza="P-9", agua_personas=3.0))
+    contexto = turno(proveedor, gemelo=caso(comunidad_autonoma="Madrid", seguros_poliza="P-9", agua_personas=3.0))
     (informe,) = Despachador({"agua": EspecialistaDeModulo(modulo_agua)}).ejecutar([un_encargo()], contexto)
     assert informe.estado == "ok" and informe.texto == "Consumes 9,5 m3 al mes y pagas 31,20 € [F1]."
     assert informe.fragment_ids == ["F1"] and informe.nombre == "Agua"
@@ -83,7 +83,8 @@ def test_a_module_specialist_answers_with_cited_figures(hogar, sin_memoria) -> N
         ("C2", "coste", Decimal("31.20"), "EUR", "F1", "agua_consumo"),
     ]
     (arranque,) = proveedor.arranques
-    # Metered under its own purpose; only its module's tools and leer_expediente (no one else to ask).
+    # Metered under its own purpose; only its module's tools, leer_expediente and the blackboard's artifacts (no one
+    # else to ask).
     assert arranque["proposito"] == "especialista:agua"
     assert nombres(arranque["tools"]) == {
         "agua_consumo",
@@ -91,6 +92,8 @@ def test_a_module_specialist_answers_with_cited_figures(hogar, sin_memoria) -> N
         "agua_cambiar_tarifa",
         "agua_roto",
         "leer_expediente",
+        "publicar_artefacto",
+        "leer_artefacto",
     }
     assert "Explica la factura del agua" in arranque["system"] and "pedir_dato" not in arranque["system"]
     assert (
@@ -126,7 +129,7 @@ def test_acting_tools_become_pending_actions_drafts_are_labelled_and_bugs_are_re
             ]
         }
     )
-    contexto = turno(proveedor, case=caso())
+    contexto = turno(proveedor, gemelo=caso())
     (informe,) = Despachador({"agua": EspecialistaDeModulo(modulo_agua)}).ejecutar([un_encargo()], contexto)
     assert llamadas.nombres() == ["agua_reclamacion", "agua_roto"]  # the acting tool never ran
     (accion,) = contexto.acciones.todas()
@@ -171,12 +174,12 @@ def test_a_module_writes_only_its_declared_facts(hogar) -> None:  # type: ignore
             ]
         }
     )
-    contexto = turno(proveedor, case=caso(seguros_poliza="P-9"))
+    contexto = turno(proveedor, gemelo=caso(seguros_poliza="P-9"))
     Despachador({"agua": EspecialistaDeModulo(modulo_agua)}).ejecutar([un_encargo()], contexto)
     escrito, ajeno = proveedor.arranques[0]["resultados"]
     assert not escrito.is_error and ajeno.is_error and "no puede registrar" in ajeno.content
     assert contexto.expediente.cambiado
-    case = contexto.expediente.case
+    case = contexto.expediente.gemelo
     assert case is not None
     hechos = {f.name: (f.value, f.source) for f in case.facts}
     assert hechos == {"seguros_poliza": ("P-9", "t"), "agua_personas": (4.0, "modulo:agua")}

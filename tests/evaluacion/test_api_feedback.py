@@ -8,11 +8,13 @@ from dataclasses import dataclass
 from fastapi.testclient import TestClient
 import pytest
 
-from asistente.nucleo.agent.agent import TaxAgent
+from asistente.ambitos.fiscal import MODULO as FISCAL
+from asistente.nucleo.agent.verifier import Verifier
 from asistente.nucleo.cerebro.cerebro import Cerebro
+from asistente.nucleo.cerebro.colaboracion.modulos import EspecialistaDeModulo
 from asistente.nucleo.decision.schemas import Fact, FactValueType
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
 from asistente.nucleo.evaluacion.captura import CONSENTIMIENTO_VERSION, FeedbackStore
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.nucleo.proactive.store import NotificationStore
 from asistente.plataforma import settings
 from asistente.plataforma.api.api import app, get_agent, get_case_store, get_notification_store
@@ -20,9 +22,16 @@ from asistente.plataforma.api.routers.auth import get_login_limiter
 from asistente.plataforma.auth.deps import get_auth_store
 from asistente.plataforma.auth.ratelimit import LoginRateLimiter
 from asistente.plataforma.auth.store import AuthStore
-from tests.agent.fakes import FakeSearcher, ScriptedProvider, corpus, text_turn, tool_turn, verdict
+from tests.agent.fakes import ScriptedProvider, text_turn, tool_turn, verdict
 
 PASSWORD = "una-clave-larga-1"
+
+
+def _solo_fiscal(modulos):  # type: ignore[no-untyped-def]
+    """The household's specialists: only the tax module's, as ``construir.especialistas_del_hogar`` builds it."""
+    return {m.clave: EspecialistaDeModulo(m) for m in modulos if m.clave == FISCAL.clave}
+
+
 CONSENTS = {"tratamiento_datos": True, "envio_documentos_a_proveedor_llm": False, "avisos_por_correo": False}
 PREGUNTA = "¿Cuánto me sale la renta de 2025?"
 
@@ -31,7 +40,7 @@ PREGUNTA = "¿Cuánto me sale la renta de 2025?"
 class Env:
     client: TestClient
     db_path: str
-    cases: SQLiteCaseStateStore
+    cases: AlmacenGemelo
 
     def register(self, email: str) -> dict[str, str]:
         r = self.client.post("/auth/register", json={"email": email, "password": PASSWORD, "consents": CONSENTS})
@@ -39,10 +48,10 @@ class Env:
         return {"Authorization": f"Bearer {r.json()['token']}"}
 
     def case_with_answer(self, headers: dict[str, str]) -> str:
-        r = self.client.post("/cases", json={"user_id": "x", "tax_period": "2025"}, headers=headers)
+        r = self.client.post("/cases", json={"user_id": "x", "periodo_fiscal": "2025"}, headers=headers)
         assert r.status_code == 200, r.text
-        case_id = r.json()["case_id"]
-        case = self.cases.get_case(case_id)
+        case_id = r.json()["gemelo_id"]
+        case = self.cases.obtener(case_id)
         assert case is not None
         hechos = [
             Fact(
@@ -62,15 +71,20 @@ class Env:
                 confidence=1.0,
             ),
         ]
-        self.cases.save_case(case.model_copy(update={"facts": hechos}))
-        provider = ScriptedProvider(
-            [tool_turn(("calcular_irpf", {"ejercicio": 2025})), text_turn("Te sale a ingresar 9.999,00 € [F1].")],
-            [verdict("respuesta", ("9.999,00 €", ["F1"], "no_respaldada"))],
+        self.cases.guardar(case.model_copy(update={"facts": hechos}))
+        # The tax module's specialist calls the calculator and reports; the brain's synthesis writes the answer (a
+        # module specialist has no direct verified pass) with a figure no calculator gave.
+        fiscal = ScriptedProvider(
+            [tool_turn(("calcular_irpf", {"ejercicio": 2025})), text_turn("Te sale a ingresar 9.999,00 € [F1].")]
         )
-        # The brain; a tax question goes straight to its tax specialist (paso directo).
+        sintesis = ScriptedProvider([text_turn("Te sale a ingresar 9.999,00 € [F1].")])
+        verificador = ScriptedProvider([], [verdict("respuesta", ("9.999,00 €", ["F1"], "no_respaldada"))])
         brain = Cerebro(
-            asesor=TaxAgent(provider=provider, searcher=FakeSearcher(corpus()), max_revisions=0),
-            proveedor=ScriptedProvider([]),
+            proveedor=sintesis,
+            verificador=Verifier(verificador),
+            fabrica=_solo_fiscal,
+            proveedores={"cerebro": sintesis, "especialista:fiscal": fiscal},
+            max_revisiones=0,
             modelo_intencion=False,
         )
         app.dependency_overrides[get_agent] = lambda: brain
@@ -85,7 +99,7 @@ def env(tmp_path, monkeypatch) -> Iterator[Env]:  # type: ignore[no-untyped-def]
     monkeypatch.setattr(settings, "AUTH_SCRYPT_N", 2**8)
     monkeypatch.delenv("HACIENDA_API_KEY", raising=False)
     db_path = str(tmp_path / "state.sqlite3")
-    auth, cases, notifications = AuthStore(db_path), SQLiteCaseStateStore(db_path), NotificationStore(db_path)
+    auth, cases, notifications = AuthStore(db_path), AlmacenGemelo(db_path), NotificationStore(db_path)
     overrides = {
         get_auth_store: lambda: auth,
         get_case_store: lambda: cases,
@@ -132,11 +146,11 @@ def test_a_vote_alone_stores_no_conversation(env: Env) -> None:
     r = env.client.post("/evaluacion/feedback", json={**_negativa(case_id)}, headers=ana)
     assert r.status_code == 201, r.text
     assert r.json()["guardado_para_evaluacion"] is False and r.json()["candidato"] is False
-    # The verifier rejected the claim and the agent abstained: both are signals of the turn.
-    assert set(r.json()["etiquetas"]) == {"abstencion", "afirmacion_rechazada", "cifra_erronea"}
+    # The brain's figures gate found the figure no calculator gave in the final answer: a signal of the turn.
+    assert set(r.json()["etiquetas"]) == {"puerta_cifras", "cifra_erronea"}
     (detalle,) = env.client.get(f"/evaluacion/feedback?case_id={case_id}", headers=ana).json()["feedback"]
     assert detalle["contenido"] is None and detalle["registro"]["estado"] == "solo_valoracion"
-    eventos = [e for e in env.cases.list_audit_events(case_id) if e["event_type"] == "evaluacion_valoracion"]
+    eventos = [e for e in env.cases.listar_auditoria(case_id) if e["event_type"] == "evaluacion_valoracion"]
     assert len(eventos) == 1 and "caso" not in eventos[0]
     # ``event_time`` is left out: a time such as 10:15:59.999123 spells the figure by chance.
     assert "9.999" not in str({k: v for k, v in eventos[0].items() if k != "event_time"})
@@ -195,7 +209,7 @@ def test_opted_in_case_is_exported_withdrawable_and_erased_with_the_account(env:
     # Withdrawn: the content leaves the audit trail.
     assert env.client.delete(f"/evaluacion/feedback/{feedback_id}", headers=ana).status_code == 204
     assert env.client.get(f"/evaluacion/feedback?case_id={case_id}", headers=ana).json()["feedback"] == []
-    restos = [e for e in env.cases.list_audit_events(case_id) if e["event_type"] == "evaluacion_valoracion"]
+    restos = [e for e in env.cases.listar_auditoria(case_id) if e["event_type"] == "evaluacion_valoracion"]
     assert restos and all("caso" not in e and e.get("retirado_el") for e in restos)
 
     # A second opted-in case, then the account is erased: nothing is left anywhere.
@@ -204,4 +218,4 @@ def test_opted_in_case_is_exported_withdrawable_and_erased_with_the_account(env:
     assert len(store.todos()) == 1
     assert env.client.request("DELETE", "/me", json={"password": PASSWORD}, headers=ana).status_code == 204
     assert store.todos() == []
-    assert env.cases.list_audit_events(case_id) == []
+    assert env.cases.listar_auditoria(case_id) == []

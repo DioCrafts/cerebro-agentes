@@ -124,6 +124,7 @@ from asistente.nucleo.decision.planner import Planner
 from asistente.nucleo.decision.rules_engine import evaluate_rules
 from asistente.nucleo.decision.schemas import (
     Fact,
+    FactValueType,
     MissingFact,
     ObligationCandidate,
     parse_fiscal_year,
@@ -734,8 +735,12 @@ def _finish_agent_turn(
 ) -> AgentResponse:
     """Persist what the agent changed on the digital twin, audit the turn, build the response.
 
-    ``turno_id`` is the turn's id in the usage log (``llm_usage.turn_id``): what each model call of the turn cost and
-    how long it took. For a streamed turn it is also the durable turn's id (``/turnos/{id}``)."""
+    The audit event holds the conversation's record for this case (the question, the answer, the tool trace, the
+    verified claims), under the case's rules: exported with the account, erased with the case or the account. With
+    the brain it also carries its full report (capped), the prompt variant in use and the model of each purpose,
+    which the evaluation reads when the user says an answer was wrong. ``turno_id`` is the turn's id in the usage log
+    (``llm_usage.turn_id``): what each model call of the turn cost and how long it took. For a streamed turn it is
+    also the durable turn's id (``/turnos/{id}``)."""
     case_updated = False
     pendientes: list[AccionPendiente] = []
     if payload.case_id is not None:
@@ -828,6 +833,7 @@ def post_agent(
     except ProviderError as exc:
         raise _no_disponible(_PROVEEDOR_NO_RESPONDE, exc) from exc
     response = _finish_agent_turn(payload, case, result, store, acciones, agent, turno_id=consumo.turno_id)
+    # After the response is sent: the memory may summarise, the user does not wait for it.
     tareas_de_fondo.add_task(_registrar_en_memoria, agent, payload, case, result, access)
     return response
 
@@ -1046,6 +1052,10 @@ def put_case_fact(
     if case is None:
         raise HTTPException(status_code=404, detail="case not found")
     expected = SHARED_HOUSEHOLD_FACTS.get(fact_name)
+    # The tax year is the twin's own metadata (metadatos_dominio["fiscal"]["ejercicio"]), checked and kept below;
+    # since 0a6d6de it is also a fact of the tax module, whose generic path would store it without either.
+    if fact_name == "periodo_fiscal":
+        expected = FactValueType.STRING
     if expected is None:
         return _put_module_fact(case, fact_name, payload.value, store, access, _fuente_de_edicion(payload))
 

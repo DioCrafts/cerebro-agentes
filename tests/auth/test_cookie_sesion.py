@@ -74,14 +74,14 @@ def test_a_client_without_a_browser_still_gets_the_token_for_bearer(env: Env) ->
 def test_the_cookie_authenticates_reads_and_same_origin_writes(navegador: TestClient, env: Env) -> None:
     _entrar(navegador, env)
     assert navegador.get("/auth/me").json()["email"] == "ana@example.com"
-    creado = navegador.post("/cases", json={"user_id": "x", "tax_period": "2025"}, headers={"Origin": ORIGEN})
+    creado = navegador.post("/cases", json={"user_id": "x", "periodo_fiscal": "2025"}, headers={"Origin": ORIGEN})
     assert creado.status_code == 200, creado.text
-    assert navegador.get(f"/cases/{creado.json()['case_id']}").status_code == 200
+    assert navegador.get(f"/cases/{creado.json()['gemelo_id']}").status_code == 200
 
 
 def test_csrf_a_cookie_write_needs_our_origin_or_our_header(navegador: TestClient, env: Env) -> None:
     _entrar(navegador, env)
-    cuerpo = {"user_id": "x", "tax_period": "2025"}
+    cuerpo = {"user_id": "x", "periodo_fiscal": "2025"}
     # Another site's page (an old browser that still attaches the cookie, or a sibling subdomain).
     ajeno = navegador.post("/cases", json=cuerpo, headers={"Origin": "https://malo.example"})
     assert ajeno.status_code == 403

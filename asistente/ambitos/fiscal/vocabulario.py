@@ -65,8 +65,7 @@ def _construir_hecho_fiscal(nombre: str, fv: FactValueType) -> HechoModulo:
             tipo="json",
             etiqueta=_etiqueta_legible(nombre),
             descripcion=f"Detalle estructurado fiscal ({nombre}).",
-            # The module stores the validator's result as canonical JSON text (``texto_json``): hand it the parsed
-            # value, not the text, or the fact ends up as a JSON string inside a JSON string.
+            # The contract (HechoModulo) wants the canonical VALUE back; the core turns it into canonical text.
             validar=lambda valor, n=nombre: json.loads(detalle_a_texto(n, valor)),
         )
     mapa_tipo: dict[FactValueType, TipoHecho] = {

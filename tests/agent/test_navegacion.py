@@ -14,7 +14,7 @@ import pytest
 pytest.importorskip("sqlite_vec")
 pytest.importorskip("lxml")
 
-from asistente.conocimiento.indice.buscador import SqliteCorpusSearcher  # noqa: E402
+from asistente.conocimiento.indice.buscador import LanceCorpusSearcher  # noqa: E402
 from asistente.nucleo.agent.evidence import EvidenceLedger  # noqa: E402
 from asistente.nucleo.agent.navegacion import ESPECIFICACIONES  # noqa: E402
 from asistente.nucleo.agent.providers.base import ToolCall  # noqa: E402
@@ -31,7 +31,9 @@ NAVEGACION = [spec.name for spec in ESPECIFICACIONES]
 @pytest.fixture
 def toolbox(tmp_path: Path) -> Toolbox:
     escritor = corpus_completo(tmp_path)
-    buscador = SqliteCorpusSearcher(escritor.indice, EmbeddingsDePrueba(), hibrido=True)
+    buscador = LanceCorpusSearcher(
+        escritor.indice, EmbeddingsDePrueba(), hibrido=True, peso_denso=1.0, peso_lexico=1.0, usar_reranker=False
+    )
     return Toolbox(searcher=buscador, ledger=EvidenceLedger(), modulos=())
 
 
@@ -55,7 +57,7 @@ def test_se_ofrecen_tras_la_lectura_por_articulos_y_solo_si_hay_grafo(toolbox: T
 def test_los_investigadores_del_equipo_leen_la_norma_entera_y_la_navegan(toolbox: Toolbox) -> None:
     # The team's researchers and its critic get their tools from make_toolbox(RESEARCH_TOOLS), with the turn's case.
     hacer = new_toolbox_factory(
-        searcher=toolbox._searcher, ledger=EvidenceLedger(), case=caso(), default_k=6, graph=None
+        searcher=toolbox._searcher, ledger=EvidenceLedger(), gemelo=caso(), default_k=6, graph=None
     )
     investigador = hacer(RESEARCH_TOOLS)
     nombres = [spec.name for spec in investigador.specs()]

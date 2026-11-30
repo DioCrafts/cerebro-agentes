@@ -11,8 +11,9 @@ from pydantic import ValidationError
 import pytest
 
 from asistente.ambitos.fiscal import MODULO as FISCAL
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.nucleo.modulos.acciones import AccionPendiente, AccionStore
+from asistente.nucleo.modulos.ganchos import Ganchos
 from asistente.nucleo.proactive.bandeja import avisos_de_modulos, clave_semana, resumen_semanal
 from asistente.nucleo.proactive.jobs import ejecutar_para_todos
 from asistente.nucleo.proactive.store import Notification, NotificationStore, modulo_de
@@ -80,8 +81,8 @@ def test_one_failing_module_never_stops_the_others(store) -> None:
 
 
 def test_daily_runner_adds_module_notices_only_when_a_module_is_on(tmp_path, store) -> None:
-    cases = SQLiteCaseStateStore(str(tmp_path / "c.db"))
-    cases.save_case(make_case("a", **SALARIED))
+    cases = AlmacenGemelo(str(tmp_path / "c.db"))
+    cases.guardar(make_case("a", **SALARIED))
     modulo = agua(Llamadas(), avisos_fijos=[aviso("x")])
     instalar(modulo)
     # Only the tax module on (the default): exactly the summary there always was.
@@ -93,8 +94,8 @@ def test_daily_runner_adds_module_notices_only_when_a_module_is_on(tmp_path, sto
 
 
 def test_daily_runner_survives_a_broken_module_choice(tmp_path, store) -> None:
-    cases = SQLiteCaseStateStore(str(tmp_path / "c.db"))
-    cases.save_case(make_case("a", **SALARIED))
+    cases = AlmacenGemelo(str(tmp_path / "c.db"))
+    cases.guardar(make_case("a", **SALARIED))
 
     def roto(_case):
         raise RuntimeError("sin registro")
@@ -158,9 +159,9 @@ def test_no_digest_when_nothing_is_open(store) -> None:
 def test_run_weekly_cli(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(settings, "AUTH_MODE", "off")
     db = str(tmp_path / "state.sqlite3")
-    cases = SQLiteCaseStateStore(db)
-    cases.save_case(make_case("a"))
-    cases.save_case(make_case("b"))
+    cases = AlmacenGemelo(db)
+    cases.guardar(make_case("a"))
+    cases.guardar(make_case("b"))
     NotificationStore(db).add(
         Notification(
             case_id="a",
@@ -184,7 +185,7 @@ def test_run_weekly_cli(tmp_path, monkeypatch) -> None:
 
 
 def test_a_module_fact_does_not_rewrite_the_year_end_plan(store) -> None:
-    from asistente.nucleo.proactive.jobs import plan_fin_de_ejercicio
+    from asistente.ambitos.fiscal.avisos import plan_fin_de_ejercicio
 
     instalar(agua(Llamadas()))
     assert plan_fin_de_ejercicio(make_case("c1", **SALARIED), hoy=date(2026, 11, 12), store=store) == 1
@@ -221,19 +222,20 @@ def test_the_same_renewal_from_two_modules_is_grouped_in_the_digest(store) -> No
 
 
 def test_daily_tasks_run_once_before_the_notices_and_never_raise(tmp_path, store) -> None:
-    cases = SQLiteCaseStateStore(str(tmp_path / "c.db"))
-    cases.save_case(make_case("a"))
-    cases.save_case(make_case("b"))
+    cases = AlmacenGemelo(str(tmp_path / "c.db"))
+    cases.guardar(make_case("a"))
+    cases.guardar(make_case("b"))
     orden: list[str] = []
     llamadas = Llamadas()
     modulo = agua(llamadas, avisos_fijos=[aviso("x")])
     roto = seguros(llamadas)
-    modulo.tarea_diaria = lambda hoy: orden.append(f"tarea {hoy}")  # type: ignore[attr-defined]
+    # Declared in the v2 hooks (since 0a6d6de nothing reads a v1 ``tarea_diaria`` attribute).
+    modulo.ganchos = Ganchos(tarea_diaria=lambda hoy: orden.append(f"tarea {hoy}"))  # type: ignore[attr-defined]
 
     def falla(hoy):
         raise RuntimeError("sin red")
 
-    roto.tarea_diaria = falla  # type: ignore[attr-defined]
+    roto.ganchos = Ganchos(tarea_diaria=falla)  # type: ignore[attr-defined]
     original = modulo.avisos
     modulo.avisos = lambda ctx: (orden.append("avisos"), original(ctx))[1]  # type: ignore[method-assign]
     summary = ejecutar_para_todos(

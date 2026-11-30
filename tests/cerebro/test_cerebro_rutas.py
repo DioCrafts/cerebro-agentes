@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from asistente.nucleo.agent.agent import AgentMode, TaxAgent, TeamAgent
+from asistente.nucleo.agent.agent import AgentMode, TaxAgent
 from asistente.nucleo.agent.providers.base import ModelTurn, ProviderError
 from asistente.nucleo.cerebro import cerebro as cerebro_mod
 from asistente.nucleo.cerebro.cerebro import MARCA_RETIRADA, Cerebro, tope_de_informes
@@ -21,6 +21,7 @@ from asistente.nucleo.cerebro.contrato import (
     EVENTO_PLAN,
     EVENTO_PUERTA,
     EVENTO_SINTESIS,
+    ContextoEncargo,
     InformeEspecialista,
     Intencion,
 )
@@ -96,11 +97,49 @@ def _guion_fiscal() -> tuple[list[Any], list[Any]]:
     )
 
 
-def test_paso_directo_is_the_advisors_answer_with_no_extra_model_call() -> None:
+class _AsesorDirecto:
+    """A specialist that supports the paso directo (``resolver(contexto, directo=True)``): its own verified answer,
+    the advisor's loop on the turn's ledger, IS the answer. Since 0a6d6de the brain takes this path for any
+    specialist that implements ``resolver`` (``intencion.es_paso_directo(admite_directo=...)``), no longer for the
+    tax key: the tax module runs as a peer domain (``EspecialistaDeModulo``), which does not implement it."""
+
+    clave = "fiscal"
+    nombre = "Impuestos"
+    descripcion = "Impuestos: IRPF, deducciones, reinversión en vivienda habitual, declaración de la renta."
+
+    def __init__(self, proveedor: Grabador) -> None:
+        self.proveedor = proveedor
+
+    def resolver(self, contexto: ContextoEncargo, *, directo: bool = False) -> tuple[Any, InformeEspecialista]:
+        asesor = TaxAgent(provider=self.proveedor, searcher=FakeSearcher(corpus()), ledger=contexto.turno.ledger)
+        resultado = asesor.run(
+            PREGUNTA_FISCAL,
+            on_event=lambda e: contexto.turno.emit(e["type"], **{k: v for k, v in e.items() if k != "type"}),
+        )
+        informe = InformeEspecialista(
+            encargo_id=contexto.encargo.id,
+            especialista=self.clave,
+            nombre=self.nombre,
+            estado="ok",
+            texto=resultado.answer,
+            modo=resultado.mode.value,
+        )
+        return resultado, informe
+
+    def atender(self, contexto: ContextoEncargo) -> InformeEspecialista:
+        return self.resolver(contexto)[1]
+
+
+def test_paso_directo_is_the_specialists_answer_with_no_extra_model_call() -> None:
     turnos, juicios = _guion_fiscal()
     fiscal = Grabador(turnos, juicios)
     intencion, sintesis, verificador = Grabador(), Grabador(), Grabador()
-    brain = cerebro(fiscal=fiscal, intencion=intencion, sintesis=sintesis, verificador=verificador)
+    brain = cerebro(
+        intencion=intencion,
+        sintesis=sintesis,
+        verificador=verificador,
+        especialistas={"fiscal": _AsesorDirecto(fiscal)},
+    )
     recibidos, on_event = eventos()
 
     resultado = brain.run(PREGUNTA_FISCAL, on_event=on_event, modulos=modulos(HIPOTECA, LUZ))
@@ -116,25 +155,37 @@ def test_paso_directo_is_the_advisors_answer_with_no_extra_model_call() -> None:
     assert resultado.cerebro is not None and resultado.cerebro.ruta == "paso_directo"
     assert [i.especialista for i in resultado.cerebro.informes] == ["fiscal"]
     assert resultado.cerebro.informes[0].modo == "verified" and resultado.cerebro.intencion.origen == "reglas"
-    # The advisor runs without the household tools (the brain coordinates them) and with its own.
-    herramientas = {t.name for t in fiscal.inicios[0]["tools"]}
-    assert "buscar_fuentes" in herramientas and "calcular_irpf" in herramientas
-    assert not herramientas & {"consultar_hipoteca", "consultar_luz", "crear_tarea", "planificar_hogar", "pedir_dato"}
-    assert fiscal.inicios[0]["user_message"].endswith(PREGUNTA_FISCAL)
     # Its events stream as they always did (the draft included), framed by the brain's plan.
     tipos = [e["type"] for e in recibidos]
     assert tipos[0] == EVENTO_PLAN and "text_delta" in tipos and "verifying" in tipos
     assert [e["estado"] for e in recibidos if e["type"] == EVENTO_ESPECIALISTA] == ["start", "done"]
 
 
-def test_paso_directo_propagates_a_provider_failure_like_the_advisor() -> None:
+def test_paso_directo_propagates_a_provider_failure() -> None:
     class Caido(Grabador):
         def start(self, **kwargs: Any):  # type: ignore[override]
             raise ProviderError("caído")
 
-    caido = cerebro(fiscal=Caido())
+    caido = cerebro(especialistas={"fiscal": _AsesorDirecto(Caido())})
     with pytest.raises(ProviderError):
         caido.run(PREGUNTA_FISCAL, modulos=modulos())
+
+
+def test_the_tax_module_specialist_takes_no_paso_directo() -> None:
+    """The tax module's own specialist answers through the synthesis like every peer domain."""
+    fiscal = Grabador([text_turn("El plazo es de dos años.")])
+    sintesis = Grabador([text_turn("El especialista en impuestos dice que el plazo es de dos años.")])
+    verificador = Grabador([], [verdict("respuesta")])
+    resultado = cerebro(fiscal=fiscal, sintesis=sintesis, verificador=verificador).run(
+        PREGUNTA_FISCAL, modulos=modulos()
+    )
+    assert resultado.cerebro is not None and resultado.cerebro.ruta == "sintesis"
+    assert [i.especialista for i in resultado.cerebro.informes] == ["fiscal"]
+    assert fiscal.llamadas == 1 and sintesis.llamadas >= 1
+    # Its tools are the tax module's own (and leer_expediente), never the household ones.
+    herramientas = {t.name for t in fiscal.inicios[0]["tools"]}
+    assert "calcular_irpf" in herramientas and "leer_expediente" in herramientas
+    assert not herramientas & {"consultar_hipoteca", "consultar_luz", "crear_tarea", "planificar_hogar"}
 
 
 # --------------------------------------------------------------------------------------------------------------
@@ -192,7 +243,7 @@ def test_a_memory_question_reads_the_memory_block() -> None:
     memoria = MemoriaFalsa(["Tiene una hipoteca variable con el Banco X"])
     sintesis = Grabador([text_turn("Me dijiste que tu hipoteca es variable, con el Banco X (el 01/10/2026).")])
     resultado = cerebro(sintesis=sintesis, memoria=memoria).run(
-        "¿Qué te dije de mi hipoteca?", case=caso(), modulos=modulos(HIPOTECA), conversacion_id="conv-12345678"
+        "¿Qué te dije de mi hipoteca?", gemelo=caso(), modulos=modulos(HIPOTECA), conversacion_id="conv-12345678"
     )
     assert "<memoria_del_usuario>" in sintesis.inicios[0]["user_message"]
     assert "Banco X" in sintesis.inicios[0]["user_message"]
@@ -298,8 +349,7 @@ def test_the_tax_specialist_waits_for_the_mortgage_and_reads_its_report() -> Non
         cifras=[("pagado de hipoteca en el año", "9000.00", "EUR")],
     )
     fiscal = Grabador(
-        [text_turn("Con lo pagado este año, 9.000,00 € [F1], la deducción por vivienda depende de la compra [F1].")],
-        [verdict("respuesta", ("pagado", ["F1"], "respaldada"))],
+        [text_turn("Con lo pagado este año, 9.000,00 € [F1], la deducción por vivienda depende de la compra [F1].")]
     )
     intencion = Grabador(
         [],
@@ -320,15 +370,16 @@ def test_the_tax_specialist_waits_for_the_mortgage_and_reads_its_report() -> Non
         sintesis=sintesis,
         verificador=verificador,
         especialistas={"hipoteca": hipoteca},
-    ).run("¿Me puedo desgravar la hipoteca?", case=caso(), modulos=modulos(HIPOTECA))
+    ).run("¿Me puedo desgravar la hipoteca?", gemelo=caso(), modulos=modulos(HIPOTECA))
     mensaje = fiscal.inicios[0]["user_message"]
-    # The encargo and the earlier report reach the advisor as DATA; its query stays the user's own words.
-    assert '<informe_previo especialista="hipoteca"' in mensaje and "9.000,00 €" in mensaje
-    assert "<encargo_del_asistente>" in mensaje and mensaje.endswith("¿Me puedo desgravar la hipoteca?")
+    # The encargo and the earlier report reach the tax specialist as DATA (the earlier report after its encargo).
+    assert '<informe especialista="hipoteca"' in mensaje and "9.000,00 €" in mensaje
+    assert "<consulta>\n¿Cuánto me deduzco por vivienda habitual con lo pagado?\n</consulta>" in mensaje
+    assert mensaje.index("<consulta>") < mensaje.index("<informes_previos>")
     assert "pedir_dato" in {t.name for t in fiscal.inicios[0]["tools"]}
     informe = resultado.cerebro
     assert informe is not None and [i.especialista for i in informe.informes] == ["hipoteca", "fiscal"]
-    assert informe.informes[1].modo == "verified" and resultado.mode is AgentMode.VERIFIED
+    assert resultado.mode is AgentMode.VERIFIED
 
 
 def test_replanning_consults_another_specialist_during_the_synthesis() -> None:
@@ -520,23 +571,23 @@ def test_a_budget_spent_at_the_understanding_is_the_budget_error() -> None:
 # --------------------------------------------------------------------------------------------------------------
 
 
-def test_the_brain_is_built_around_the_tax_specialists_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_brain_is_built_with_every_domain_as_a_peer_specialist(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Since 0a6d6de there is no tax advisor's loop to build: the brain gets the metered provider, the verifier and
+    the factory that builds one ``EspecialistaDeModulo`` per active module, the tax one included."""
+    from asistente.ambitos.fiscal import MODULO as FISCAL
     from asistente.nucleo.cerebro import construir
+    from asistente.nucleo.cerebro.colaboracion.modulos import EspecialistaDeModulo
     from asistente.nucleo.cerebro.contrato import MemoriaNula
 
-    asesor = TeamAgent(provider=Grabador(), searcher=FakeSearcher(corpus()))
-    pedidos: list[Any] = []
-    monkeypatch.setattr(
-        construir, "construir_asesor_fiscal", lambda *, buscador=None: pedidos.append(buscador) or asesor
-    )
     monkeypatch.setattr(construir, "SERVICIO_MEMORIA", "asistente.no_existe:servicio_memoria")
     brain = construir.construir_cerebro()
-    assert isinstance(brain, Cerebro) and brain.asesor is asesor and isinstance(brain.memoria, MemoriaNula)
-    assert pedidos == [None]
-    # The evaluation CLI hands its own searcher and memory.
-    buscador, memoria = FakeSearcher(corpus()), MemoriaNula()
-    otro = construir.construir_cerebro(buscador=buscador, memoria=memoria)
-    assert pedidos[-1] is buscador and otro.memoria is memoria
+    assert isinstance(brain, Cerebro) and isinstance(brain.memoria, MemoriaNula)
+    assert brain._fabrica is construir.especialistas_del_hogar
+    (fiscal,) = construir.especialistas_del_hogar([FISCAL]).values()
+    assert isinstance(fiscal, EspecialistaDeModulo) and fiscal.clave == "fiscal"
+    # The evaluation CLI hands its own memory.
+    memoria = MemoriaNula()
+    assert construir.construir_cerebro(memoria=memoria).memoria is memoria
 
 
 def test_the_tax_loop_takes_the_turns_ledger_data_block_and_tools() -> None:
@@ -590,7 +641,7 @@ def test_a_figure_the_user_gave_in_an_earlier_conversation_is_theirs() -> None:
     memoria = MemoriaFalsa(["Tengo 20.000 € ahorrados para la entrada"])
     sintesis = Grabador([text_turn("Me dijiste que tienes 20.000 € ahorrados para la entrada (el 01/10/2026).")])
     resultado = cerebro(sintesis=sintesis, memoria=memoria).run(
-        "¿Qué te dije de mis ahorros?", case=caso(), modulos=modulos(HIPOTECA)
+        "¿Qué te dije de mis ahorros?", gemelo=caso(), modulos=modulos(HIPOTECA)
     )
     informe = resultado.cerebro
     assert informe is not None and informe.puerta is not None and informe.puerta.ok and resultado.revisions == 0

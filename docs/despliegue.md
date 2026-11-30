@@ -125,7 +125,7 @@ base de datos de casos, no solo en memoria:
   el usuario solo mientras la tarea está `preparada` (para que otro proceso pueda empezarla), y se borran al
   empezar, al cancelarla o a los 90 minutos. Nunca la captura, el resumen con valores, la sesión ni
   credenciales. Los arranques por usuario (límite de 24 h) se guardan con la clave del usuario resumida
-  (SHA-256) y se borran a las 24 horas. Todo se borra con el caso (disparador sobre `case_states`).
+  (SHA-256) y se borran a las 24 horas. Todo se borra con el caso (disparador sobre `gemelo_digital`).
 
 ---
 
@@ -175,22 +175,22 @@ Base `casos` = `DECISION_STATE_DB_PATH`; base `doctrina` = `DOCTRINE_GRAPH_PATH`
 
 | Propietario | Paquete | Base | Tablas | Índices y disparadores | Versión | Contenido |
 |---|---|---|---|---|---|---|
-| `decision` | `asistente.nucleo.decision` | casos | `case_states`, `audit_events` | `idx_case_states_user`, `idx_case_states_updated`, `idx_audit_case_time` | 1 | Expedientes (estado del caso en JSON) y su registro de auditoría. |
+| `decision` | `asistente.nucleo.gemelo` | casos | `gemelo_digital`, `audit_events` | `idx_gemelo_user`, `idx_gemelo_actualizado`, `idx_audit_gemelo_time` | 1 | Gemelo digital de cada titular (entidades, series temporales y hechos, en JSON) y su registro de auditoría. |
 | `auth` | `asistente.plataforma.auth` | casos | `users`, `auth_sessions`, `user_consents`, `case_owners`, `user_module_choices` | `idx_auth_sessions_user`, `idx_user_consents_user`, `idx_case_owners_user`, `idx_user_module_choices_user` | 1 | Cuentas, sesiones (hash del token), consentimientos, dueño de cada caso y módulos elegidos (las preferencias de módulos viven aquí). |
 | `proactive` | `asistente.nucleo.proactive` | casos | `notifications` | `idx_notifications_case` | 1 | Avisos de cada caso (bandeja), únicos por (case_id, key). |
 | `proactive_entrega` | `asistente.nucleo.proactive` | casos | `notification_deliveries` | | 1 | Qué aviso se entregó por qué canal. |
 | `acciones` | `asistente.nucleo.modulos` | casos | `acciones_pendientes` | `idx_acciones_case` | 1 | Acciones de los módulos pendientes de confirmación. |
-| `memoria` | `asistente.nucleo.memoria` | casos | `decisiones`, `decisiones_historial` | `idx_decisiones_case`, `idx_decisiones_historial_case`, `decisiones_borrar_con_caso` | 2 | Decisiones del usuario y su historial. La v2 (disparador) espera a que exista `case_states`. |
+| `memoria` | `asistente.nucleo.memoria` | casos | `decisiones`, `decisiones_historial` | `idx_decisiones_case`, `idx_decisiones_historial_case`, `decisiones_borrar_con_caso` | 2 | Decisiones del usuario y su historial. La v2 (disparador) espera a que exista `gemelo_digital`. |
 | `evaluacion` | `asistente.nucleo.evaluacion` | casos | `evaluacion_feedback`, `evaluacion_candidatos`, `evaluacion_aprendizaje` | `idx_evaluacion_feedback_case`, `evaluacion_feedback_borra_con_el_caso`, `idx_evaluacion_candidatos_case`, `idx_evaluacion_candidatos_grupo`, `evaluacion_candidatos_borra_con_el_caso` | 4 | Valoraciones de respuestas (el contenido vive en `audit_events`), casos candidatos enmascarados de la cola de revisión y el consentimiento por expediente para aprender de los fallos. Los casos reales ACEPTADOS van a una base privada aparte (`EVALUACION_CASOS_REALES_DB_PATH`, por defecto `evaluacion_casos_reales.sqlite3` junto a esta): cópiala también. |
 | `eventos` | `asistente.nucleo.eventos` | casos | `eventos`, `eventos_cursores`, `eventos_entregas`, `eventos_temporizadores`, `eventos_trabajadores` | `idx_eventos_case`, `idx_entregas_estado`, `idx_entregas_case`, `idx_temporizadores_fecha` | 1 | Bus de eventos. |
 | `correo` | `asistente.capacidades.correo` | casos | `correo_conexiones`, `correo_oauth_estados`, `correo_elementos`, `correo_propuestas`, `correo_contactos` | `idx_correo_elementos_fecha` | 1 | Gmail: token cifrado, estados OAuth, elementos derivados, propuestas, contactos. |
 | `consumo` | `asistente.plataforma.ops` | casos | `llm_usage` | `idx_llm_usage_ts`, `idx_llm_usage_turn` | 2 | Llamadas al LLM: tokens, coste estimado, esfuerzo, duración y turno. La v2 añade `effort`, `duration_s` y `turn_id`; en un turno del chat o un encargo, `turn_id` es su id (`tur_…`, `enc_…`). |
 | `navegador` | `asistente.capacidades.navegador` | casos | `navegador_tareas`, `navegador_inicios` | `idx_navegador_tareas_case`, `idx_navegador_inicios`, `navegador_borrar_con_caso` | 2 | Tareas del agente con navegador (§1.4). |
 | `plataforma` | `asistente.plataforma` | casos | `plataforma_procesos`, `plataforma_trabajos` | | 1 | Latido de los workers y turnos de las tareas programadas. |
-| `tareas` | `asistente.nucleo.tareas` | casos | `tareas`, `tareas_historial`, `tareas_senales` | `idx_tareas_case`, `idx_tareas_estado`, `idx_tareas_historial`, `idx_tareas_historial_case`, `idx_tareas_senales`, `tareas_borrar_con_caso` | 2 | Tareas de larga duración: plan, pasos, historial (sin valores) y señales del bus. La v2 (disparador) espera a que exista `case_states`. |
+| `tareas` | `asistente.nucleo.tareas` | casos | `tareas`, `tareas_historial`, `tareas_senales` | `idx_tareas_case`, `idx_tareas_estado`, `idx_tareas_historial`, `idx_tareas_historial_case`, `idx_tareas_senales`, `tareas_borrar_con_caso` | 2 | Tareas de larga duración: plan, pasos, historial (sin valores) y señales del bus. La v2 (disparador) espera a que exista `gemelo_digital`. |
 | `push` | `asistente.plataforma.push` | casos | `push_suscripciones`, `push_consentimientos` | `idx_push_suscripciones_propietario`, `idx_push_consentimientos`, `push_borrar_suscripciones_con_usuario` | 1 | Avisos en el móvil (Web Push): dispositivos suscritos y consentimiento de cada usuario. |
-| `recuerdos_hindsight` | `asistente.nucleo.recuerdos` | casos | `recuerdos_pausa` | `recuerdos_pausa_borrar_con_caso`, `recuerdos_pausa_borrar_con_usuario` | 2 | Memoria de conversaciones ([cerebro/memoria.md](cerebro/memoria.md)). Aquí solo está el interruptor «pausar la memoria» de cada usuario; los recuerdos viven en Hindsight, fuera de SQLite (§5). La v1 borra las cinco tablas y los dos disparadores de la memoria anterior y sus filas de `schema_migrations`. Se borra con el caso y con la cuenta (la v2, disparadores, espera a que existan `case_states` y `users`). Depende de `decision` y `auth`. |
-| `repaso` | `asistente.nucleo.repaso` | casos | `repaso_pasadas` | `idx_repaso_pasadas_lote`, `repaso_borrar_con_caso` | 2 | Repaso proactivo del cerebro ([cerebro/repaso.md](cerebro/repaso.md)): una fila por caso y periodo con los puntos priorizados tal como se redactaron, el texto aceptado por la puerta, el aviso que escribió y, mientras hay un lote en curso, su identificador (los `custom_id` son *hashes*, sin datos del caso). Marca de agua de la pasada siguiente. Se borra con el caso (la v2, disparador, espera a que exista `case_states`); se purga a los 120 días salvo la última de cada caso. |
+| `recuerdos` | `asistente.nucleo.recuerdos` | casos | `recuerdos_pausa` | `recuerdos_pausa_borrar_con_gemelo`, `recuerdos_pausa_borrar_con_usuario` | 2 | Memoria de conversaciones ([cerebro/memoria.md](cerebro/memoria.md)). Aquí solo está el interruptor «pausar la memoria» de cada usuario; los recuerdos viven en el grafo bitemporal (`MEMORIA_GRAFO_DB_PATH`, §5). La v1 borra las tablas y disparadores de la memoria anterior. Se borra con el gemelo y con la cuenta (la v2, disparadores, espera a que existan `gemelo_digital` y `users`). Depende de `decision` y `auth`. |
+| `repaso` | `asistente.nucleo.repaso` | casos | `repaso_pasadas` | `idx_repaso_pasadas_lote`, `repaso_borrar_con_caso` | 2 | Repaso proactivo del cerebro ([cerebro/repaso.md](cerebro/repaso.md)): una fila por caso y periodo con los puntos priorizados tal como se redactaron, el texto aceptado por la puerta, el aviso que escribió y, mientras hay un lote en curso, su identificador (los `custom_id` son *hashes*, sin datos del caso). Marca de agua de la pasada siguiente. Se borra con el caso (la v2, disparador, espera a que exista `gemelo_digital`); se purga a los 120 días salvo la última de cada caso. |
 | `consejo` | `asistente.nucleo.consejo` | casos | `consejo_sesiones` | `idx_consejo_sesiones_caso`, `idx_consejo_sesiones_estado`, `consejo_borrar_con_caso`, `consejo_borrar_con_usuario` | 1 | Consejo del hogar ([consejo/arquitectura.md](consejo/arquitectura.md)): una fila por sesión con su estado, el arriendo del trabajador, la estimación y el tope de coste que aceptó el usuario, el coste gastado y, en JSON, el expediente seudonimizado, las propuestas, las críticas anónimas, los rankings y el dictamen. Se borra con el caso y con la cuenta (disparadores); las terminadas se purgan a los `CONSEJO_RETENCION_DIAS`. Depende de `decision` y `auth`. |
 | `cuenta` | `asistente.plataforma.cuenta` | casos | `cuenta_expedientes`, `cuenta_alias`, `cuenta_fusion_historial`, `cuenta_migraciones`, `cuenta_reglas` | `idx_cuenta_alias_cuenta`, `idx_cuenta_historial`, `cuenta_borrar_con_expediente` | 2 | El expediente de cada cuenta, los casos antiguos fusionados en él (alias), lo que perdió un conflicto al fusionar, cada ejecución de la fusión y las reglas «no volver a preguntar» ([ADR 0010](adr/0010-lo-personal-es-de-la-cuenta.md), §2.3). Se borra con el expediente (la v2, disparador, espera a que exista `gemelo_digital`). Depende de `decision`. |
 | `turnos` | `asistente.plataforma.turnos` | casos | `conversaciones`, `turnos`, `turno_eventos`, `encargos`, `turnos_importaciones` | `idx_conversaciones_actualizada`, `idx_turnos_conversacion`, `idx_turnos_estado`, `idx_encargos_propietario`, `turnos_borrar_con_usuario` | 2 | Turnos duraderos del chat ([adr/0011-turnos-duraderos.md](adr/0011-turnos-duraderos.md)): cada pregunta con su estado, la respuesta en JSON, la duración, el coste y los eventos que emitió (para reanudar con `Last-Event-ID`); las conversaciones de cada propietario (cuenta u `operador`), las importadas una vez del navegador, y las investigaciones lanzadas como encargo con su informe. Se borra con la cuenta (la v2, disparador, espera a que exista `users`). Depende de `auth`. |
@@ -223,7 +223,7 @@ El código sigue siendo solo SQLite. Lo que cambiaría, en general:
 - `BEGIN IMMEDIATE` (bloqueo de escritura de toda la base) → transacciones normales con
   `SELECT … FOR UPDATE [SKIP LOCKED]` en la fila reclamada, o `pg_advisory_xact_lock` para el motor de
   migraciones.
-- Disparadores «borrar con el caso» → claves foráneas `REFERENCES case_states(case_id) ON DELETE CASCADE`.
+- Disparadores «borrar con el caso» → claves foráneas `REFERENCES gemelo_digital(gemelo_id) ON DELETE CASCADE`.
 - `PRAGMA journal_mode=WAL`, `PRAGMA secure_delete`, `PRAGMA foreign_keys`, `PRAGMA table_info` y las
   consultas a `sqlite_master` desaparecen (`information_schema` / `to_regclass` para las comprobaciones;
   borrado seguro: disco cifrado y `VACUUM`; las claves foráneas siempre se aplican).
@@ -234,15 +234,15 @@ Por tabla:
 
 | Tabla | Qué cambiaría en PostgreSQL |
 |---|---|
-| `case_states` | `payload_json` → `jsonb`; `updated_at` → `timestamptz`; `version` sigue sirviendo para la concurrencia optimista. |
+| `gemelo_digital` | `payload_json` → `jsonb`; `actualizado_el` → `timestamptz`; `version` sigue sirviendo para la concurrencia optimista. |
 | `audit_events` | `id` identidad; `event_json` → `jsonb`; la FK `ON DELETE CASCADE` ya existe y en PostgreSQL siempre se aplica. La redacción de un hecho (reescribir eventos) es un `UPDATE … SET event_json = …` igual. |
 | `users` | `email` → `citext UNIQUE` (o índice único sobre `lower(email)`); `created_at` → `timestamptz`. |
 | `auth_sessions` | fechas → `timestamptz`; FK a `users` con `ON DELETE CASCADE`. |
 | `user_consents`, `user_module_choices` | `seq` identidad; `granted`/`activo` → `boolean`; FK a `users`. |
-| `case_owners` | FK a `users` y a `case_states`. |
+| `case_owners` | FK a `users` y a `gemelo_digital`. |
 | `notifications` | `seq` identidad; `INSERT OR IGNORE` → `ON CONFLICT (case_id, key) DO NOTHING`; `payload_json` → `jsonb`. |
 | `notification_deliveries` | FK a `notifications(id)`; `delivered_at` → `timestamptz`. |
-| `acciones_pendientes` | `seq` identidad; `payload_json` → `jsonb`; FK a `case_states` en vez del borrado explícito. |
+| `acciones_pendientes` | `seq` identidad; `payload_json` → `jsonb`; FK a `gemelo_digital` en vez del borrado explícito. |
 | `decisiones`, `decisiones_historial` | `seq` identidad; `jsonb`; el disparador pasa a FK `ON DELETE CASCADE` (la redacción al borrar una decisión sigue en código). |
 | `evaluacion_feedback` | `seq` identidad; `jsonb`; disparador → FK `ON DELETE CASCADE` (`case_id` admite NULL). |
 | `evaluacion_candidatos`, `evaluacion_aprendizaje` | `seq` identidad; `jsonb`; disparador → FK `ON DELETE CASCADE`; `INSERT OR IGNORE` por `clave` → `ON CONFLICT (clave) DO NOTHING`. |
@@ -251,8 +251,8 @@ Por tabla:
 | `eventos_entregas` | el arriendo (`bloqueado_por`, `bloqueado_hasta`) → `SELECT … FOR UPDATE SKIP LOCKED`; fechas → `timestamptz`; `duracion_ms`/`latencia_ms` → `double precision`. |
 | `eventos_temporizadores`, `eventos_trabajadores` | fechas → `timestamptz`; `ON CONFLICT … DO UPDATE` funciona igual. |
 | `correo_conexiones`, `correo_oauth_estados` | fechas → `timestamptz`; el token sigue cifrado en la aplicación (Fernet). |
-| `correo_elementos`, `correo_propuestas`, `correo_contactos` | `jsonb`; FK a `case_states` en vez del gancho de borrado. |
-| `llm_usage` | `id` identidad; `cost_usd REAL` → `numeric(12,6)`; los cuatro `ALTER … ADD COLUMN` de la línea base se integran en el `CREATE`. |
+| `correo_elementos`, `correo_propuestas`, `correo_contactos` | `jsonb`; FK a `gemelo_digital` en vez del gancho de borrado. |
+| `llm_usage` | `id` identidad; `cost_usd REAL` → `numeric(12,6)`; `duration_s REAL` → `double precision`; los cuatro `ALTER … ADD COLUMN` de la línea base y los tres de la v2 se integran en el `CREATE`. |
 | `navegador_tareas` | `jsonb`; fechas → `timestamptz`; la reclamación → `SELECT … FOR UPDATE` de la fila y recuento de activas en la misma transacción (nivel `SERIALIZABLE` o bloqueo consultivo para el límite global). |
 | `navegador_inicios` | `seq` identidad; `momento REAL` (segundos) → `timestamptz`. |
 | `plataforma_procesos`, `plataforma_trabajos` | fechas → `timestamptz`; la reclamación del turno es un `UPDATE … WHERE` atómico que funciona igual. |

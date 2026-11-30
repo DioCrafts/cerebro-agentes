@@ -146,7 +146,7 @@ def build_router(
         hoy = reloj.hoy()
         if resultado.plan_retirado:
             try:
-                from asistente.nucleo.proactive.jobs import plan_fin_de_ejercicio
+                from asistente.ambitos.fiscal.avisos import plan_fin_de_ejercicio
 
                 plan_fin_de_ejercicio(case, hoy=hoy, store=notifications)
                 plan = True

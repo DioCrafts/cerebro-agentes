@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from fastapi.testclient import TestClient
 import pytest
 
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.plataforma import settings
 from asistente.plataforma.api.api import app, get_case_store
 from asistente.plataforma.api.routers.auth import get_login_limiter
@@ -25,7 +25,7 @@ def client(tmp_path, monkeypatch) -> Iterator[TestClient]:
     monkeypatch.setattr(settings, "MODULOS_ACTIVOS_POR_DEFECTO", "")
     monkeypatch.delenv("HACIENDA_API_KEY", raising=False)
     db_path = str(tmp_path / "state.sqlite3")
-    auth, cases = AuthStore(db_path), SQLiteCaseStateStore(db_path)
+    auth, cases = AuthStore(db_path), AlmacenGemelo(db_path)
     overrides = {
         get_auth_store: lambda: auth,
         get_case_store: lambda: cases,
@@ -74,7 +74,9 @@ def test_modules_list_marks_the_capability_fronts(client: TestClient) -> None:
     headers = _registrar(client)
     modulos = {m["clave"]: m for m in client.get("/modulos", headers=headers).json()["modulos"]}
     assert modulos["correo"]["capacidad"] == "correo" and modulos["navegador"]["capacidad"] == "navegador"
-    assert modulos["luz"]["capacidad"] is None and modulos["fiscal"]["obligatorio"]
+    # The tax module is a domain, not a capability front (and since 0a6d6de not always on either).
+    assert modulos["luz"]["capacidad"] is None and modulos["fiscal"]["capacidad"] is None
+    assert not modulos["fiscal"]["obligatorio"]
 
 
 def test_the_modules_panel_reads_capabilities_with_the_shape_the_api_returns() -> None:

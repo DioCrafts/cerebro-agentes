@@ -1,4 +1,5 @@
-"""Scanned PDFs and photos: the model reads them, twice, and only agreement survives."""
+"""Scanned PDFs and photos: the model reads them (one multimodal layout pass since 9ad53ba), and only facts backed
+by a legible passage of its own transcription survive."""
 
 from __future__ import annotations
 
@@ -52,15 +53,15 @@ def test_image_types_are_detected_by_signature() -> None:
     assert tipo_de_imagen(b"%PDF-1.7") is None
 
 
-def test_scanned_pdf_is_sent_to_the_model_and_read_twice() -> None:
+def test_scanned_pdf_is_sent_to_the_model_and_read_once() -> None:
     bruto = ("rendimiento_trabajo_bruto", "38250.40", "Retribuciones íntegras: 38.250,40")
     retenciones = ("retenciones", "6502.57", "Retenciones: 6.502,57")
-    provider = _Lector(_lectura(bruto, retenciones), _lectura(bruto, retenciones))
+    provider = _Lector(_lectura(bruto, retenciones))
     data = _pdf_sin_texto()
 
     analysis = analizar_documento(provider, filename="escaneado.pdf", data=data)
 
-    assert len(provider.requests) == 2
+    assert len(provider.requests) == 1
     for request in provider.requests:
         (adjunto,) = request["attachments"]
         assert adjunto.media_type == "application/pdf" and adjunto.data == data
@@ -73,35 +74,15 @@ def test_scanned_pdf_is_sent_to_the_model_and_read_twice() -> None:
     assert "revisa cada cifra" in analysis.avisos[0]
 
 
-def test_facts_the_two_readings_disagree_on_are_dropped() -> None:
-    bruto = ("rendimiento_trabajo_bruto", "38250.40", "Retribuciones íntegras: 38.250,40")
-    provider = _Lector(
-        _lectura(bruto, ("retenciones", "6502.57", "Retenciones: 6.502,57")),
-        # The second reading sees an 8 where the first saw a 6, and finds one more fact.
-        _lectura(
-            bruto,
-            ("retenciones", "8502.57", "Retenciones: 8.502,57"),
-            ("periodo_fiscal", "2026", "Ejercicio 2026"),
-            transcripcion=TRANSCRIPCION.replace("6.502,57", "8.502,57"),
-        ),
-    )
-
-    analysis = analizar_documento(provider, filename="foto.png", data=PNG)
-
-    assert [f.name for f in analysis.hechos_propuestos] == ["rendimiento_trabajo_bruto"]
-    assert provider.requests[0]["attachments"][0].media_type == "image/png"
-    discrepancias = next(a for a in analysis.avisos if "no coinciden" in a)
-    assert "retenciones" in discrepancias and "periodo_fiscal" in discrepancias
-
-
 def test_evidence_must_be_in_the_transcription() -> None:
     inventado = ("donativos", "900", "Donativos: 900,00")  # not in what the model itself transcribed
-    provider = _Lector(_lectura(inventado), _lectura(inventado))
+    provider = _Lector(_lectura(inventado))
 
     analysis = analizar_documento(provider, filename="foto.png", data=PNG)
 
     assert analysis.hechos_propuestos == []
-    assert any("sin un pasaje legible" in a and "donativos" in a for a in analysis.avisos)
+    assert provider.requests[0]["attachments"][0].media_type == "image/png"
+    assert any("pasaje legible" in a and "donativos" in a for a in analysis.avisos)
 
 
 def test_long_scans_are_rejected() -> None:

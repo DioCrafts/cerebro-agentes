@@ -15,8 +15,9 @@ pytest.importorskip("lxml")
 
 from asistente.conocimiento.boe.cargar import cargar_norma  # noqa: E402
 from asistente.conocimiento.fragmento import FragmentoRecuperado  # noqa: E402
-from asistente.conocimiento.indice import Fragmento, IndiceHibrido, consulta_fts  # noqa: E402
-from asistente.conocimiento.indice.buscador import SqliteCorpusSearcher  # noqa: E402
+from asistente.conocimiento.indice import Fragmento, IndiceLance, consulta_fts  # noqa: E402
+from asistente.conocimiento.indice.almacen import ESQUEMA_VERSION  # noqa: E402
+from asistente.conocimiento.indice.buscador import LanceCorpusSearcher  # noqa: E402
 from asistente.conocimiento.indice.ingesta import EscritorSqlite  # noqa: E402
 from asistente.conocimiento.indice.lexico import lematizar, terminos  # noqa: E402
 from asistente.conocimiento.processor.document_loader import descubrir_ficheros  # noqa: E402
@@ -61,8 +62,10 @@ def escritor(tmp_path: Path, corpus: Path) -> EscritorSqlite:
 
 
 @pytest.fixture
-def buscador(escritor: EscritorSqlite) -> SqliteCorpusSearcher:
-    return SqliteCorpusSearcher(escritor.indice, EmbeddingsDePrueba(), hibrido=True)
+def buscador(escritor: EscritorSqlite) -> LanceCorpusSearcher:
+    return LanceCorpusSearcher(
+        escritor.indice, EmbeddingsDePrueba(), hibrido=True, peso_denso=1.0, peso_lexico=1.0, usar_reranker=False
+    )
 
 
 # --------------------------------------------------------------------------- raíces léxicas
@@ -71,7 +74,7 @@ def buscador(escritor: EscritorSqlite) -> SqliteCorpusSearcher:
 def test_la_busqueda_lexica_casa_plurales_y_derivados(tmp_path: Path) -> None:
     assert lematizar("deducciones por arrendamientos") == lematizar("deducción por arrendamiento")
     assert lematizar("Modelo 303, artículo 68").split()[1] == "303"  # numbers stay exact
-    with IndiceHibrido(tmp_path / "i.sqlite") as indice:
+    with IndiceLance(tmp_path / "i.sqlite") as indice:
         indice.anadir(
             [
                 Fragmento("a", "La deducción por arrendamiento de vivienda habitual.", {}),
@@ -108,13 +111,13 @@ def test_un_indice_del_esquema_1_se_actualiza_hasta_el_actual_al_abrirlo_para_es
     conn.close()
 
     # Read-only: still schema 1, queried by words as before (a stem would not match).
-    with IndiceHibrido(ruta, solo_lectura=True) as viejo:
+    with IndiceLance(ruta, solo_lectura=True) as viejo:
         assert [a.fragmento.chunk_id for a in viejo.buscar_lexico("deducciones", k=3)] == ["v-0"]
         assert viejo.buscar_lexico("deducción", k=3) == []
         assert viejo.normas() == []  # no articles table yet: empty, not an error
 
-    with IndiceHibrido(ruta) as nuevo:
-        assert nuevo._meta("esquema") == "3"
+    with IndiceLance(ruta) as nuevo:
+        assert nuevo._meta("esquema") == ESQUEMA_VERSION
         assert [a.fragmento.chunk_id for a in nuevo.buscar_lexico("deducción autonómica", k=3)] == ["v-0"]
         # Deleting still works on the rebuilt lexical table.
         assert nuevo.borrar(["v-0"]) == 1 and nuevo.buscar_lexico("deducciones", k=3) == []
@@ -176,7 +179,7 @@ def _bloques(docs: list[FragmentoRecuperado]) -> list[str]:
     return [str(d.metadatos.get("bloque_id")) for d in docs]
 
 
-def test_sin_fecha_solo_devuelve_lo_que_rige_hoy(buscador: SqliteCorpusSearcher) -> None:
+def test_sin_fecha_solo_devuelve_lo_que_rige_hoy(buscador: LanceCorpusSearcher) -> None:
     docs = buscador.search("deducción por compra de vivienda", k=10, filters=SearchFilters())
     assert "a2" not in _bloques(docs)  # repealed in 2023
     assert all("vigente_hasta" not in d.metadatos for d in docs)
@@ -184,7 +187,7 @@ def test_sin_fecha_solo_devuelve_lo_que_rige_hoy(buscador: SqliteCorpusSearcher)
     assert "15 por ciento" in alquiler.texto
 
 
-def test_con_fecha_devuelve_la_ley_como_estaba_ese_dia(buscador: SqliteCorpusSearcher) -> None:
+def test_con_fecha_devuelve_la_ley_como_estaba_ese_dia(buscador: LanceCorpusSearcher) -> None:
     docs = buscador.search("deducción alquiler vivienda habitual", k=10, filters=SearchFilters(vigente_en="2022-12-31"))
     por_bloque = {d.metadatos["bloque_id"]: d for d in docs}
     # Article 1 as it was before the 2023 reform, whole and dated.
@@ -196,7 +199,7 @@ def test_con_fecha_devuelve_la_ley_como_estaba_ese_dia(buscador: SqliteCorpusSea
     assert "a3bis" not in por_bloque
 
 
-def test_lectura_por_identificador_desde_el_buscador(buscador: SqliteCorpusSearcher) -> None:
+def test_lectura_por_identificador_desde_el_buscador(buscador: LanceCorpusSearcher) -> None:
     assert buscador.leer_precepto("LDP", articulo="1").vigente_desde == "2023-01-01"
     assert buscador.leer_precepto("LDP", articulo="1", fecha="2021-01-01").vigente_desde == "2020-01-02"
     assert buscador.leer_precepto("LDP", disposicion="Disposición adicional primera").bloque_id == "daprimera"
@@ -230,11 +233,21 @@ def test_un_solo_fragmento_por_articulo_entre_los_resultados(escritor: EscritorS
     escritor.add_documents(extra, ids=[d.metadatos["chunk_id"] for d in extra])
 
     consulta = "deducción por alquiler de la vivienda habitual"
-    uno = SqliteCorpusSearcher(escritor.indice, EmbeddingsDePrueba(), hibrido=True)
+    uno = LanceCorpusSearcher(
+        escritor.indice, EmbeddingsDePrueba(), hibrido=True, peso_denso=1.0, peso_lexico=1.0, usar_reranker=False
+    )
     docs = uno.search(consulta, k=4, filters=SearchFilters())
     assert _bloques(docs).count("a1") == 1 and len(set(_bloques(docs))) == len(docs)
     assert len(docs) == 3  # the three articles in force: the quota is filled with other articles, not repeats
     assert _bloques(uno.primera_etapa(consulta, 4)).count("a1") == 1
 
-    sin_tope = SqliteCorpusSearcher(escritor.indice, EmbeddingsDePrueba(), hibrido=True, max_por_articulo=0)
+    sin_tope = LanceCorpusSearcher(
+        escritor.indice,
+        EmbeddingsDePrueba(),
+        hibrido=True,
+        max_por_articulo=0,
+        peso_denso=1.0,
+        peso_lexico=1.0,
+        usar_reranker=False,
+    )
     assert _bloques(sin_tope.search(consulta, k=4, filters=SearchFilters())).count("a1") > 1

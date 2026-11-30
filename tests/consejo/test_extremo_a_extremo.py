@@ -10,7 +10,7 @@ from typing import Any
 
 from asistente.nucleo.consejo.deliberacion import Deliberacion
 from asistente.nucleo.consejo.servicio import KIND_CONSEJO, ServicioConsejo
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.nucleo.proactive.store import NotificationStore
 from asistente.plataforma.api.routers.consejo import vista
 from tests.agent.fakes import ScriptedProvider
@@ -25,7 +25,8 @@ PREFERENCIA = "Me inclino por amortizar: no soporto deber dinero."
 
 
 def _montaje(db: str) -> tuple[ServicioConsejo, dict[str, ProveedorConsejo], ScriptedProvider]:
-    SQLiteCaseStateStore(db).save_case(
+    # Replaces the fixture's c1 (an upsert: since the twin store, a first save stores version 1).
+    AlmacenGemelo(db).sincronizar(
         caso("c1", "u1", nombre="Lucía", sexo="mujer", nacionalidad="rumana", estado_civil="viuda", edad=52)
     )
     consejo = proveedores_basicos()
@@ -44,9 +45,9 @@ def _montaje(db: str) -> tuple[ServicioConsejo, dict[str, ProveedorConsejo], Scr
 
 def test_end_to_end_with_the_real_engine(db: str) -> None:
     servicio, consejo, expediente = _montaje(db)
-    case = SQLiteCaseStateStore(db).get_case("c1")
+    case = AlmacenGemelo(db).obtener("c1")
     assert case is not None
-    sesion = servicio.convocar(case=case, pregunta=PREGUNTA, preferencia=PREFERENCIA)
+    sesion = servicio.convocar(gemelo=case, pregunta=PREGUNTA, preferencia=PREFERENCIA)
     servicio.confirmar(sesion.id, case_id="c1")
 
     resumen = servicio.ejecutar_pendientes()
@@ -89,9 +90,9 @@ def test_a_budget_stop_during_the_critiques_gives_a_partial_ruling(db: str) -> N
     for proposito, proveedor in consejo.items():
         if proposito.startswith("consejo:miembro:"):
             proveedor.json_responses[1] = PresupuestoAgotadoError("Tope de la sesión.", limite="llamadas_por_pregunta")
-    case = SQLiteCaseStateStore(db).get_case("c1")
+    case = AlmacenGemelo(db).obtener("c1")
     assert case is not None
-    sesion = servicio.convocar(case=case, pregunta=PREGUNTA)
+    sesion = servicio.convocar(gemelo=case, pregunta=PREGUNTA)
     servicio.confirmar(sesion.id, case_id="c1")
     servicio.ejecutar_pendientes()
     registro = servicio.obtener(sesion.id, case_id="c1")

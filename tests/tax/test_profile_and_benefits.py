@@ -2,14 +2,17 @@ from decimal import Decimal
 
 import pytest
 
+from asistente.ambitos.fiscal import MODULO
 from asistente.ambitos.fiscal.calculo.beneficios import evaluar_beneficios
 from asistente.ambitos.fiscal.calculo.irpf import IRPFInput
 from asistente.ambitos.fiscal.profile import PROFILE_FACT_TYPES, DatosInvalidosError, build_input
 from asistente.nucleo.agent.evidence import EvidenceLedger
 from asistente.nucleo.agent.providers.base import ToolCall
-from asistente.nucleo.agent.tools import Toolbox
-from asistente.nucleo.decision.fact_extractor import EXPECTED_FACT_TYPE, KNOWN_FACT_NAMES
-from asistente.nucleo.decision.schemas import CaseState, Fact
+from asistente.nucleo.decision.fact_extractor import KNOWN_FACT_NAMES
+from asistente.nucleo.decision.schemas import Fact
+from asistente.nucleo.gemelo import GemeloDigital
+from tests.gemelos import TIPOS_DE_HECHO, gemelo
+from tests.tax.agente_fiscal import toolbox_fiscal
 
 D = Decimal
 
@@ -21,13 +24,17 @@ class _NoSearch:
 
 def _fact(name: str, value) -> Fact:
     return Fact(
-        fact_id=f"fact_{name}", name=name, value=value, value_type=EXPECTED_FACT_TYPE[name], source="t", confidence=1.0
+        fact_id=f"fact_{name}", name=name, value=value, value_type=TIPOS_DE_HECHO[name], source="t", confidence=1.0
     )
 
 
-def _case(**facts) -> CaseState:
-    return CaseState(
-        case_id="c", user_id="u", jurisdiction="ES", tax_period="2026", facts=[_fact(k, v) for k, v in facts.items()]
+def _case(**facts) -> GemeloDigital:
+    return gemelo(
+        gemelo_id="c",
+        user_id="u",
+        ambito_territorial="ES",
+        ejercicio="2026",
+        facts=[_fact(k, v) for k, v in facts.items()],
     )
 
 
@@ -35,8 +42,9 @@ def _call(name: str, **arguments) -> ToolCall:
     return ToolCall(id="c1", name=name, arguments=arguments)
 
 
-def test_profile_facts_are_in_the_extractor_vocabulary_and_map_onto_the_calculator() -> None:
-    assert set(PROFILE_FACT_TYPES) <= set(KNOWN_FACT_NAMES)
+def test_profile_facts_are_in_the_fact_vocabulary_and_map_onto_the_calculator() -> None:
+    # Since 0a6d6de the core extractor knows only the household's facts; the tax module declares the rest.
+    assert set(PROFILE_FACT_TYPES) <= set(KNOWN_FACT_NAMES) | {hecho.nombre for hecho in MODULO.hechos}
     numeric_inputs = {n for n, t in PROFILE_FACT_TYPES.items() if t == "number"}
     # Every numeric profile fact is a calculator field of the same name: no mapping table to drift.
     assert numeric_inputs <= set(IRPFInput.model_fields)
@@ -111,10 +119,10 @@ def test_benefits_report_what_is_already_applied() -> None:
 
 def test_calculate_tool_registers_each_scenario_as_citable_evidence() -> None:
     ledger = EvidenceLedger()
-    toolbox = Toolbox(
+    toolbox = toolbox_fiscal(
         searcher=_NoSearch(),
         ledger=ledger,
-        case=_case(rendimiento_trabajo_bruto=50000.0, cotizaciones_seguridad_social=3175.0, retenciones=9000.0),
+        gemelo=_case(rendimiento_trabajo_bruto=50000.0, cotizaciones_seguridad_social=3175.0, retenciones=9000.0),
     )
 
     outcome = toolbox.execute(
@@ -138,7 +146,7 @@ def test_calculate_tool_registers_each_scenario_as_citable_evidence() -> None:
 
 
 def test_calculate_tool_works_without_a_case_and_rejects_bad_input() -> None:
-    toolbox = Toolbox(searcher=_NoSearch(), ledger=EvidenceLedger())
+    toolbox = toolbox_fiscal(searcher=_NoSearch(), ledger=EvidenceLedger())
 
     ok = toolbox.execute(_call("calcular_irpf", ejercicio=2026, datos={"rendimiento_trabajo_bruto": 30000}))
     assert not ok.is_error and "Situación actual" in ok.content
@@ -153,10 +161,10 @@ def test_calculate_tool_works_without_a_case_and_rejects_bad_input() -> None:
 def test_benefits_tool_uses_case_facts() -> None:
     import json
 
-    toolbox = Toolbox(
+    toolbox = toolbox_fiscal(
         searcher=_NoSearch(),
         ledger=EvidenceLedger(),
-        case=_case(rendimiento_trabajo_bruto=45000.0, num_descendientes=0.0, estado_civil="soltero"),
+        gemelo=_case(rendimiento_trabajo_bruto=45000.0, num_descendientes=0.0, estado_civil="soltero"),
     )
     outcome = toolbox.execute(_call("listar_beneficios_fiscales"))
     payload = json.loads(outcome.content)

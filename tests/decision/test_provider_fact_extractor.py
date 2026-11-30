@@ -11,8 +11,8 @@ from asistente.nucleo.decision.fact_extractor import (
     RegexFactExtractor,
     default_fact_extractor,
 )
-from asistente.nucleo.decision.schemas import CaseState
 from asistente.plataforma.ops.consumo import MeteredProvider
+from tests.gemelos import gemelo
 
 
 class _JsonProvider:
@@ -33,39 +33,39 @@ class _JsonProvider:
 def test_provider_extractor_coerces_string_values_and_drops_bad_ones() -> None:
     provider = _JsonProvider(
         {
-            "intent": "autonomo",
+            "intent": "planificacion",
             "intent_confidence": 1.7,
             "facts": [
-                {"name": "volumen_facturacion", "value": "45.000", "confidence": 0.9},
-                {"name": "alta_actividad_economica", "value": "true", "confidence": 0.8},
-                {"name": "residencia_fiscal", "value": "ES", "confidence": 0.95},
-                {"name": "plantilla", "value": 0, "confidence": 0.7},  # model ignored "always text"
-                {"name": "importe_renta_aproximado", "value": "bastante", "confidence": 0.9},
+                {"name": "edad", "value": "45", "confidence": 0.9},
+                {"name": "necesita_asistencia", "value": "true", "confidence": 0.8},
+                {"name": "comunidad_autonoma", "value": "Madrid", "confidence": 0.95},
+                {"name": "num_descendientes", "value": 0, "confidence": 0.7},  # model ignored "always text"
+                {"name": "grado_discapacidad", "value": "bastante", "confidence": 0.9},
                 {"name": "hecho_inventado", "value": "x", "confidence": 0.9},
                 "basura",
             ],
         }
     )
-    case = CaseState(case_id="c1", user_id="u", jurisdiction="ES", tax_period="2025")
+    case = gemelo("c1", "u", ejercicio="2025", ambito_territorial="ES")
 
     payload = ProviderFactExtractor(provider).extract(
-        "soy autónomo y facturo 45.000 €", [{"role": "user", "content": "hola"}], case
+        "tengo 45 años, vivo en Madrid y quiero planificar", [{"role": "user", "content": "hola"}], case
     )
 
-    assert payload.intent == "autonomo" and payload.intent_confidence == 1.0
+    assert payload.intent == "planificacion" and payload.intent_confidence == 1.0
     assert {fact.name: fact.value for fact in payload.extracted_facts} == {
-        "volumen_facturacion": 45000.0,
-        "alta_actividad_economica": True,
-        "residencia_fiscal": "ES",
-        "plantilla": 0.0,
+        "edad": 45.0,
+        "necesita_asistencia": True,
+        "comunidad_autonoma": "Madrid",
+        "num_descendientes": 0.0,
     }
 
     request = provider.requests[0]
     assert request["schema_name"] == "ExtractedFacts"
     assert "siempre como" in request["system"]
     user_payload = json.loads(request["user"])
-    assert user_payload["user_input"] == "soy autónomo y facturo 45.000 €"
-    assert user_payload["current_case_state"]["case_id"] == "c1"
+    assert user_payload["user_input"] == "tengo 45 años, vivo en Madrid y quiero planificar"
+    assert user_payload["current_gemelo"]["gemelo_id"] == "c1"
     # No constructs that provider-side structured output commonly rejects.
     schema_text = json.dumps(request["schema"])
     assert "minimum" not in schema_text and '"null"' not in schema_text

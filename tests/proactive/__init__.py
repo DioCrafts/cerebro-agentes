@@ -4,10 +4,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from asistente.nucleo.decision.schemas import CaseState, Fact, FactValueType
+from asistente.nucleo.decision.schemas import Fact, FactValueType
+from asistente.nucleo.gemelo import GemeloDigital
+from tests.gemelos import gemelo
 
 
-def make_case(case_id: str = "c1", tax_period: str = "2026", **facts: Any) -> CaseState:
+def make_case(case_id: str = "c1", ejercicio: str = "2026", **facts: Any) -> GemeloDigital:
+    """A tax twin of ``user-<case_id>`` for the year ``ejercicio`` (Spain) with the given facts."""
+
     def value_type(value: Any) -> FactValueType:
         if isinstance(value, bool):
             return FactValueType.BOOLEAN
@@ -15,11 +19,11 @@ def make_case(case_id: str = "c1", tax_period: str = "2026", **facts: Any) -> Ca
             return FactValueType.NUMBER
         return FactValueType.STRING
 
-    return CaseState(
-        case_id=case_id,
-        user_id=f"user-{case_id}",
-        jurisdiction="ES",
-        tax_period=tax_period,
+    return gemelo(
+        case_id,
+        f"user-{case_id}",
+        ejercicio=ejercicio,
+        ambito_territorial="ES",
         facts=[
             Fact(
                 fact_id=f"fact_{name}",

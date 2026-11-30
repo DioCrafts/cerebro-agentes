@@ -5,14 +5,16 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+from asistente.ambitos.fiscal.avisos import facts_de
 from asistente.ambitos.fiscal.calculo.calendario import proximos_vencimientos
-from asistente.nucleo.decision.schemas import CaseStatus
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.ambitos.fiscal.modulo import DIAS_AVISO_PLAZO
+from asistente.ambitos.fiscal.modulo import proxima_revision as proxima_revision_fiscal
+from asistente.nucleo.decision.schemas import EstadoExpediente
 from asistente.nucleo.eventos import emitir_novedades, productores
-from asistente.nucleo.eventos.manejadores import DIAS_AVISO_PLAZO, proxima_revision_fiscal
 from asistente.nucleo.eventos.tipos import CAMBIO_NORMATIVO
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.nucleo.proactive.impacto import CambioNormativo
-from asistente.nucleo.proactive.jobs import ejecutar_para_todos, facts_de
+from asistente.nucleo.proactive.jobs import ejecutar_para_todos
 from asistente.nucleo.proactive.novedades import Novedad, notificar_novedad
 from asistente.nucleo.proactive.store import NotificationStore
 from tests.proactive import SALARIED, make_case
@@ -36,16 +38,16 @@ def test_events_give_the_same_notices_as_the_daily_run_and_the_daily_run_adds_no
 
     # Before: the daily run alone (no bus in the process).
     antes_db = str(tmp_path / "antes.sqlite3")
-    antes_casos, antes = SQLiteCaseStateStore(antes_db), NotificationStore(antes_db)
-    antes_casos.save_case(_caso())
+    antes_casos, antes = AlmacenGemelo(antes_db), NotificationStore(antes_db)
+    antes_casos.guardar(_caso())
     resumen_antes = ejecutar_para_todos(antes_casos, antes, hoy=HOY, modulos_de=modulos_de)
     assert resumen_antes["fin_de_ejercicio"] == 1 and resumen_antes["modulos"] == {"agua": 1}
 
     # Now: the bus reacts to the case being saved.
     productores.instalar()
     db = str(tmp_path / "eventos.sqlite3")
-    casos, notas = SQLiteCaseStateStore(db), NotificationStore(db)
-    casos.save_case(_caso())
+    casos, notas = AlmacenGemelo(db), NotificationStore(db)
+    casos.guardar(_caso())
     crear_bus(db, modulos=[FISCAL, m_agua]).drenar()
     assert _vista(notas, "c1") == _vista(antes, "c1")
 
@@ -61,8 +63,8 @@ def test_the_daily_run_reports_exactly_what_it_did_before_with_the_bus_installed
         if instalado:
             productores.instalar()
         db = str(tmp_path / f"{instalado}.sqlite3")
-        casos, notas = SQLiteCaseStateStore(db), NotificationStore(db)
-        casos.save_case(_caso())
+        casos, notas = AlmacenGemelo(db), NotificationStore(db)
+        casos.guardar(_caso())
         resumenes.append(ejecutar_para_todos(casos, notas, hoy=HOY))
     assert resumenes[0] == resumenes[1]
 
@@ -85,7 +87,7 @@ def test_the_tax_module_schedules_its_next_wake_up_from_the_calendar(tmp_path) -
 
     productores.instalar()
     db = str(tmp_path / "e.sqlite3")
-    SQLiteCaseStateStore(db).save_case(caso)
+    AlmacenGemelo(db).guardar(caso)
     bus = crear_bus(db, modulos=[FISCAL])
     bus.drenar()
     assert bus.temporizadores() == [("c1", "fiscal", proxima)]
@@ -110,12 +112,12 @@ def _novedad() -> Novedad:
 
 def test_a_new_tax_norm_reaches_every_open_case_once(tmp_path) -> None:
     db = str(tmp_path / "e.sqlite3")
-    casos, notas = SQLiteCaseStateStore(db), NotificationStore(db)
+    casos, notas = AlmacenGemelo(db), NotificationStore(db)
     for case_id in ("c1", "c2"):
-        casos.save_case(make_case(case_id, **SALARIED))
-    casos.save_case(make_case("c3", **SALARIED).model_copy(update={"status": CaseStatus.CLOSED}))
+        casos.guardar(make_case(case_id, **SALARIED))
+    casos.guardar(make_case("c3", **SALARIED).model_copy(update={"status": EstadoExpediente.CLOSED}))
     # boe-novedades notified c1 inline already; the event must not repeat it.
-    notificar_novedad(_novedad(), [casos.get_case("c1")], notas)
+    notificar_novedad(_novedad(), [casos.obtener("c1")], notas)
     assert emitir_novedades(db, [_novedad()]) == 1
     crear_bus(db, modulos=[FISCAL]).drenar()
     for case_id in ("c1", "c2"):
@@ -125,9 +127,9 @@ def test_a_new_tax_norm_reaches_every_open_case_once(tmp_path) -> None:
 
 def test_an_analysed_law_change_reaches_only_the_profiles_it_affects(tmp_path) -> None:
     db = str(tmp_path / "e.sqlite3")
-    casos, notas = SQLiteCaseStateStore(db), NotificationStore(db)
-    casos.save_case(make_case("asalariado", **SALARIED))
-    casos.save_case(make_case("sin_datos"))
+    casos, notas = AlmacenGemelo(db), NotificationStore(db)
+    casos.guardar(make_case("asalariado", **SALARIED))
+    casos.guardar(make_case("sin_datos"))
     cambio = CambioNormativo(
         boe_id="BOE-A-2006-20764",
         titulo_norma="Ley 35/2006, del IRPF",
