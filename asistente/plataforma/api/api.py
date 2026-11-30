@@ -1024,6 +1024,15 @@ class FactUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     value: str | float | bool
+    # The document the user read the value from and confirmed («Certificado de retenciones»): the fact keeps it as
+    # its origin (``source = "documento:<tipo>"``) so every screen can say where the figure came from. None: typed.
+    origen: str | None = Field(default=None, min_length=1, max_length=80)
+
+
+def _fuente_de_edicion(payload: FactUpdateRequest) -> str:
+    """The ``source`` of a fact the user set: typed by hand, or confirmed from a document they uploaded."""
+    tipo = " ".join((payload.origen or "").split())
+    return f"documento:{tipo}" if tipo else "user_edit"
 
 
 @app.put(
@@ -1048,7 +1057,7 @@ def put_case_fact(
     if fact_name == "periodo_fiscal":
         expected = FactValueType.STRING
     if expected is None:
-        return _put_module_fact(case, fact_name, payload.value, store, access)
+        return _put_module_fact(case, fact_name, payload.value, store, access, _fuente_de_edicion(payload))
 
     raw = payload.value
     value = _coerce_value(
@@ -1078,7 +1087,7 @@ def put_case_fact(
         name=fact_name,
         value=value,
         value_type=expected,
-        source="user_edit",
+        source=_fuente_de_edicion(payload),
         confidence=1.0,
     )
     facts = [*(existing for existing in case.facts if existing.name != fact_name), fact]
@@ -1086,13 +1095,18 @@ def put_case_fact(
         case,
         facts,
         store,
-        {"event_type": "fact_edited_by_user", "fact_name": fact_name, "value": value},
+        {"event_type": "fact_edited_by_user", "fact_name": fact_name, "value": value, "source": fact.source},
         periodo_fiscal=periodo_fiscal,
     )
 
 
 def _put_module_fact(
-    case: GemeloDigital, fact_name: str, raw: str | float | bool, store: AlmacenGemelo, access: CaseAccess
+    case: GemeloDigital,
+    fact_name: str,
+    raw: str | float | bool,
+    store: AlmacenGemelo,
+    access: CaseAccess,
+    source: str = "user_edit",
 ) -> GemeloDigital:
     """A household module's fact: validated by the module (``validar``), JSON facts stored canonical."""
     propio = hecho_de_modulo(fact_name)
@@ -1112,7 +1126,7 @@ def _put_module_fact(
         name=fact_name,
         value=value,
         value_type=TIPO_DE_HECHO[hecho.tipo],
-        source="user_edit",
+        source=source,
         confidence=1.0,
     )
     facts = [*(existing for existing in case.facts if existing.name != fact_name), fact]
@@ -1120,7 +1134,13 @@ def _put_module_fact(
         case,
         facts,
         store,
-        {"event_type": "fact_edited_by_user", "fact_name": fact_name, "value": value, "modulo": modulo.clave},
+        {
+            "event_type": "fact_edited_by_user",
+            "fact_name": fact_name,
+            "value": value,
+            "modulo": modulo.clave,
+            "source": source,
+        },
     )
 
 

@@ -30,7 +30,7 @@ export function reiniciar() {
 }
 
 function hecho(name, value, value_type = typeof value === "number" ? "number" : "string") {
-  return { fact_id: `f_${name}`, name, value, value_type, source: "conversacion", confidence: 0.9, updated_at: AHORA };
+  return { fact_id: `f_${name}`, name, value, value_type, source: "llm_extractor", confidence: 0.9, updated_at: AHORA };
 }
 
 const HECHOS_RESPUESTA = [
@@ -57,7 +57,10 @@ const OBLIGACIONES = [
 
 function caso(id) {
   if (!estado.casos.has(id)) {
+    // Desde la fase 1 el servidor devuelve el expediente de la cuenta (GemeloDigital): `gemelo_id`, no `case_id`.
+    // Se dejan los dos para que la simulación sirva también a mediciones de antes.
     estado.casos.set(id, {
+      gemelo_id: id,
       case_id: id,
       user_id: USUARIO.id,
       status: "open",
@@ -277,7 +280,14 @@ const RUTAS = [
     (m, cuerpo) => {
       const c = caso(m[1]);
       const nombre = decodeURIComponent(m[2]);
-      c.facts = [...c.facts.filter((f) => f.name !== nombre), { ...hecho(nombre, cuerpo?.value), source: "usuario" }];
+      // Como el servidor: un importe escrito como texto («36000», «36.000,50 €») se guarda como número.
+      let valor = cuerpo?.value;
+      if (typeof valor === "string" && /^-?[\d.\s]+(,\d+)?\s*€?$/.test(valor.trim())) {
+        const n = Number(valor.replace(/[€\s.]/g, "").replace(",", "."));
+        if (Number.isFinite(n)) valor = n;
+      }
+      const source = typeof cuerpo?.origen === "string" && cuerpo.origen.trim() ? `documento:${cuerpo.origen.trim()}` : "user_edit";
+      c.facts = [...c.facts.filter((f) => f.name !== nombre), { ...hecho(nombre, valor), source, updated_at: new Date().toISOString() }];
       return c;
     },
   ],

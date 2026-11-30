@@ -8,15 +8,31 @@ import type { ReactNode } from "react";
 import type { AdvisorNotification } from "../api";
 import type { AccionPendiente } from "../apiModulos";
 import { useConfirmar, useConfirmarAccion } from "../components/useConfirmar";
+import {
+  type Calculadora,
+  calculoEnMarcha,
+  guardarCalculo,
+  quitarCalculo,
+} from "../lib/enMarcha";
 import { relativeTime } from "../lib/presentation";
-import { Button, Caja, CounterLabel, Label, Link } from "../ui";
-import { AlertIcon, BellIcon, CalendarIcon, CheckCircleIcon, SyncIcon } from "../ui/iconos";
-import { alPulsarEnlace } from "../lib/rutas";
+import { Button, Caja, CounterLabel, Label, Link, useDeshacer } from "../ui";
+import {
+  AlertIcon,
+  BellIcon,
+  CalendarIcon,
+  CheckCircleIcon,
+  SyncIcon,
+} from "../ui/iconos";
+import { alPulsarEnlace, navegar } from "../lib/rutas";
 import { etiquetaDias, fechaCorta, importe } from "./fechas";
 import type { Bandeja } from "./useBandeja";
 import { diasHasta } from "./useBandeja";
 
-const HOY_LARGO = new Intl.DateTimeFormat("es-ES", { weekday: "long", day: "numeric", month: "long" });
+const HOY_LARGO = new Intl.DateTimeFormat("es-ES", {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+});
 
 export interface HoyProps {
   bandeja: Bandeja;
@@ -36,11 +52,24 @@ export interface HoyProps {
   hoy?: Date;
 }
 
-function quienPropuso(accion: AccionPendiente, nombres: Record<string, string>): string {
+function quienPropuso(
+  accion: AccionPendiente,
+  nombres: Record<string, string>,
+): string {
   return nombres[accion.modulo] ?? accion.modulo;
 }
 
-function Cabecera({ id, titulo, cuenta, detalle }: { id: string; titulo: string; cuenta: number; detalle?: string }) {
+function Cabecera({
+  id,
+  titulo,
+  cuenta,
+  detalle,
+}: {
+  id: string;
+  titulo: string;
+  cuenta: number;
+  detalle?: string;
+}) {
   return (
     <Caja.Cabecera
       nivel={2}
@@ -50,12 +79,28 @@ function Cabecera({ id, titulo, cuenta, detalle }: { id: string; titulo: string;
           <CounterLabel>{cuenta}</CounterLabel>
         </span>
       }
-      acciones={detalle ? <span className="hidden text-xs text-fg-muted sm:inline">{detalle}</span> : undefined}
+      acciones={
+        detalle ? (
+          <span className="hidden text-xs text-fg-muted sm:inline">
+            {detalle}
+          </span>
+        ) : undefined
+      }
     />
   );
 }
 
-function FilaVistoBueno({ accion, nombres, ocupado, onDecidir }: { accion: AccionPendiente; nombres: Record<string, string>; ocupado: boolean; onDecidir: HoyProps["onDecidir"] }) {
+function FilaVistoBueno({
+  accion,
+  nombres,
+  ocupado,
+  onDecidir,
+}: {
+  accion: AccionPendiente;
+  nombres: Record<string, string>;
+  ocupado: boolean;
+  onDecidir: HoyProps["onDecidir"];
+}) {
   const confirmarAccion = useConfirmarAccion();
   const confirmar = useConfirmar();
   return (
@@ -73,7 +118,11 @@ function FilaVistoBueno({ accion, nombres, ocupado, onDecidir }: { accion: Accio
         <Button
           disabled={ocupado}
           onClick={() =>
-            void confirmar("¿Rechazar esta propuesta?", "No se hará. Si la quieres más adelante, pídemela en una conversación.", "Rechazar").then((si) => {
+            void confirmar(
+              "¿Rechazar esta propuesta?",
+              "No se hará. Si la quieres más adelante, pídemela en una conversación.",
+              "Rechazar",
+            ).then((si) => {
               if (si) return onDecidir(accion.id, false);
             })
           }
@@ -96,7 +145,17 @@ function FilaVistoBueno({ accion, nombres, ocupado, onDecidir }: { accion: Accio
   );
 }
 
-function FilaVence({ aviso, hoy, onPreguntar, onMarcarLeido }: { aviso: AdvisorNotification; hoy: Date; onPreguntar: (t: string) => void; onMarcarLeido: (id: string) => void }) {
+function FilaVence({
+  aviso,
+  hoy,
+  onPreguntar,
+  onMarcarLeido,
+}: {
+  aviso: AdvisorNotification;
+  hoy: Date;
+  onPreguntar: (t: string) => void;
+  onMarcarLeido: (id: string) => void;
+}) {
   const dias = aviso.due_date ? diasHasta(aviso.due_date, hoy) : null;
   const etiqueta = dias === null ? null : etiquetaDias(dias);
   return (
@@ -110,13 +169,24 @@ function FilaVence({ aviso, hoy, onPreguntar, onMarcarLeido }: { aviso: AdvisorN
         </p>
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-2">
-        {etiqueta && <Label variant={etiqueta.variante}>{etiqueta.texto}</Label>}
+        {etiqueta && (
+          <Label variant={etiqueta.variante}>{etiqueta.texto}</Label>
+        )}
         {!aviso.read_at && (
-          <Button size="small" variant="invisible" onClick={() => onMarcarLeido(aviso.id)}>
+          <Button
+            size="small"
+            variant="invisible"
+            onClick={() => onMarcarLeido(aviso.id)}
+          >
             Marcar como leído
           </Button>
         )}
-        <Button size="small" onClick={() => onPreguntar(`¿Qué tengo que hacer con «${aviso.title}»?`)}>
+        <Button
+          size="small"
+          onClick={() =>
+            onPreguntar(`¿Qué tengo que hacer con «${aviso.title}»?`)
+          }
+        >
           Preguntar
         </Button>
       </div>
@@ -124,20 +194,33 @@ function FilaVence({ aviso, hoy, onPreguntar, onMarcarLeido }: { aviso: AdvisorN
   );
 }
 
-function FilaNovedad({ aviso, onMarcarLeido }: { aviso: AdvisorNotification; onMarcarLeido: (id: string) => void }) {
+function FilaNovedad({
+  aviso,
+  onMarcarLeido,
+}: {
+  aviso: AdvisorNotification;
+  onMarcarLeido: (id: string) => void;
+}) {
   const nueva = !aviso.read_at;
   return (
     <Caja.Fila className="flex flex-col gap-2 sm:flex-row sm:items-start">
       <BellIcon className="mt-1 hidden shrink-0 text-fg-muted sm:block" />
       <div className="min-w-0 flex-1">
         <p className="m-0 flex flex-wrap items-center gap-2 break-words">
-          <span className={nueva ? "font-semibold" : undefined}>{aviso.title}</span>
+          <span className={nueva ? "font-semibold" : undefined}>
+            {aviso.title}
+          </span>
           {nueva && <Label variant="accent">Nuevo</Label>}
         </p>
         <p className="m-0 mt-1 text-xs text-fg-muted">{aviso.body}</p>
       </div>
       {nueva && (
-        <Button size="small" variant="invisible" className="shrink-0" onClick={() => onMarcarLeido(aviso.id)}>
+        <Button
+          size="small"
+          variant="invisible"
+          className="shrink-0"
+          onClick={() => onMarcarLeido(aviso.id)}
+        >
           Marcar como leído
         </Button>
       )}
@@ -145,17 +228,76 @@ function FilaNovedad({ aviso, onMarcarLeido }: { aviso: AdvisorNotification; onM
   );
 }
 
+/** A calculation left for later: back to it, or set it aside (with «Deshacer»). */
+function AccionesCalculo({
+  ruta,
+  calculadora,
+  titulo,
+}: {
+  ruta: string;
+  calculadora: Calculadora;
+  titulo: string;
+}) {
+  const deshacer = useDeshacer();
+  return (
+    <div className="flex shrink-0 gap-2">
+      <Button
+        size="small"
+        variant="invisible"
+        onClick={() => {
+          const antes = calculoEnMarcha(calculadora);
+          quitarCalculo(calculadora);
+          if (antes)
+            deshacer({
+              mensaje: `Descartado: ${titulo}`,
+              deshacer: () => guardarCalculo(antes),
+            });
+        }}
+      >
+        Descartar
+      </Button>
+      <Button
+        size="small"
+        onClick={() => navegar(ruta)}
+        aria-label={`Seguir: ${titulo}`}
+      >
+        Seguir
+      </Button>
+    </div>
+  );
+}
+
 export function Hoy(props: HoyProps) {
-  const { bandeja, nombresModulos, caja, vacio, ocupado, onDecidir, onMarcarLeido, onPreguntar, onAbrirConversacion, hrefAvisos } = props;
+  const {
+    bandeja,
+    nombresModulos,
+    caja,
+    vacio,
+    ocupado,
+    onDecidir,
+    onMarcarLeido,
+    onPreguntar,
+    onAbrirConversacion,
+    hrefAvisos,
+  } = props;
   const hoy = props.hoy ?? new Date();
   const { vistoBueno, vencePronto, enMarcha, novedades } = bandeja;
-  const nada = vistoBueno.length + vencePronto.length + enMarcha.length + novedades.length === 0;
-  const urgentes = vencePronto.filter((n) => (diasHasta(n.due_date ?? "", hoy) ?? 99) <= 7).length;
+  const nada =
+    vistoBueno.length +
+      vencePronto.length +
+      enMarcha.length +
+      novedades.length ===
+    0;
+  const urgentes = vencePronto.filter(
+    (n) => (diasHasta(n.due_date ?? "", hoy) ?? 99) <= 7,
+  ).length;
 
   return (
     <div className="flex flex-col gap-6">
       <header className="pt-2">
-        <p className="m-0 text-fg-muted first-letter:uppercase">{HOY_LARGO.format(hoy)}</p>
+        <p className="m-0 text-fg-muted first-letter:uppercase">
+          {HOY_LARGO.format(hoy)}
+        </p>
         <p className="m-0 mt-1 text-fg-muted">
           {nada
             ? "No tienes nada pendiente. Pregúntame o encárgame algo."
@@ -181,11 +323,26 @@ export function Hoy(props: HoyProps) {
       )}
 
       {vistoBueno.length > 0 && (
-        <Caja as="section" variante="atencion" aria-labelledby="hoy-visto-bueno">
-          <Cabecera id="hoy-visto-bueno" titulo="Necesita tu visto bueno" cuenta={vistoBueno.length} detalle="No hago nada hasta que lo apruebes" />
+        <Caja
+          as="section"
+          variante="atencion"
+          aria-labelledby="hoy-visto-bueno"
+        >
+          <Cabecera
+            id="hoy-visto-bueno"
+            titulo="Necesita tu visto bueno"
+            cuenta={vistoBueno.length}
+            detalle="No hago nada hasta que lo apruebes"
+          />
           <Caja.Lista>
             {vistoBueno.map((a) => (
-              <FilaVistoBueno key={a.id} accion={a} nombres={nombresModulos} ocupado={ocupado} onDecidir={onDecidir} />
+              <FilaVistoBueno
+                key={a.id}
+                accion={a}
+                nombres={nombresModulos}
+                ocupado={ocupado}
+                onDecidir={onDecidir}
+              />
             ))}
           </Caja.Lista>
         </Caja>
@@ -193,10 +350,21 @@ export function Hoy(props: HoyProps) {
 
       {vencePronto.length > 0 && (
         <Caja as="section" aria-labelledby="hoy-vence">
-          <Cabecera id="hoy-vence" titulo="Vence pronto" cuenta={vencePronto.length} detalle="Por fecha" />
+          <Cabecera
+            id="hoy-vence"
+            titulo="Vence pronto"
+            cuenta={vencePronto.length}
+            detalle="Por fecha"
+          />
           <Caja.Lista>
             {vencePronto.map((n) => (
-              <FilaVence key={n.id} aviso={n} hoy={hoy} onPreguntar={onPreguntar} onMarcarLeido={onMarcarLeido} />
+              <FilaVence
+                key={n.id}
+                aviso={n}
+                hoy={hoy}
+                onPreguntar={onPreguntar}
+                onMarcarLeido={onMarcarLeido}
+              />
             ))}
           </Caja.Lista>
         </Caja>
@@ -204,7 +372,11 @@ export function Hoy(props: HoyProps) {
 
       {enMarcha.length > 0 && (
         <Caja as="section" aria-labelledby="hoy-en-marcha">
-          <Cabecera id="hoy-en-marcha" titulo="En marcha" cuenta={enMarcha.length} />
+          <Cabecera
+            id="hoy-en-marcha"
+            titulo="En marcha"
+            cuenta={enMarcha.length}
+          />
           <Caja.Lista>
             {enMarcha.map((e) => (
               <Caja.Fila key={e.id} className="flex items-start gap-3">
@@ -214,9 +386,19 @@ export function Hoy(props: HoyProps) {
                   <p className="m-0 mt-1 text-xs text-fg-muted">{e.detalle}</p>
                 </div>
                 {e.conversacion && (
-                  <Button size="small" onClick={() => onAbrirConversacion(e.conversacion ?? "")}>
+                  <Button
+                    size="small"
+                    onClick={() => onAbrirConversacion(e.conversacion ?? "")}
+                  >
                     Ver
                   </Button>
+                )}
+                {e.ruta && e.calculadora && (
+                  <AccionesCalculo
+                    ruta={e.ruta}
+                    calculadora={e.calculadora}
+                    titulo={e.titulo}
+                  />
                 )}
               </Caja.Fila>
             ))}
@@ -226,7 +408,11 @@ export function Hoy(props: HoyProps) {
 
       {novedades.length > 0 && (
         <Caja as="section" aria-labelledby="hoy-novedades">
-          <Cabecera id="hoy-novedades" titulo="Novedades" cuenta={novedades.length} />
+          <Cabecera
+            id="hoy-novedades"
+            titulo="Novedades"
+            cuenta={novedades.length}
+          />
           <Caja.Lista>
             {novedades.map((n) => (
               <FilaNovedad key={n.id} aviso={n} onMarcarLeido={onMarcarLeido} />
@@ -237,7 +423,11 @@ export function Hoy(props: HoyProps) {
 
       {hrefAvisos && !nada && (
         <p className="m-0">
-          <Link href={hrefAvisos} data-panel="avisos" onClick={alPulsarEnlace(hrefAvisos)}>
+          <Link
+            href={hrefAvisos}
+            data-panel="avisos"
+            onClick={alPulsarEnlace(hrefAvisos)}
+          >
             Ver todos los avisos, agrupados por área
           </Link>
         </p>

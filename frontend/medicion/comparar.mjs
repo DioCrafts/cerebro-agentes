@@ -32,6 +32,11 @@ export function cifras(r) {
     const pregunta = r.contextos.filter((c) => c.viewport === vp).map((c) => c.flujos.preguntar?.msPrimerTexto);
     add("Rendimiento", `Primer texto del asesor tras «Enviar» (${vp})`, mediana(pregunta), -1, "ms");
   }
+  for (const vp of r.viewports) {
+    // Fase 4: controles a la vista en el optimizador con la cuenta completa (no existe en mediciones anteriores).
+    const opt = r.contextos.filter((c) => c.viewport === vp).map((c) => c.flujos?.["optimizador-completo"]?.controlesVisibles);
+    add("Eficiencia", `Controles a la vista del optimizador con los datos completos (${vp})`, maximo(opt), -1);
+  }
   const t = r.bundle.totales;
   add("Bundle", "JS total (gzip)", Math.round(t.jsGzip / 102.4) / 10, -1, "KiB");
   add("Bundle", "Carga inicial JS+CSS (gzip)", Math.round(t.inicialGzip / 102.4) / 10, -1, "KiB");

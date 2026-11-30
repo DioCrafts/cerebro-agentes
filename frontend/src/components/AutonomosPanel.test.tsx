@@ -2,7 +2,9 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { Fact } from "../api";
 import * as api from "../apiAutonomos";
+import { arrastre130, semillaAutonomos } from "../lib/autonomos/trimestres";
 import { AutonomosPanel } from "./AutonomosPanel";
 import { simularMatchMedia } from "./calculos/entornoPruebas";
 
@@ -79,5 +81,60 @@ describe("AutonomosPanel", () => {
     await user.click(await screen.findByRole("button", { name: "Reintentar" }));
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
     expect(api.getEjerciciosAutonomos).toHaveBeenCalledTimes(2);
+  });
+
+  const resultado130 = (trimestre: 1 | 2 | 3 | 4, pago: string) => ({
+    ...base,
+    trimestre,
+    rendimiento_neto_acumulado: "8000.00",
+    pago_sobre_rendimiento: pago,
+    pago_previo_a_minoracion: pago,
+    minoracion_aplicada: "0",
+    minoracion_pendiente: "0",
+    resultado: pago,
+    obligado_a_pago_fraccionado: true,
+    motivo_obligacion: "Tu actividad no es profesional.",
+    a_ingresar: pago,
+  });
+
+  it("saves the quarter for the next one instead of asking to note it down", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(api, "calcularModelo130").mockResolvedValue(resultado130(1, "450.00"));
+    const onSaveFact = vi.fn().mockResolvedValue(true);
+    render(<AutonomosPanel open onUse={() => undefined} taxPeriod="2026" caseId="c1" facts={[]} onSaveFact={onSaveFact} />);
+    await user.click(screen.getByRole("tab", { name: "Pago trimestral (130)" }));
+    await user.type(screen.getByRole("textbox", { name: "Ingresos acumulados" }), "10000");
+    await user.click(await screen.findByRole("button", { name: "Guardar este trimestre para el siguiente" }, { timeout: 2000 }));
+    await waitFor(() =>
+      expect(onSaveFact).toHaveBeenCalledWith("trimestres_130", JSON.stringify({ 2026: { 1: { pago_previo: 450, minoracion_pendiente: 0 } } })),
+    );
+    expect(screen.queryByText(/apunta:/)).not.toBeInTheDocument();
+  });
+
+  it("fills the next quarter with what the saved ones carried forward", async () => {
+    const user = userEvent.setup();
+    const calcular = vi.spyOn(api, "calcularModelo130").mockResolvedValue(resultado130(3, "300.00"));
+    const guardados: Fact = {
+      fact_id: "t",
+      name: "trimestres_130",
+      value: JSON.stringify({ 2026: { 1: { pago_previo: "450", minoracion_pendiente: "0" }, 2: { pago_previo: "300.5", minoracion_pendiente: "25" } } }),
+      value_type: "string",
+      source: "user_edit",
+      confidence: 1,
+      updated_at: "2026-07-10",
+    };
+    render(<AutonomosPanel open onUse={() => undefined} taxPeriod="2026" caseId="c1" facts={[guardados]} onSaveFact={vi.fn()} />);
+    await user.click(screen.getByRole("tab", { name: "Pago trimestral (130)" }));
+    await user.click(screen.getByRole("button", { name: /3\.º trimestre/ }));
+    expect(screen.getByRole("textbox", { name: "Pagos de los trimestres anteriores" })).toHaveValue("750,5");
+    expect(screen.getByText("De los trimestres que guardaste (1.º, 2.º). Cámbialo si no cuadra.")).toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: "Ingresos acumulados" }), "10000");
+    await waitFor(() => expect(calcular).toHaveBeenLastCalledWith(expect.objectContaining({ trimestre: 3, pagos_trimestres_anteriores: 750.5, minoracion_pendiente_trimestres_anteriores: 25 }), expect.any(AbortSignal)), { timeout: 2000 });
+  });
+
+  it("reads an answer's figures into the right tab", () => {
+    const cajas = { actividad: new Set<string>(), m130: new Set(["ingresos_acumulados"]), m303: new Set<string>() };
+    expect(semillaAutonomos({ calculo: "m130", trimestre: "2", ingresos_acumulados: "10000", otra: "x" }, cajas)).toMatchObject({ tab: "m130", trimestre130: 2, m130: { ingresos_acumulados: "10000" } });
+    expect(arrastre130({}, 2026, 2)).toBeNull();
   });
 });

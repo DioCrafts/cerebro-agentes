@@ -18,6 +18,7 @@ import { navegar, useRuta, volver } from "./lib/rutas";
 import { olvidarDispositivo } from "./lib/push";
 import { cacheAuthMode, cachedAuthMode, historyOwner, setHistoryOwner, tomarTokenAntiguo } from "./lib/session";
 import { borrarConversaciones, loadConversations, saveConversations } from "./lib/storage";
+import { borrarCalculos } from "./lib/enMarcha";
 import { useTheme } from "./lib/theme";
 import { Asesor } from "./shell/Asesor";
 import { Spinner } from "./ui";
@@ -57,6 +58,7 @@ function adoptLocalHistory(userId: string): void {
 /** The conversation history in this browser goes with the session that owned it (see lib/storage.ts). */
 function borrarHistorialLocal(): void {
   borrarConversaciones();
+  borrarCalculos();
   setHistoryOwner(null);
 }
 

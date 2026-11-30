@@ -15,6 +15,8 @@ import { Composer } from "../components/Composer";
 import { PanelHost } from "../components/PanelHost";
 import { Portada } from "../components/Portada";
 import type { SimulatorSeed } from "../components/SimulatorPanel";
+import type { AccionRespuesta } from "../lib/accionesRespuesta";
+import { useCalculosEnMarcha } from "../lib/enMarcha";
 import { newId } from "../lib/id";
 import { useNavegadorActivo } from "../lib/navegador";
 import { sincronizarPush } from "../lib/push";
@@ -23,7 +25,7 @@ import type { Ruta } from "../lib/rutas";
 import { navegar, rutaAHref, useRuta, volver } from "../lib/rutas";
 import { useTheme } from "../lib/theme";
 import { modulosActivos, panelesVisibles, rutaDePanel } from "../paneles/registro";
-import type { ContextoPanel, Insignias } from "../paneles/tipos";
+import type { CalculadoraConSemilla, ContextoPanel, Insignias } from "../paneles/tipos";
 import type { Comando, ItemNavegacion } from "../ui";
 import { BarraInferior, Button, CargandoTexto, Flash, HuecoBarraInferior, NavegacionLateral, PageLayout } from "../ui";
 import { CommentDiscussionIcon, MoonIcon, PlusIcon, SunIcon } from "../ui/iconos";
@@ -83,6 +85,9 @@ export function Asesor({ account }: { account?: AccountControls }) {
     conversationId: string;
     seed: SimulatorSeed;
   } | null>(null);
+  // Figures an answer hands to the optimiser or to Autónomos («Abrir en … con estas cifras»): that calculator is
+  // remounted with them, for the conversation the answer is in.
+  const [semillaCalculo, setSemillaCalculo] = useState<{ id: number; conversationId: string; calculadora: CalculadoraConSemilla; cifras: Record<string, string> } | null>(null);
   // «Calidad del asistente» unfolded (it stays folded until asked for, once per visit).
   const [calidadVisible, setCalidadVisible] = useState(false);
   // A question asked from Hoy while another conversation was open: it goes to a new conversation, sent once
@@ -93,6 +98,7 @@ export function Asesor({ account }: { account?: AccountControls }) {
   const consulta = useConsulta({
     alCambiarDeConversacion: () => {
       setSimulatorSeed(null);
+      setSemillaCalculo(null);
       setMenuOpen(false);
     },
     alPrepararAcciones: () => modulos.recargarAcciones(),
@@ -238,12 +244,33 @@ export function Asesor({ account }: { account?: AccountControls }) {
       setSimulatorSeed((prev) => ({ id: (prev?.id ?? 0) + 1, conversationId: activeId, seed }));
       irAPanel("simulador");
     },
+    semillaCalculo:
+      semillaCalculo?.conversationId === activeId ? { id: semillaCalculo.id, calculadora: semillaCalculo.calculadora, cifras: semillaCalculo.cifras } : null,
+    abrirConCifras: (calculadora, cifras) => {
+      setSemillaCalculo((prev) => ({ id: (prev?.id ?? 0) + 1, conversationId: activeId, calculadora, cifras }));
+      irAPanel(calculadora);
+    },
   };
 
+  /** An answer's «Abrir en … con estas cifras». */
+  const abrirCalculadora = (accion: AccionRespuesta) => {
+    if (accion.destino === "simulador") {
+      ctx.usarEnSimulador({
+        edits: accion.cifras,
+        comunidad: accion.comunidad ?? null,
+        tributacion: accion.tributacion ?? null,
+        note: "Cifras de la respuesta cargadas sobre los datos de tu cuenta. Lo que cambies aquí no se guarda hasta que pulses «Guardar en mi cuenta».",
+      });
+    } else if (accion.destino === "planificar") irAPanel("planificar");
+    else ctx.abrirConCifras(accion.destino, accion.cifras);
+  };
+
+  const calculosEnMarcha = useCalculosEnMarcha();
   const bandeja = useBandeja({
     avisos: ctx.avisos,
     acciones: ctx.acciones,
     respondiendo: consulta.busy ? { id: activeId, titulo: active.title } : null,
+    calculos: calculosEnMarcha,
   });
 
   const conversaciones = consulta.conversations.filter((c) => c.turns.length > 0);
@@ -399,6 +426,7 @@ export function Asesor({ account }: { account?: AccountControls }) {
       onStop={() => consulta.stop()}
       alEscribir={precargarHilo}
       busy={consulta.busy}
+      adjuntar={{ caso: consulta.asegurarCaso, onApply: (nombre, valor, origen, caseId) => consulta.changeFact(nombre, valor, origen, caseId) }}
     />
   );
   const portada = (saludo: boolean) => (
@@ -507,6 +535,7 @@ export function Asesor({ account }: { account?: AccountControls }) {
                     onCite={consulta.handleCite}
                     lastTurnRef={consulta.lastTurnRef}
                     bottomRef={consulta.bottomRef}
+                    onAbrirCalculadora={abrirCalculadora}
                   />
                 </Suspense>
               </>

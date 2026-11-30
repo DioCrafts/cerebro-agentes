@@ -460,6 +460,75 @@ async function guardarEnExpediente(page, contexto) {
   await cerrarPanel(page);
 }
 
+// Fase 4: el optimizador con los datos de la cuenta completos. Se rellena en «Tus cifras» lo que le falta a la
+// cuenta simulada, «Siguiente» lo guarda y, de vuelta en el paso 1, se cuentan los controles a la vista dentro de la
+// calculadora (botones, enlaces, casillas y desplegables que se ven y se pueden pulsar). El objetivo es 6 como mucho.
+const OBJETIVO_CONTROLES_OPTIMIZADOR = 6;
+const CIFRAS_QUE_FALTAN = [
+  ["Cotizaciones a la Seguridad Social", "2160"],
+  ["IRPF ya retenido", "5780"],
+  ["Ya aportado a tu plan este año", "0"],
+  ["Tu edad", "41"],
+];
+
+function controlesVisibles(raiz) {
+  const zona = document.querySelector(raiz);
+  if (!zona) return null;
+  const selector = "button, a[href], input:not([type=hidden]), select, textarea, summary, [role=button], [role=link], [role=radio], [role=checkbox], [role=combobox], [tabindex]:not([tabindex='-1'])";
+  const vistos = [];
+  for (const el of zona.querySelectorAll(selector)) {
+    if (el.closest("details:not([open])") && el.tagName !== "SUMMARY") continue;
+    const r = el.getBoundingClientRect();
+    const estilo = getComputedStyle(el);
+    if (r.width < 1 || r.height < 1 || estilo.visibility === "hidden" || estilo.display === "none") continue;
+    // Una caja de fichero oculta (sr-only) que abre un botón no es un control más.
+    if (el.classList.contains("sr-only")) continue;
+    const nombre = el.getAttribute("aria-label") || el.textContent?.trim() || el.getAttribute("name") || el.tagName.toLowerCase();
+    vistos.push(nombre.replace(/\s+/g, " ").slice(0, 80));
+  }
+  return vistos;
+}
+
+async function optimizadorCompleto(page, contexto) {
+  const c = new Contador();
+  const panel = await abrirPanel(page, "optimizador", c);
+  if (!panel) {
+    contexto.flujos["optimizador-completo"] = { noSeOfrece: true };
+    return;
+  }
+  const zona = panel.locator.locator("[data-calculadora=optimizador]");
+  await zona.waitFor({ timeout: 10000 });
+  for (const [nombre, valor] of CIFRAS_QUE_FALTAN) {
+    const caja = zona.getByRole("textbox", { name: nombre, exact: true });
+    if (await caja.count()) await rellenar(caja.first(), valor, c, `Escribir «${nombre}»`);
+  }
+  const conjunta = zona.getByRole("combobox", { name: "¿Declaráis juntos tu cónyuge y tú?" });
+  if (await conjunta.count()) {
+    await conjunta.selectOption("conjunta_biparental");
+    c.campos++;
+    c.paso("Elegir «Una declaración conjunta»");
+  }
+  await clic(page, zona.getByRole("button", { name: "Siguiente: qué estás dispuesto a hacer" }), c, "Pulsar «Siguiente»");
+  await zona.getByRole("textbox", { name: "Lo que aún puedes aportar a tu plan" }).waitFor({ timeout: 8000 });
+  await clic(page, zona.getByRole("navigation", { name: "Pasos del optimizador" }).getByRole("button", { name: "Tus cifras" }), c, "Volver a «Tus cifras»");
+  await zona.getByRole("region", { name: /Esto es lo que sé de tu/ }).waitFor({ timeout: 8000 });
+  await esperarCalma(page);
+  const raiz = `${panel.raiz ?? "[role=dialog]"} [data-calculadora=optimizador]`;
+  const controles = (await page.evaluate(controlesVisibles, raiz)) ?? [];
+  const faltan = await zona.getByRole("region", { name: /Me falta/ }).count();
+  await medirPantalla(page, contexto, "optimizador-completo", { raiz });
+  contexto.flujos["optimizador-completo"] = {
+    ...c.resumen(),
+    controlesVisibles: controles.length,
+    controles,
+    objetivo: OBJETIVO_CONTROLES_OPTIMIZADOR,
+    cumple: controles.length <= OBJETIVO_CONTROLES_OPTIMIZADOR && faltan === 0,
+    pideAlgoMas: faltan > 0,
+  };
+  log(`  optimizador con datos completos: ${controles.length} controles a la vista (objetivo ≤ ${OBJETIVO_CONTROLES_OPTIMIZADOR})`);
+  await cerrarPanel(page);
+}
+
 async function verAvisos(page, contexto) {
   const c = new Contador();
   const pestana = page.locator(DESTINO("hoy")).first();
@@ -930,6 +999,7 @@ async function principal() {
             await preguntar(page, contexto);
             await recorrerPaneles(page, contexto);
             await guardarEnExpediente(page, contexto);
+            await optimizadorCompleto(page, contexto);
             await verAvisos(page, contexto);
           } catch (err) {
             contexto.fallo = String(err).slice(0, 500);

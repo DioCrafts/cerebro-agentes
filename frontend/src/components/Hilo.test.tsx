@@ -117,3 +117,36 @@ describe("Hilo", () => {
     expect(screen.queryByRole("button", { name: "Hay texto nuevo abajo" })).not.toBeInTheDocument();
   });
 });
+
+describe("Hilo, the foot of an answer", () => {
+  it("opens the calculator with the answer's figures, and offers «Recalcular» after a correction", async () => {
+    const user = userEvent.setup();
+    const onAbrirCalculadora = vi.fn();
+    const onSubmit = vi.fn();
+    const t = turno("t1", 0, {
+      calculos: [{ tool: "calcular_irpf", arguments: { datos: { rendimiento_trabajo_bruto: 34000 } } }],
+      datosUsados: ["rendimiento_trabajo_bruto"],
+      respondidaEn: "2026-11-20T10:00:00Z",
+    });
+    const facts = [{ fact_id: "f", name: "rendimiento_trabajo_bruto", value: 36000, value_type: "number", source: "user_edit", confidence: 1, updated_at: "2026-11-21T09:00:00Z" }] as never;
+    render(
+      <Hilo
+        active={conversacion([t])}
+        busy={false}
+        turno={crearAlmacenTurno()}
+        highlightedId={null}
+        onSubmit={onSubmit}
+        onCite={vi.fn()}
+        lastTurnRef={createRef()}
+        bottomRef={createRef()}
+        facts={facts}
+        onAbrirCalculadora={onAbrirCalculadora}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Abrir en el simulador con estas cifras" }));
+    expect(onAbrirCalculadora).toHaveBeenCalledWith(expect.objectContaining({ destino: "simulador", cifras: { rendimiento_trabajo_bruto: "34000" } }));
+    expect(screen.getByText("Has corregido «salario bruto anual» después de esta respuesta.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Recalcular" }));
+    expect(onSubmit).toHaveBeenCalledWith("Pregunta t1");
+  });
+});

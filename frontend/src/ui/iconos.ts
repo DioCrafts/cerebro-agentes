@@ -61,6 +61,7 @@ export {
   MoonIcon,
   NumberIcon,
   PaperAirplaneIcon,
+  PaperclipIcon,
   PencilIcon,
   PeopleIcon,
   PersonIcon,
