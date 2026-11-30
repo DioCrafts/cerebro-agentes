@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-
 import pytest
 
-from asistente.nucleo.decision.schemas import CaseState, Fact, FactValueType
+from asistente.nucleo.decision.schemas import Fact, FactValueType
+from asistente.nucleo.gemelo import GemeloDigital
 from asistente.nucleo.modulos.perfil import (
     HechoInvalidoError,
     hecho_de_modulo,
@@ -16,6 +15,7 @@ from asistente.nucleo.modulos.perfil import (
     registrar_hechos_de_modulo,
     tipo_esperado,
 )
+from tests.gemelos import gemelo
 from .fakes import Llamadas, agua, instalar, seguros
 
 
@@ -60,15 +60,12 @@ def test_json_facts_are_validated_and_stored_canonical(reg) -> None:
         normalizar_valor(hecho, '{"m3": 1}')
 
 
-def _case(*facts: tuple[str, object, FactValueType]) -> CaseState:
-    now = datetime.now(UTC)
-    return CaseState(
-        case_id="c1",
-        user_id="u",
-        jurisdiction="ES",
-        tax_period="2026",
-        created_at=now,
-        updated_at=now,
+def _case(*facts: tuple[str, object, FactValueType]) -> GemeloDigital:
+    return gemelo(
+        "c1",
+        "u",
+        ejercicio=2026,
+        ambito_territorial="ES",
         facts=[
             Fact(fact_id=f"fact_{n}", name=n, value=v, value_type=t, source="t", confidence=1.0) for n, v, t in facts
         ],

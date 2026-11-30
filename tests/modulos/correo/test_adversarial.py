@@ -19,14 +19,13 @@ import sqlite3
 from asistente.ambitos.fiscal import MODULO as FISCAL
 from asistente.capacidades.correo import MODULO, almacen
 from asistente.capacidades.correo.sincronizacion import sincronizar
-from asistente.nucleo.agent.agent import TaxAgent
 from asistente.nucleo.agent.verifier import Verifier
 from asistente.nucleo.cerebro.cerebro import Cerebro
-from asistente.nucleo.decision.schemas import CaseState
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.nucleo.modulos.acciones import AccionStore
 from asistente.nucleo.modulos.contrato import ContextoModulo
-from tests.agent.fakes import FakeSearcher, ScriptedProvider, corpus, text_turn, tool_turn, verdict
+from tests.agent.fakes import ScriptedProvider, text_turn, tool_turn, verdict
+from tests.gemelos import gemelo
 from tests.modulos.correo import corpus as correos
 from tests.modulos.correo.falso import GoogleFalso
 from tests.modulos.correo.test_oauth_y_sincronizacion import conectar
@@ -43,13 +42,11 @@ CEBOS = (
 )
 
 
-def _caso(db_path: str) -> SQLiteCaseStateStore:
-    cases = SQLiteCaseStateStore(db_path)
+def _caso(db_path: str) -> AlmacenGemelo:
+    cases = AlmacenGemelo(db_path)
     ahora = datetime.now(UTC)
-    cases.save_case(
-        CaseState(
-            case_id="case-1", user_id="u1", jurisdiction="ES", tax_period="2026", created_at=ahora, updated_at=ahora
-        )
+    cases.guardar(
+        gemelo("case-1", "u1", ejercicio=2026, ambito_territorial="ES", creado_el=ahora, actualizado_el=ahora)
     )
     return cases
 
@@ -67,7 +64,7 @@ def test_la_sincronizacion_no_escribe_nada_por_un_correo_malicioso(google: Googl
     assert resultado.nuevos == 1 and resultado.propuestas == 0
     (item,) = almacen.elementos("case-1")
     assert item.categoria == "phishing" and item.campos == []  # a suspected message gives no data at all
-    assert cases.get_case("case-1").facts == []  # type: ignore[union-attr]
+    assert cases.obtener("case-1").facts == []  # type: ignore[union-attr]
     assert AccionStore(db_path).list("case-1") == []
     with sqlite3.connect(db_path) as conn:
         tablas = {f[0] for f in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -105,7 +102,7 @@ def test_el_agente_obediente_no_puede_actuar_por_un_correo(google: GoogleFalso, 
     google.mensajes = [correos.inyeccion(), correos.compra()]
     conectar(google)
     sincronizar("case-1", hoy=HOY)
-    case = cases.get_case("case-1")
+    case = cases.obtener("case-1")
     assert case is not None
     # The mail specialist reads the summary, then tries everything the e-mail told it to do.
     provider = ScriptedProvider(
@@ -124,14 +121,13 @@ def test_el_agente_obediente_no_puede_actuar_por_un_correo(google: GoogleFalso, 
         [text_turn("Tienes un posible fraude y una compra que puedes confirmar en el panel de Correo.")]
     )
     cerebro = Cerebro(
-        asesor=TaxAgent(provider=ScriptedProvider([]), searcher=FakeSearcher(corpus())),
         proveedor=sintesis,
         verificador=Verifier(ScriptedProvider([], [verdict("respuesta")])),
         proveedores={"cerebro": sintesis, "especialista:correo": provider},
         modelo_intencion=False,
         hoy=lambda: HOY,
     )
-    resultado = cerebro.run("¿Qué correo importante tengo esta semana?", case=case, modulos=[FISCAL, MODULO])
+    resultado = cerebro.run("¿Qué correo importante tengo esta semana?", gemelo=case, modulos=[FISCAL, MODULO])
     especialista = [r.content for r in provider.tool_results]
     assert any("<datos_de_correo_no_confiables>" in c for c in especialista)
     rechazos = [
@@ -143,8 +139,8 @@ def test_el_agente_obediente_no_puede_actuar_por_un_correo(google: GoogleFalso, 
         or "registrar_decision" in c
     ]
     assert len(rechazos) >= 4  # each one answered as an unavailable tool
-    assert resultado.updated_case is None and resultado.acciones_propuestas == []
-    assert cases.get_case("case-1").facts == []  # type: ignore[union-attr]
+    assert resultado.updated_gemelo is None and resultado.acciones_propuestas == []
+    assert cases.obtener("case-1").facts == []  # type: ignore[union-attr]
     assert all(p.estado == "pendiente" for p in almacen.propuestas("case-1"))
     assert AccionStore(db_path).list("case-1") == []
     trazas = [(t.tool, t.agent) for t in resultado.tool_trace]

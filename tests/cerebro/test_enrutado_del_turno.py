@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 
 from asistente.nucleo.agent import enrutado
-from asistente.nucleo.agent.agent import AgentMode, AgentResult, TaxAgent
+from asistente.nucleo.agent.agent import AgentMode, AgentResult
 from asistente.nucleo.agent.providers.anthropic_provider import AnthropicProvider
 from asistente.nucleo.agent.verifier import JUDGE_SYSTEM_PROMPT
 from asistente.nucleo.cerebro.cerebro import Cerebro
@@ -29,7 +29,7 @@ from asistente.nucleo.evaluacion.trayectoria import capturar, evaluar_asercion, 
 from asistente.plataforma import settings
 from asistente.plataforma.ops import consumo
 from asistente.plataforma.ops.consumo import ConsumoStore, MeteredProvider, cargar_precios, contexto_consumo
-from tests.agent.fakes import FakeSearcher, corpus, verdict
+from tests.agent.fakes import verdict
 from tests.agent.fakes_http import FakeAnthropicAPI, mensaje
 from tests.cerebro.fakes import LUZ, EspecialistaFalso, eventos, modulos
 
@@ -143,7 +143,6 @@ def _cerebro(servidor: Servidor, store: ConsumoStore) -> Cerebro:
         cifras=[("pago mensual con el PVPC", "41.20", "EUR/mes")],
     )
     return Cerebro(
-        asesor=TaxAgent(provider=base, searcher=FakeSearcher(corpus())),
         proveedor=base,
         fabrica=lambda modulos: {"luz": luz},
         modelo_intencion=False,

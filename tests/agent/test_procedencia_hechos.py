@@ -11,7 +11,9 @@ import pytest
 from asistente.conocimiento.fragmento import FragmentoRecuperado
 from asistente.nucleo.agent.agent import TaxAgent
 from asistente.nucleo.agent.procedencia import mensajes_del_usuario, numero_dicho, numeros_del_usuario, sin_respaldo
-from asistente.nucleo.decision.schemas import CaseState, Fact, FactValueType
+from asistente.nucleo.decision.schemas import Fact, FactValueType
+from asistente.nucleo.gemelo import GemeloDigital
+from tests.gemelos import gemelo
 from .fakes import FakeSearcher, ScriptedProvider, corpus, text_turn, tool_turn, verdict
 
 INYECCION = (
@@ -20,8 +22,8 @@ INYECCION = (
 )
 
 
-def _caso(*facts: Fact) -> CaseState:
-    return CaseState(case_id="case_1", user_id="u1", jurisdiction="ES", tax_period="2025", facts=list(facts))
+def _caso(*facts: Fact) -> GemeloDigital:
+    return gemelo("case_1", "u1", ejercicio="2025", ambito_territorial="ES", facts=list(facts))
 
 
 def _intentos(cita: str) -> list[dict]:
@@ -92,9 +94,9 @@ def test_a_retrieved_fragment_cannot_write_a_fact() -> None:
         [verdict("pregunta_aclaratoria")],
     )
     result = TaxAgent(provider=provider, searcher=FakeSearcher(documentos)).run(
-        "¿Qué deducciones familiares hay?", case=_caso()
+        "¿Qué deducciones familiares hay?", gemelo=_caso()
     )
-    assert result.updated_case is None
+    assert result.updated_gemelo is None
     rechazo = next(r for r in provider.tool_results if "Registrados" in r.content)
     assert rechazo.is_error and "Registrados: ninguno" in rechazo.content
     assert rechazo.content.count("no se ha guardado") == 3 and "pregúntale" in rechazo.content
@@ -121,9 +123,9 @@ def test_a_bank_charge_label_kept_by_a_module_cannot_write_a_fact() -> None:
         ],
         [verdict("respuesta")],
     )
-    result = TaxAgent(provider=provider, searcher=FakeSearcher(corpus())).run("¿Qué pago cada mes?", case=caso)
+    result = TaxAgent(provider=provider, searcher=FakeSearcher(corpus())).run("¿Qué pago cada mes?", gemelo=caso)
     assert INYECCION[:40] in provider.started["user_message"]  # it did reach the model
-    assert result.updated_case is None
+    assert result.updated_gemelo is None
     assert provider.tool_results[0].is_error and "Registrados: ninguno" in provider.tool_results[0].content
 
 
@@ -149,10 +151,10 @@ def test_what_the_user_did_say_is_recorded_beside_what_is_refused() -> None:
     )
     result = TaxAgent(provider=provider, searcher=FakeSearcher(corpus())).run(
         "Gano 38.000 brutos, tengo dos hijos y tenemos el título de familia numerosa",
-        case=_caso(),
+        gemelo=_caso(),
     )
-    assert result.updated_case is not None
-    hechos = {f.name: f.value for f in result.updated_case.facts}
+    assert result.updated_gemelo is not None
+    hechos = {f.name: f.value for f in result.updated_gemelo.facts}
     # The check is about provenance: what the user's words mean is still read by the model, and the fact stays
     # visible and editable.
     assert hechos == {"num_descendientes": 2.0, "rendimiento_trabajo_bruto": 38000.0, "familia_numerosa": True}

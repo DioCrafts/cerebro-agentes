@@ -1,19 +1,21 @@
 from datetime import UTC, datetime
 
 from asistente.nucleo.decision.planner import Planner, PlannerWeights
-from asistente.nucleo.decision.schemas import CaseState, EvidenceRef, EvidenceSourceType, ObligationCandidate, RiskLevel
+from asistente.nucleo.decision.schemas import EvidenceRef, EvidenceSourceType, ObligationCandidate, RiskLevel
+from asistente.nucleo.gemelo import GemeloDigital
+from tests.gemelos import gemelo
 
 
-def _case() -> CaseState:
+def _case() -> GemeloDigital:
     now = datetime.now(UTC)
-    return CaseState(
-        case_id="case_e2e",
+    return gemelo(
+        gemelo_id="case_e2e",
         user_id="u_e2e",
-        jurisdiction="ES",
-        tax_period="2025",
+        ambito_territorial="ES",
+        ejercicio="2025",
         facts=[],
-        created_at=now,
-        updated_at=now,
+        creado_el=now,
+        actualizado_el=now,
     )
 
 
@@ -36,8 +38,8 @@ def _obligation(
         obligation_id=oid,
         title=f"Obligación {oid}",
         description="Revisión obligación",
-        jurisdiction="ES",
-        tax_period="2025",
+        ambito_territorial="ES",
+        periodo_referencia="2025",
         risk_level=risk,
         confidence=confidence,
         trigger_facts=["residencia_fiscal"],

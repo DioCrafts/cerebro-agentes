@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.nucleo.proactive.bandeja import resumen_semanal
 from asistente.nucleo.repaso import servicio
 from asistente.nucleo.repaso.almacen import RepasoStore, custom_id_de
@@ -22,7 +22,7 @@ LUNES_8 = datetime(2026, 11, 16, 8, 0, tzinfo=MADRID)
 
 @pytest.fixture
 def dos_casos(db, store):
-    SQLiteCaseStateStore(db).save_case(make_case("c2"))
+    AlmacenGemelo(db).guardar(make_case("c2"))
     aviso(store, "modulo:luz:factura", title="Factura de la luz", due_date=date(2026, 11, 30))
     aviso(store, "plazo:130", kind="plazo", case_id="c2", title="Modelo 130", due_date=date(2026, 12, 20))
     return db

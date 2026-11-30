@@ -19,7 +19,7 @@ from tests.aislamiento import DATA, diferencias, huella
 
 def _expedientes(ruta: str | Path) -> int:
     with sqlite3.connect(ruta) as conn:
-        return conn.execute("SELECT COUNT(*) FROM case_states").fetchone()[0]
+        return conn.execute("SELECT COUNT(*) FROM gemelo_digital").fetchone()[0]
 
 
 def test_la_api_guarda_el_expediente_en_la_base_del_test_y_no_en_data(tmp_path) -> None:
@@ -27,7 +27,7 @@ def test_la_api_guarda_el_expediente_en_la_base_del_test_y_no_en_data(tmp_path) 
     ruta = Path(settings.DECISION_STATE_DB_PATH)
     assert ruta.parent == tmp_path and not ruta.exists()
 
-    creado = TestClient(api.app).post("/cases", json={"user_id": "u1", "jurisdiction": "ES", "tax_period": "2025"})
+    creado = TestClient(api.app).post("/cases", json={"user_id": "u1", "periodo_fiscal": "2025"})
 
     assert creado.status_code == 200, creado.text
     assert api.get_case_store().db_path == str(ruta) and api.get_notification_store().db_path == str(ruta)

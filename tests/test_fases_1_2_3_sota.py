@@ -7,16 +7,58 @@ from decimal import Decimal
 import os
 from pathlib import Path
 import tempfile
-import unittest
 from typing import Any, get_args
+import unittest
 
 from tests._pydantic_shim import instalar_si_falta
 
 instalar_si_falta()
 
 # --- Fase 1 imports ---
+# --- Fase 3 imports ---
+from asistente.ambitos.inmobiliario import MODULO as MODULO_INMOBILIARIO
+from asistente.ambitos.inmobiliario.evaluador import ranking_anuncios
+from asistente.ambitos.salud import MODULO as MODULO_SALUD
+from asistente.ambitos.salud.analisis import analizar_series_clinicas, verificar_texto_no_prescriptivo
+from asistente.ambitos.salud.boveda import BovedaSalud, ConsentimientoSaludRequeridoError
+from asistente.ambitos.salud.ucum import normalizar_medicion_ucum
+
+# --- Fase 2 imports ---
+from asistente.capacidades import registro as registro_capacidades
+from asistente.capacidades.camel import GuardianFlujoCaMeL, LectorCuarentenaCaMeL
+from asistente.capacidades.contrato import Confirmacion, ContextoPeticion, PeticionDenegadaError, huella_de, pedir
+from asistente.capacidades.correo import CAPACIDAD as CAPACIDAD_CORREO
+from asistente.capacidades.correo.calendario import buscar_huecos_agenda
+from asistente.capacidades.investigacion.iterativa import (
+    FugaPrivacidadInvestigacionError,
+    ejecutar_investigacion_iterativa,
+)
+from asistente.capacidades.navegador.agente import problemas_pulsar, problemas_rellenar, validar_mision
+from asistente.capacidades.navegador.commit_gate import (
+    clasificar_accion_transaccional,
+    construir_instantanea_multimodal,
+    es_url_publica_segura,
+)
+from asistente.capacidades.ordenador_local import (
+    CAPACIDAD as CAPACIDAD_ORDENADOR,
+)
+from asistente.capacidades.ordenador_local import (
+    RutaNoAutorizadaError,
+    resolver_ruta_confinada,
+)
+from asistente.capacidades.sandbox_codigo import (
+    CAPACIDAD as CAPACIDAD_SANDBOX,
+)
+from asistente.capacidades.sandbox_codigo import (
+    construir_comando_bwrap,
+    ejecutar_python_aislado,
+)
+from asistente.conocimiento.arbol_documental import ArbolDocumental
+from asistente.nucleo.agent.evidence import EvidenceLedger
 from asistente.nucleo.cerebro.colaboracion.cifras import UNIDADES, extraer_cifras, formatear_valor
+from asistente.nucleo.cerebro.colaboracion.despacho import Despachador
 from asistente.nucleo.cerebro.colaboracion.pizarra import AccesoArtefactoDenegadoError, Pizarra
+from asistente.nucleo.cerebro.colaboracion.puertas_dominio import evaluar_puertas_dominio
 from asistente.nucleo.cerebro.contrato import (
     ContextoTurno,
     Encargo,
@@ -27,60 +69,20 @@ from asistente.nucleo.cerebro.contrato import (
 )
 from asistente.nucleo.cerebro.intencion import FichaEspecialista, es_paso_directo
 from asistente.nucleo.cerebro.skills import CatalogoSkills
+from asistente.nucleo.consejo.puente_cerebro import (
+    construir_expediente_desde_informes,
+    requiere_deliberacion_consejo,
+)
 from asistente.nucleo.gemelo import (
     AlmacenGemelo,
     EntidadGemelo,
     GemeloDigital,
     PuntoSerieTemporal,
-    RelacionGemelo,
-)
-from asistente.nucleo.modulos.contrato import ContextoModulo, UnidadCifra
-from asistente.nucleo.modulos.ganchos import GanchosEventos
-
-# --- Fase 2 imports ---
-from asistente.capacidades import registro as registro_capacidades
-from asistente.capacidades.camel import GuardianFlujoCaMeL, LectorCuarentenaCaMeL
-from asistente.capacidades.contrato import Confirmacion, ContextoPeticion, PeticionDenegadaError, huella_de, pedir
-from asistente.capacidades.correo import CAPACIDAD as CAPACIDAD_CORREO
-from asistente.capacidades.correo.calendario import buscar_huecos_agenda
-from asistente.capacidades.navegador.agente import problemas_pulsar, problemas_rellenar, validar_mision
-from asistente.capacidades.navegador.commit_gate import (
-    clasificar_accion_transaccional,
-    construir_instantanea_multimodal,
-    es_url_publica_segura,
-)
-from asistente.capacidades.ordenador_local import (
-    CAPACIDAD as CAPACIDAD_ORDENADOR,
-    RutaNoAutorizadaError,
-    resolver_ruta_confinada,
-)
-from asistente.capacidades.sandbox_codigo import (
-    CAPACIDAD as CAPACIDAD_SANDBOX,
-    construir_comando_bwrap,
-    ejecutar_python_aislado,
-)
-
-# --- Fase 3 imports ---
-from asistente.ambitos.inmobiliario import MODULO as MODULO_INMOBILIARIO
-from asistente.ambitos.inmobiliario.evaluador import ranking_anuncios
-from asistente.ambitos.salud import MODULO as MODULO_SALUD
-from asistente.ambitos.salud.analisis import analizar_series_clinicas, verificar_texto_no_prescriptivo
-from asistente.ambitos.salud.boveda import BovedaSalud, ConsentimientoSaludRequeridoError
-from asistente.ambitos.salud.ucum import normalizar_medicion_ucum
-from asistente.capacidades.investigacion.iterativa import (
-    FugaPrivacidadInvestigacionError,
-    ejecutar_investigacion_iterativa,
-)
-from asistente.conocimiento.arbol_documental import ArbolDocumental
-from asistente.nucleo.agent.evidence import EvidenceLedger
-from asistente.nucleo.cerebro.colaboracion.despacho import Despachador
-from asistente.nucleo.cerebro.colaboracion.puertas_dominio import evaluar_puertas_dominio
-from asistente.nucleo.consejo.puente_cerebro import (
-    construir_expediente_desde_informes,
-    requiere_deliberacion_consejo,
 )
 from asistente.nucleo.memoria.unificada import MemoriaUnificada
 from asistente.nucleo.modulos import registro as registro_modulos
+from asistente.nucleo.modulos.contrato import ContextoModulo, UnidadCifra
+from asistente.nucleo.modulos.ganchos import GanchosEventos
 from asistente.nucleo.recuerdos.servicio import enrutar_recuerdo_salud
 from asistente.nucleo.tareas.modelo import Paso, PasoSpec, Tarea
 from asistente.nucleo.tareas.vigias import AlmacenVigias, replanificar_pasos_pendientes
@@ -143,9 +145,9 @@ class TestFase1NucleoGemeloYPizarra(unittest.TestCase):
         self.assertFalse(es_paso_directo(plan_luz, admite_directo=lambda k: k == "fiscal"))
 
         gancho = GanchosEventos(
-            resolver_calendario=lambda cal, _hechos, hoy: (date(hoy.year, 6, 30), "Campaña IRPF")
-            if cal == "irpf"
-            else (None, "")
+            resolver_calendario=lambda cal, _hechos, hoy: (
+                (date(hoy.year, 6, 30), "Campaña IRPF") if cal == "irpf" else (None, "")
+            )
         )
         assert gancho.resolver_calendario is not None
         self.assertEqual(gancho.resolver_calendario("irpf", {}, date(2026, 4, 1)), (date(2026, 6, 30), "Campaña IRPF"))
@@ -421,7 +423,7 @@ class TestFase2CapacidadesYSeguridadCaMeL(unittest.TestCase):
 
         # Multimodal Set-of-Marks snapshot
         mm = construir_instantanea_multimodal(
-            "- button \"Ver mapa\" [ref=e4]",
+            '- button "Ver mapa" [ref=e4]',
             [{"ref": "e4", "role": "button", "label": "Ver mapa", "x": 120, "y": 80, "width": 90, "height": 32}],
         )
         self.assertIn("[m1] ref=e4", mm.bloque_marcas())
@@ -582,8 +584,23 @@ class TestFase3EscalaSaludInmobiliarioInvestigacionYConsejo(unittest.TestCase):
                 "operacion": "alquiler",
                 "descartar_bajos_interiores": True,
                 "anuncios": [
-                    {"id": "a1", "titulo": "Bajo interior", "precio_eur": 1100, "superficie_m2": 55, "planta": "bajo", "exterior": False},
-                    {"id": "a2", "titulo": "4º exterior", "precio_eur": 1400, "superficie_m2": 75, "planta": "4", "exterior": True, "minutos_trabajo": 20},
+                    {
+                        "id": "a1",
+                        "titulo": "Bajo interior",
+                        "precio_eur": 1100,
+                        "superficie_m2": 55,
+                        "planta": "bajo",
+                        "exterior": False,
+                    },
+                    {
+                        "id": "a2",
+                        "titulo": "4º exterior",
+                        "precio_eur": 1400,
+                        "superficie_m2": 75,
+                        "planta": "4",
+                        "exterior": True,
+                        "minutos_trabajo": 20,
+                    },
                 ],
             },
             ContextoModulo(perfil={}, hoy=date(2026, 5, 15), case_id="case_inmo"),
@@ -651,7 +668,10 @@ class TestFase3EscalaSaludInmobiliarioInvestigacionYConsejo(unittest.TestCase):
         v_inmo_mal = evaluar_puertas_dominio(
             "inmobiliario",
             "Te recomiendo el piso A.",
-            {"descartar_bajos_interiores": True, "candidatos_recomendados": [{"id": "A", "planta": "bajo", "exterior": False}]},
+            {
+                "descartar_bajos_interiores": True,
+                "candidatos_recomendados": [{"id": "A", "planta": "bajo", "exterior": False}],
+            },
         )
         self.assertFalse(v_inmo_mal[0].aprobado)
 
@@ -742,7 +762,9 @@ class TestFase3EscalaSaludInmobiliarioInvestigacionYConsejo(unittest.TestCase):
                     ),
                 ],
             )
-            self.assertEqual([p.id for p in replanificada.pasos], ["filtrar", "analizar_contrato_b", "confirmar_visita_b"])
+            self.assertEqual(
+                [p.id for p in replanificada.pasos], ["filtrar", "analizar_contrato_b", "confirmar_visita_b"]
+            )
             self.assertEqual(replanificada.paso("filtrar").estado, "hecho")
 
         # 6. Cross-Domain Strategic Council Dossier Bridge (excludes health by default)
@@ -780,7 +802,9 @@ class TestFase3EscalaSaludInmobiliarioInvestigacionYConsejo(unittest.TestCase):
             texto="Ferritina 18 ng/mL.",
             fragment_ids=["F3"],
         )
-        self.assertTrue(requiere_deliberacion_consejo("¿Me conviene comprar o alquilar este piso?", [inf_inmo, inf_hip]))
+        self.assertTrue(
+            requiere_deliberacion_consejo("¿Me conviene comprar o alquilar este piso?", [inf_inmo, inf_hip])
+        )
         exp_consejo = construir_expediente_desde_informes(
             "¿Me conviene comprar o alquilar este piso?",
             [inf_inmo, inf_hip, inf_salud],
@@ -1211,7 +1235,9 @@ class TestFase3EscalaSaludInmobiliarioInvestigacionYConsejo(unittest.TestCase):
                             id="p2_falla",
                             titulo="Llamar capacidad inexistente",
                             tipo="capacidad",
-                            capacidad="cap_ausente",
+                            # ``capacidad`` is a closed vocabulary (ClaveCapacidad): a known capacity with an
+                            # operation it does not offer is the step that cannot run.
+                            capacidad="sandbox_codigo",
                             operacion="op_ausente",
                             depende_de=["p1"],
                         ),

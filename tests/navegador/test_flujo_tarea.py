@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from asistente.capacidades.navegador.tareas import GestorTareas, Tarea
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.nucleo.modulos.acciones import AccionStore
 from asistente.plataforma import settings
 from asistente.plataforma.api.routers import navegador as navegador_router
@@ -32,7 +32,7 @@ def cliente(tmp_path, monkeypatch: pytest.MonkeyPatch, gestor: GestorTareas) -> 
     app = FastAPI()
     app.include_router(
         navegador_router.build_router(
-            get_case_store=lambda: SQLiteCaseStateStore(db),
+            get_case_store=lambda: AlmacenGemelo(db),
             get_accion_store=lambda: AccionStore(db),
             get_gestor=lambda: gestor,
             get_reparador=lambda: None,

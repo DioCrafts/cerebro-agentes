@@ -5,10 +5,10 @@ from __future__ import annotations
 from datetime import date, timedelta
 from decimal import Decimal
 
+from asistente.ambitos.fiscal.avisos import recordatorios_de_plazos
 from asistente.nucleo.memoria.almacen import almacen
 from asistente.nucleo.memoria.servicio import desde_aviso, registrar
 from asistente.nucleo.proactive.bandeja import avisos_de_modulos, clave_semana, resumen_semanal
-from asistente.nucleo.proactive.jobs import recordatorios_de_plazos
 from asistente.nucleo.proactive.store import Notification
 from tests.modulos_nucleo.fakes import Llamadas, agua, aviso
 from tests.proactive import make_case

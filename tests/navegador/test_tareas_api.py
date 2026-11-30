@@ -19,7 +19,7 @@ from asistente.capacidades.navegador import tareas, vigilancia
 from asistente.capacidades.navegador.guion import guion_activo
 from asistente.capacidades.navegador.tareas import TERMINADOS, TEXTO_CONSENTIMIENTO_VERSION, GestorTareas
 from asistente.conocimiento import formatos
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.nucleo.modulos import registro as registro_mod
 from asistente.nucleo.proactive.store import NotificationStore
 from asistente.plataforma import settings
@@ -42,7 +42,7 @@ ACUSE = {"acepto": True, "texto_version": TEXTO_CONSENTIMIENTO_VERSION}
 class Env:
     client: TestClient
     sitios: Sitios
-    cases: SQLiteCaseStateStore
+    cases: AlmacenGemelo
     gestor: GestorTareas
     chromium: str | None
 
@@ -55,9 +55,9 @@ class Env:
         return headers
 
     def new_case(self, headers: dict[str, str]) -> str:
-        r = self.client.post("/cases", json={"user_id": "x", "tax_period": "2026"}, headers=headers)
+        r = self.client.post("/cases", json={"user_id": "x", "periodo_fiscal": "2026"}, headers=headers)
         assert r.status_code == 200, r.text
-        return str(r.json()["case_id"])
+        return str(r.json()["gemelo_id"])
 
     def esperar(self, tarea_id: str, headers: dict[str, str], timeout: float = 90) -> dict[str, Any]:
         limite = time.monotonic() + timeout
@@ -79,7 +79,7 @@ def env(tmp_path, monkeypatch, entorno: Sitios, chromium: str | None) -> Iterato
     monkeypatch.setattr(settings, "AUTH_SCRYPT_N", 2**8)
     monkeypatch.delenv("HACIENDA_API_KEY", raising=False)
     db_path = str(tmp_path / "state.sqlite3")
-    auth, cases, notifications = AuthStore(db_path), SQLiteCaseStateStore(db_path), NotificationStore(db_path)
+    auth, cases, notifications = AuthStore(db_path), AlmacenGemelo(db_path), NotificationStore(db_path)
     gestor = GestorTareas(
         opciones_ejecutor={
             "headless": True,
@@ -121,7 +121,7 @@ def _crear(env: Env, headers: dict[str, str], case_id: str, **extra: Any) -> Any
 def _eventos_navegador(env: Env, case_id: str) -> list[dict[str, Any]]:
     return [
         e
-        for e in env.cases.list_audit_events(case_id)
+        for e in env.cases.listar_auditoria(case_id)
         if str(e.get("event_type", "")).startswith(("navegador_", "module_tool_run_by_navegador"))
     ]
 
@@ -179,7 +179,7 @@ def test_datadis_with_a_handed_over_session_ends_in_the_luz_module(env: Env) -> 
     assert "Leídas 72 horas" in tarea["importacion"]
     assert [p["estado"] for p in tarea["pasos"]] == ["ok"] * 8
     assert tarea["origenes_bloqueados"] == [env.sitios.origenes["tracker"]]
-    consumo = next(f for f in env.cases.get_case(case_id).facts if f.name == "luz_consumo")  # type: ignore[union-attr]
+    consumo = next(f for f in env.cases.obtener(case_id).facts if f.name == "luz_consumo")  # type: ignore[union-attr]
     valor = json.loads(consumo.value) if isinstance(consumo.value, str) else consumo.value
     assert sorted(valor["dias"]) == ["2026-09-01", "2026-09-02", "2026-09-03"]
 

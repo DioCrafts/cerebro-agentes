@@ -6,9 +6,8 @@ import pytest
 from asistente.nucleo.decision.schemas import (
     SCHEMA_VERSION,
     ActionItem,
-    CaseState,
-    CaseStatus,
     DecisionOutput,
+    EstadoExpediente,
     EvidenceRef,
     EvidenceSourceType,
     Fact,
@@ -19,6 +18,7 @@ from asistente.nucleo.decision.schemas import (
     RiskLevel,
     parse_fiscal_year,
 )
+from tests.gemelos import gemelo
 
 
 @pytest.mark.parametrize(
@@ -67,8 +67,8 @@ def build_obligation(**overrides: object) -> ObligationCandidate:
         "obligation_id": "obl_1",
         "title": "Posible obligación",
         "description": "Descripción",
-        "jurisdiction": "ES",
-        "tax_period": "2025",
+        "ambito_territorial": "ES",
+        "periodo_referencia": "2025",
         "risk_level": RiskLevel.MEDIUM,
         "confidence": 0.7,
         "trigger_facts": ["residencia_fiscal"],
@@ -112,26 +112,28 @@ def test_action_item_rejects_self_dependency() -> None:
         )
 
 
-def test_case_state_validates_unique_fact_ids() -> None:
+def test_gemelo_validates_unique_fact_ids() -> None:
     fact1 = build_fact(fact_id="fact_same", name="residencia")
     fact2 = build_fact(fact_id="fact_same", name="tipo_renta")
-    with pytest.raises(ValidationError):
-        CaseState(
-            case_id="case_1",
+    # The twin (what CaseState was) must keep CaseState's integrity checks; ValidationError is a ValueError.
+    with pytest.raises(ValueError):
+        gemelo(
+            gemelo_id="case_1",
             user_id="user_1",
-            jurisdiction="ES",
-            tax_period="2025",
+            ambito_territorial="ES",
+            ejercicio="2025",
             facts=[fact1, fact2],
         )
 
 
-def test_case_state_rejects_overlap_between_known_and_missing_facts() -> None:
-    with pytest.raises(ValidationError):
-        CaseState(
-            case_id="case_1",
+def test_gemelo_rejects_overlap_between_known_and_missing_facts() -> None:
+    # The twin (what CaseState was) must keep CaseState's integrity checks; ValidationError is a ValueError.
+    with pytest.raises(ValueError):
+        gemelo(
+            gemelo_id="case_1",
             user_id="user_1",
-            jurisdiction="ES",
-            tax_period="2025",
+            ambito_territorial="ES",
+            ejercicio="2025",
             facts=[build_fact(name="tipo_renta")],
             missing_facts=[
                 MissingFact(fact_name="tipo_renta", reason="falta", priority=RiskLevel.HIGH),
@@ -139,21 +141,22 @@ def test_case_state_rejects_overlap_between_known_and_missing_facts() -> None:
         )
 
 
-def test_case_state_rejects_invalid_timestamp_order() -> None:
-    with pytest.raises(ValidationError):
-        CaseState(
-            case_id="case_1",
+def test_gemelo_rejects_invalid_timestamp_order() -> None:
+    # The twin (what CaseState was) must keep CaseState's integrity checks; ValidationError is a ValueError.
+    with pytest.raises(ValueError):
+        gemelo(
+            gemelo_id="case_1",
             user_id="user_1",
-            jurisdiction="ES",
-            tax_period="2025",
-            created_at=datetime(2026, 1, 2, tzinfo=UTC),
-            updated_at=datetime(2026, 1, 1, tzinfo=UTC),
+            ambito_territorial="ES",
+            ejercicio="2025",
+            creado_el=datetime(2026, 1, 2, tzinfo=UTC),
+            actualizado_el=datetime(2026, 1, 1, tzinfo=UTC),
         )
 
 
-def test_case_state_serializes_with_default_status_and_schema_version() -> None:
-    case = CaseState(case_id="case_1", user_id="user_1", jurisdiction="ES", tax_period="2025")
-    assert case.status is CaseStatus.OPEN
+def test_gemelo_serializes_with_default_status_and_schema_version() -> None:
+    case = gemelo(gemelo_id="case_1", user_id="user_1", ambito_territorial="ES", ejercicio="2025")
+    assert case.status is EstadoExpediente.OPEN
     assert case.schema_version == SCHEMA_VERSION
 
 
@@ -177,7 +180,7 @@ def test_decision_output_rejects_duplicate_action_ids() -> None:
         confidence=0.8,
     )
     with pytest.raises(ValidationError):
-        DecisionOutput(case_id="case_1", summary="Resumen", confidence=0.8, action_plan=[action_a, action_b])
+        DecisionOutput(gemelo_id="case_1", summary="Resumen", confidence=0.8, action_plan=[action_a, action_b])
 
 
 def test_decision_output_rejects_unknown_dependency() -> None:
@@ -192,7 +195,7 @@ def test_decision_output_rejects_unknown_dependency() -> None:
         confidence=0.8,
     )
     with pytest.raises(ValidationError):
-        DecisionOutput(case_id="case_1", summary="Resumen", confidence=0.8, action_plan=[action])
+        DecisionOutput(gemelo_id="case_1", summary="Resumen", confidence=0.8, action_plan=[action])
 
 
 def test_decision_output_accepts_valid_graph() -> None:
@@ -218,7 +221,7 @@ def test_decision_output_accepts_valid_graph() -> None:
         confidence=0.85,
     )
     output = DecisionOutput(
-        case_id="case_1",
+        gemelo_id="case_1",
         summary="Plan inicial",
         confidence=0.82,
         obligations=[obligation],

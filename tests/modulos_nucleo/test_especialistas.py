@@ -4,7 +4,6 @@ loop, which never offers household tools (scripted provider, no network)."""
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
 import json
 
 import pytest
@@ -14,8 +13,10 @@ from asistente.nucleo.agent.agent import TaxAgent
 from asistente.nucleo.agent.especialistas import Coordinador
 from asistente.nucleo.agent.evidence import EvidenceLedger
 from asistente.nucleo.agent.prompts import AGENT_SYSTEM_PROMPT, CASE_TOOLS_ADDENDUM
-from asistente.nucleo.decision.schemas import CaseState, Fact, FactValueType
+from asistente.nucleo.decision.schemas import Fact, FactValueType
+from asistente.nucleo.gemelo import GemeloDigital
 from tests.agent.fakes import FakeSearcher, ScriptedProvider, corpus, text_turn, tool_turn, verdict
+from tests.gemelos import gemelo
 from .fakes import Llamadas, ModuloFalso, agua, instalar, seguros
 
 
@@ -31,15 +32,12 @@ class RecordingProvider(ScriptedProvider):
         return super().start(**kwargs)
 
 
-def _case(**facts) -> CaseState:
-    now = datetime.now(UTC)
-    return CaseState(
-        case_id="case-hogar",
-        user_id="u",
-        jurisdiction="ES",
-        tax_period="2026",
-        created_at=now,
-        updated_at=now,
+def _case(**facts) -> GemeloDigital:
+    return gemelo(
+        "case-hogar",
+        "u",
+        ejercicio=2026,
+        ambito_territorial="ES",
         facts=[
             Fact(
                 fact_id=f"fact_{k}",
@@ -64,13 +62,13 @@ def hogar():
 
 @dataclass
 class Caja:
-    """The box whose case the specialists read and write (a task's own box duck-types it the same way)."""
+    """The box whose twin the specialists read and write (a task's own box duck-types it the same way)."""
 
-    case: CaseState | None
-    case_changed: bool = False
+    gemelo: GemeloDigital | None
+    gemelo_changed: bool = False
 
 
-def _coordinador(provider: ScriptedProvider, modulos, case: CaseState | None) -> tuple[Coordinador, Caja]:
+def _coordinador(provider: ScriptedProvider, modulos, case: GemeloDigital | None) -> tuple[Coordinador, Caja]:
     coordinador = Coordinador.para(provider, EvidenceLedger(), modulos, lambda *_a, **_k: None)
     assert coordinador is not None
     caja = Caja(case)
@@ -115,7 +113,7 @@ def test_the_specialist_answers_with_its_tools_and_cited_fragments(hogar) -> Non
     (fragmento,) = coordinador.ledger.all()
     assert fragmento.authority == "CALCULADORA" and fragmento.locator.startswith("modulo://agua/")
     assert [entrada["tool"] for run in coordinador.runs for entrada in run.trace] == ["leer_expediente", "agua_consumo"]
-    assert caja.case_changed is False
+    assert caja.gemelo_changed is False
 
 
 def test_acting_tools_become_pending_actions_and_drafts_are_labelled(hogar) -> None:
@@ -166,8 +164,8 @@ def test_a_module_can_record_its_own_facts_in_the_case() -> None:
     provider = RecordingProvider([tool_turn(("agua_consumo", {})), text_turn("Anotado [F1].")])
     coordinador, caja = _coordinador(provider, [FISCAL, modulo], _case())
     coordinador.consultar(modulo, "Somos 4 en casa")
-    assert caja.case_changed and caja.case is not None
-    assert [(f.name, f.value, f.source) for f in caja.case.facts] == [("agua_personas", 4.0, "modulo:agua")]
+    assert caja.gemelo_changed and caja.gemelo is not None
+    assert [(f.name, f.value, f.source) for f in caja.gemelo.facts] == [("agua_personas", 4.0, "modulo:agua")]
 
 
 def test_a_specialist_that_produces_nothing_is_an_error() -> None:
@@ -186,7 +184,7 @@ def test_the_tax_loop_never_offers_household_tools(hogar, con_hogar: bool) -> No
     _llamadas, modulos = hogar
     provider = RecordingProvider([text_turn("¿De qué comunidad eres?")], [verdict("pregunta_aclaratoria")])
     TaxAgent(provider=provider, searcher=FakeSearcher(corpus())).run(
-        "Hola", case=_case(), modulos=modulos if con_hogar else [FISCAL]
+        "Hola", gemelo=_case(), modulos=modulos if con_hogar else [FISCAL]
     )
     (start,) = provider.starts
     assert start["system"] == AGENT_SYSTEM_PROMPT + CASE_TOOLS_ADDENDUM

@@ -12,7 +12,7 @@ from .conftest import Entorno
 
 
 def _agente(entorno: Entorno, query: str, historial: list[dict[str, Any]] | None = None) -> TareasAgente:
-    case = entorno.casos.get_case("c1")
+    case = entorno.casos.obtener("c1")
     agente = TareasAgente.para(case, query=query, chat_history=historial or [])
     assert agente is not None
     agente._motor_factory = lambda: entorno.motor(ejecutar_consultas=False)  # noqa: SLF001 - test wiring

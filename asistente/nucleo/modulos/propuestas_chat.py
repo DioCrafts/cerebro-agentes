@@ -372,7 +372,7 @@ class PropuestasChat:
         )
         if self._toolbox is not None:
             self._toolbox.gemelo = nuevo
-            self._toolbox.case_changed = True
+            self._toolbox.gemelo_changed = True
         self._gemelo = nuevo
 
 

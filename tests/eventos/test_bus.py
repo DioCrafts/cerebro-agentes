@@ -6,7 +6,7 @@ from datetime import timedelta
 import sqlite3
 import threading
 
-from asistente.nucleo.decision.schemas import CaseStatus
+from asistente.nucleo.decision.schemas import EstadoExpediente
 from asistente.nucleo.eventos import productores
 from asistente.nucleo.eventos.bus import HECHO, MUERTO, OMITIDO, PENDIENTE, Bus
 from asistente.nucleo.eventos.salud import estado, problemas
@@ -37,12 +37,12 @@ def test_a_fact_change_wakes_only_the_module_that_reads_it(tmp_path) -> None:
     productores.instalar()
     bus = crear_bus(db, modulos=[FISCAL, m_agua, m_seguros])
 
-    case = cases.save_case(make_case("c1", agua_personas=3))
+    case = cases.guardar(make_case("c1", agua_personas=3))
     bus.drenar()
     assert len(m_agua.contextos) == 1 and m_seguros.contextos == []
     assert [n.key for n in notas.list("c1")] == ["modulo:agua:factura"]  # the tax module was not woken
 
-    cases.save_case(make_case("c1", agua_personas=3, seguros_poliza="P-1").model_copy(update={"version": case.version}))
+    cases.guardar(make_case("c1", agua_personas=3, seguros_poliza="P-1").model_copy(update={"version": case.version}))
     bus.drenar()
     assert len(m_agua.contextos) == 1 and len(m_seguros.contextos) == 1
     assert _entregas(bus) == [
@@ -58,7 +58,7 @@ def test_a_shared_fact_wakes_the_tax_module_and_the_modules_that_declare_it(tmp_
     instalar(m_agua, m_seguros)
     productores.instalar()
     bus = crear_bus(db, modulos=[FISCAL, m_agua, m_seguros])
-    cases.save_case(make_case("c1", comunidad_autonoma="Madrid", rendimiento_trabajo_bruto=30000))
+    cases.guardar(make_case("c1", comunidad_autonoma="Madrid", rendimiento_trabajo_bruto=30000))
     bus.drenar()
     assert sorted(m for _t, m, _c, _e in _entregas(bus)) == ["agua", "fiscal"]
     assert m_seguros.contextos == []
@@ -75,7 +75,7 @@ def test_a_disabled_module_is_never_woken(tmp_path) -> None:
     productores.instalar()
     activos = {"c1": [FISCAL, m_agua]}  # «seguros» is off for this owner
     bus = crear_bus(db, modulos=lambda case_id: activos[case_id])
-    cases.save_case(make_case("c1", agua_personas=1, seguros_poliza="P"))
+    cases.guardar(make_case("c1", agua_personas=1, seguros_poliza="P"))
     bus.avanzar_consumidores()
     assert [m for _t, m, _c, _e in _entregas(bus)] == ["agua"]
 
@@ -91,7 +91,7 @@ def test_switching_a_module_on_wakes_it_and_off_cancels_its_timer(tmp_path) -> N
     m = contador("agua", proxima=HOY + timedelta(days=20))
     otro = contador("seguros")
     instalar(m, otro)
-    cases.save_case(make_case("c1"))
+    cases.guardar(make_case("c1"))
     bus = crear_bus(db, modulos=[FISCAL, m, otro])
     bus.emitir(MODULO_ACTIVADO, case_id="c1", payload={"modulo": "agua"})
     bus.drenar()
@@ -108,10 +108,10 @@ def test_a_module_can_declare_its_own_subscriptions(tmp_path) -> None:
     indices = contador("indices", eventos=(INDICE_PUBLICADO,))
     m_agua = contador("agua")
     instalar(indices, m_agua)
-    cases.save_case(make_case("c1"))
-    cases.save_case(make_case("c2"))
-    cerrado = make_case("c3").model_copy(update={"status": CaseStatus.CLOSED})
-    cases.save_case(cerrado)
+    cases.guardar(make_case("c1"))
+    cases.guardar(make_case("c2"))
+    cerrado = make_case("c3").model_copy(update={"status": EstadoExpediente.CLOSED})
+    cases.guardar(cerrado)
     bus = crear_bus(db, modulos=[FISCAL, indices, m_agua])
     bus.emitir(INDICE_PUBLICADO, payload={"boe_ids": ["BOE-A-2026-1"]})
     bus.drenar()
@@ -127,7 +127,7 @@ def test_idempotent_emission_fan_out_and_handling(tmp_path) -> None:
     db, cases, notas = stores(tmp_path)
     m = contador("agua")
     instalar(m)
-    cases.save_case(make_case("c1"))
+    cases.guardar(make_case("c1"))
     bus = crear_bus(db, modulos=[FISCAL, m])
     payload = {"modulo": "agua"}
     assert bus.emitir(MODULO_ACTIVADO, case_id="c1", payload=payload, clave="k") is not None
@@ -154,7 +154,7 @@ def test_a_failure_is_retried_with_backoff(tmp_path) -> None:
     db, cases, notas = stores(tmp_path)
     m = contador("agua", fallos=2)
     instalar(m)
-    cases.save_case(make_case("c1"))
+    cases.guardar(make_case("c1"))
     reloj = Reloj()
     bus = crear_bus(db, modulos=[FISCAL, m], reloj=reloj, max_intentos=5, backoff_base_s=30.0)
     bus.emitir(MODULO_ACTIVADO, case_id="c1", payload={"modulo": "agua"})
@@ -191,7 +191,7 @@ def test_exhausted_retries_go_to_the_dead_letters_and_can_be_requeued(tmp_path) 
     db, cases, _ = stores(tmp_path)
     m = contador("agua", fallos=99)
     instalar(m)
-    cases.save_case(make_case("c1"))
+    cases.guardar(make_case("c1"))
     reloj = Reloj()
     bus = crear_bus(db, modulos=[FISCAL, m], reloj=reloj, max_intentos=3, backoff_base_s=0.0)
     bus.emitir(MODULO_ACTIVADO, case_id="c1", payload={"modulo": "agua"})
@@ -245,7 +245,7 @@ def test_an_expired_lease_is_taken_over_and_the_old_worker_cannot_finish_it(tmp_
     db, cases, notas = stores(tmp_path)
     m = contador("agua")
     instalar(m)
-    cases.save_case(make_case("c1"))
+    cases.guardar(make_case("c1"))
     reloj = Reloj()
     bus = crear_bus(db, modulos=[FISCAL, m], reloj=reloj, arriendo_s=60.0)
     bus.emitir(MODULO_ACTIVADO, case_id="c1", payload={"modulo": "agua"})
@@ -265,7 +265,7 @@ def test_two_workers_never_run_a_delivery_twice(tmp_path) -> None:
     m = contador("agua", pausa=0.002)
     instalar(m)
     for n in range(40):
-        cases.save_case(make_case(f"c{n:02d}"))
+        cases.guardar(make_case(f"c{n:02d}"))
     productor = crear_bus(db, modulos=[FISCAL, m])
     for n in range(40):
         productor.emitir(MODULO_ACTIVADO, case_id=f"c{n:02d}", payload={"modulo": "agua"})
@@ -301,7 +301,7 @@ def test_timers_wake_the_module_on_the_date_it_asked_for(tmp_path) -> None:
     m = contador("agua", proxima=HOY + timedelta(days=10))
     otro = contador("seguros")
     instalar(m, otro)
-    cases.save_case(make_case("c1"))
+    cases.guardar(make_case("c1"))
     dia = {"hoy": HOY}
     bus = Bus(db, modulos_activos=lambda _c: [FISCAL, m, otro], hoy=lambda: dia["hoy"])
     bus.emitir(MODULO_ACTIVADO, case_id="c1", payload={"modulo": "agua"})
@@ -324,7 +324,7 @@ def test_purge_forgets_old_finished_work_only(tmp_path) -> None:
     db, cases, _ = stores(tmp_path)
     m = contador("agua")
     instalar(m)
-    cases.save_case(make_case("c1"))
+    cases.guardar(make_case("c1"))
     reloj = Reloj()
     bus = crear_bus(db, modulos=[FISCAL, m], reloj=reloj)
     bus.emitir(MODULO_ACTIVADO, case_id="c1", payload={"modulo": "agua"})

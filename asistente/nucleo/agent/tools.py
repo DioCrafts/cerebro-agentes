@@ -27,12 +27,12 @@ from asistente.nucleo.agent.lectura_completa import LEER_NORMA_TOOL, leer_norma
 from asistente.nucleo.agent.procedencia import AVISO_SIN_RESPALDO, sin_respaldo
 from asistente.nucleo.agent.providers.base import ToolCall, ToolSpec
 from asistente.nucleo.agent.search import CorpusSearcher, SearchFilters, normalize_date
-from asistente.nucleo.decision.fact_extractor import KNOWN_FACT_NAMES, SHARED_HOUSEHOLD_FACTS, _coerce_value
+from asistente.nucleo.decision.fact_extractor import SHARED_HOUSEHOLD_FACTS, _coerce_value
 from asistente.nucleo.decision.interpreter import _merge_facts
 from asistente.nucleo.decision.rules_engine import evaluate_rules
 from asistente.nucleo.decision.schemas import Fact
 from asistente.nucleo.gemelo.modelo import GemeloDigital
-from asistente.nucleo.modulos.contrato import ContextoModulo, ResultadoHerramienta
+from asistente.nucleo.modulos.contrato import ContextoModulo
 from asistente.nucleo.modulos.perfil import tipo_esperado
 from asistente.nucleo.proactive.jobs import hoy_en_espana
 
@@ -436,7 +436,9 @@ class Toolbox:
         """A direct module tool: it registers its own fragments in the run's ledger; its text goes as it is."""
 
         def ejecutar(arguments: dict[str, Any]) -> ToolOutcome:
+            from asistente.nucleo.agent.procedencia import ProcedenciaCifras
             from asistente.nucleo.modulos.perfil import perfil_de
+            from asistente.nucleo.modulos.puertas import POLITICA_DIRECTA, ejecutar_herramienta
 
             contexto = ContextoModulo(
                 perfil=perfil_de(self.gemelo),
@@ -444,10 +446,14 @@ class Toolbox:
                 case_id=self.gemelo.gemelo_id if self.gemelo is not None else None,
                 evidencia=self.ledger,
                 gemelo=self.gemelo,
+                procedencia=ProcedenciaCifras(textos_usuario=self.mensajes_usuario or (), ledger=self.ledger),
             )
-            resultado = herramienta.ejecutar(arguments, contexto)
-            if not isinstance(resultado, ResultadoHerramienta):
-                return _error(f"La herramienta {herramienta.spec.name} no devolvió un resultado válido.")
+            salida = ejecutar_herramienta(modulo, herramienta, arguments, contexto, politica=POLITICA_DIRECTA)
+            resultado = salida.resultado
+            if resultado is None:
+                if salida.excepcion is not None:
+                    return _error(f"La herramienta {herramienta.spec.name} falló: {salida.excepcion}")
+                return _error(salida.mensaje)
             contenido = resultado.contenido
             if resultado.citas:
                 contenido += "\nFuentes: " + "; ".join(resultado.citas)
@@ -831,21 +837,18 @@ class Toolbox:
         if accepted:
             merged = _merge_facts(accepted, self.gemelo)
             known = {fact.name for fact in merged}
-            metadatos_dom = {k: dict(v) for k, v in self.gemelo.metadatos_dominios.items()}
+            metadatos_dom = {k: dict(v) for k, v in self.gemelo.metadatos_dominio.items()}
             period = next((fact for fact in accepted if fact.name == "periodo_fiscal"), None)
             if period is not None:
                 metadatos_dom.setdefault("fiscal", {})["ejercicio"] = str(period.value)
             update: dict[str, Any] = {
                 "facts": merged,
                 "missing_facts": [m for m in self.gemelo.missing_facts if m.fact_name not in known],
-                "metadatos_dominios": metadatos_dom,
-                "actualizado_en": datetime.now(UTC),
+                "metadatos_dominio": metadatos_dom,
+                "updated_at": datetime.now(UTC),
             }
+            # model_copy projects the updated facts onto the twin's graph (GemeloDigital._proyectar_hechos_a_grafo).
             self.gemelo = self.gemelo.model_copy(update=update)
-            for fact in accepted:
-                self.gemelo.sincronizar_hecho_escalar(
-                    fact.name, fact.value, fuente="user_statement_via_agent", confianza=fact.confidence
-                )
             self.gemelo_changed = True
 
         lines = [f"Registrados: {', '.join(f'{fact.name}={fact.value}' for fact in accepted) or 'ninguno'}."]
@@ -865,7 +868,7 @@ class Toolbox:
         result = evaluate_rules(gemelo=self.gemelo, recent_facts=[])
         if list(result.candidate_obligations) != list(self.gemelo.obligation_candidates):
             self.gemelo = self.gemelo.model_copy(
-                update={"obligation_candidates": result.candidate_obligations, "actualizado_en": datetime.now(UTC)}
+                update={"obligation_candidates": result.candidate_obligations, "updated_at": datetime.now(UTC)}
             )
             self.gemelo_changed = True
         payload = {

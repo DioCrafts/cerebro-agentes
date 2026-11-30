@@ -22,8 +22,7 @@ from asistente.nucleo.cerebro.contrato import (
     Violacion,
 )
 from asistente.nucleo.decision.audit import ELIMINADO
-from asistente.nucleo.decision.schemas import CaseState, Fact, FactValueType
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.decision.schemas import Fact, FactValueType
 from asistente.nucleo.evaluacion import privado, revision
 from asistente.nucleo.evaluacion import suite as s
 from asistente.nucleo.evaluacion.captura import CONSENTIMIENTO_VERSION, FeedbackEntrada, FeedbackStore, capturar
@@ -37,7 +36,9 @@ from asistente.nucleo.evaluacion.revision import (
 )
 from asistente.nucleo.evaluacion.runner import Entorno, evaluar
 from asistente.nucleo.evaluacion.variantes import VARIANTE_BASE
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.plataforma.ops.consumo import ConsumoStore
+from tests.gemelos import gemelo
 
 PRESTAMO = {
     "capital_inicial": "100000",
@@ -111,7 +112,7 @@ def informe_cerebro(*, violaciones: bool = True) -> dict:  # type: ignore[type-a
 @dataclass
 class Entornito:
     db: str
-    cases: SQLiteCaseStateStore
+    cases: AlmacenGemelo
     feedback: FeedbackStore
     candidatos: revision.CandidatoStore
 
@@ -119,13 +120,13 @@ class Entornito:
 @pytest.fixture
 def env(tmp_path: Path) -> Iterator[Entornito]:
     db = str(tmp_path / "state.sqlite3")
-    cases = SQLiteCaseStateStore(db)
-    cases.save_case(
-        CaseState(
-            case_id="case_1",
-            user_id="u1",
-            jurisdiction="ES",
-            tax_period="2026",
+    cases = AlmacenGemelo(db)
+    cases.guardar(
+        gemelo(
+            "case_1",
+            "u1",
+            ejercicio="2026",
+            ambito_territorial="ES",
             facts=[
                 _hecho("hipoteca_prestamo", json.dumps(PRESTAMO)),
                 _hecho("datos_conyuge", json.dumps({"nombre": "Marta López"})),
@@ -135,7 +136,7 @@ def env(tmp_path: Path) -> Iterator[Entornito]:
     yield Entornito(db, cases, FeedbackStore(db), revision.candidatos_para(db))
 
 
-def _turno(cases: SQLiteCaseStateStore, case_id: str = "case_1", *, pregunta: str = PREGUNTA, **extra) -> None:  # type: ignore[no-untyped-def]
+def _turno(cases: AlmacenGemelo, case_id: str = "case_1", *, pregunta: str = PREGUNTA, **extra) -> None:  # type: ignore[no-untyped-def]
     evento = {
         "event_type": "agent_answer",
         "input": pregunta,
@@ -155,7 +156,7 @@ def _turno(cases: SQLiteCaseStateStore, case_id: str = "case_1", *, pregunta: st
         "cerebro": informe_cerebro(),
     }
     evento.update(extra)
-    cases.append_audit_event(case_id, evento)
+    cases.registrar_auditoria(case_id, evento)
 
 
 def _feedback(env: Entornito, **cambios) -> str:  # type: ignore[no-untyped-def]
@@ -173,7 +174,7 @@ def _feedback(env: Entornito, **cambios) -> str:  # type: ignore[no-untyped-def]
     registro = capturar(
         FeedbackEntrada.model_validate(datos),
         env.feedback,
-        case=env.cases.get_case("case_1"),
+        case=env.cases.obtener("case_1"),
         cases=env.cases,
         user_id="u1",
         nombres_extra=["ana.perez"],  # the account's e-mail local part, as the API passes it
@@ -187,9 +188,22 @@ def _feedback(env: Entornito, **cambios) -> str:  # type: ignore[no-untyped-def]
 
 
 def test_feedback_stores_the_brain_report_and_becomes_a_masked_candidate(env: Entornito) -> None:
-    _turno(env.cases)
+    # The tax specialist also took part: the partner's data is a tax fact (owned by the tax module since the
+    # case -> twin refactor), so only its specialist's turn makes it one of the facts the answer used.
+    _turno(
+        env.cases,
+        tool_trace=[
+            {
+                "tool": "hipoteca_cuadro",
+                "agent": "especialista_hipoteca",
+                "arguments": {"fecha": "2026-03-20"},
+                "summary": "cuadro",
+            },
+            {"tool": "calcular_irpf", "agent": "especialista_fiscal", "arguments": {}, "summary": "irpf"},
+        ],
+    )
     feedback_id = _feedback(env)
-    evento = next(e for e in env.cases.list_audit_events("case_1") if e["event_type"] == "evaluacion_valoracion")
+    evento = next(e for e in env.cases.listar_auditoria("case_1") if e["event_type"] == "evaluacion_valoracion")
     guardado = evento["caso"]
     # What the brain did: plan, specialists and their modes, figures, the gate, the ids (not the text) of memories.
     assert guardado["cerebro"]["intencion"]["tipo"] == "cruzada" and guardado["cerebro"]["recuerdos_usados"] == ["r1"]
@@ -249,7 +263,7 @@ def test_weak_signals_become_low_priority_candidates_only_after_the_consent(env:
         claims=[{"text": "Te deduces el 15 %", "verdict": "no_respaldada"}],
     )
     _turno(env.cases, pregunta="¿Me deduzco la hipoteca en la renta de 2025 si la compré en 2011?", cerebro=None)
-    nuevos = revision.detectar_en_caso(env.candidatos, env.cases, env.cases.get_case("case_1"))
+    nuevos = revision.detectar_en_caso(env.candidatos, env.cases, env.cases.obtener("case_1"))
     assert sorted(c.tipo_fallo for c in nuevos) == ["abstencion", "puerta_cifras", "repregunta", "verificador"]
     assert all(c.origen == "senal" and c.creado_el >= otorgado for c in nuevos)
     assert not any("antes del consentimiento" in c.contenido.pregunta for c in nuevos)
@@ -257,7 +271,7 @@ def test_weak_signals_become_low_priority_candidates_only_after_the_consent(env:
     repregunta = next(c for c in nuevos if c.tipo_fallo == "repregunta")
     assert repregunta.contenido.siguiente_pregunta and "2011" in repregunta.contenido.siguiente_pregunta
     # Idempotent: the same turns never produce the same candidate twice.
-    assert revision.detectar_en_caso(env.candidatos, env.cases, env.cases.get_case("case_1")) == []
+    assert revision.detectar_en_caso(env.candidatos, env.cases, env.cases.obtener("case_1")) == []
     # A weak signal weighs less than the user's own correction of the same kind of mistake.
     _feedback(env)
     valoracion = next(c for c in env.candidatos.todos() if c.origen == "valoracion")
@@ -267,7 +281,7 @@ def test_weak_signals_become_low_priority_candidates_only_after_the_consent(env:
 
 def test_without_consent_nothing_is_detected(env: Entornito) -> None:
     _turno(env.cases)
-    assert revision.detectar_en_caso(env.candidatos, env.cases, env.cases.get_case("case_1")) == []
+    assert revision.detectar_en_caso(env.candidatos, env.cases, env.cases.obtener("case_1")) == []
 
 
 # --------------------------------------------------------------------------- #
@@ -360,7 +374,7 @@ def test_accepting_stores_a_private_case_whose_expectations_catch_the_mistake(en
     assert guardado.guion_capturado is not None and "532,00 €" in guardado.model_dump_json()
     assert {c.estado for c in env.candidatos.del_grupo(candidato.grupo)} == {"aceptado"}
     assert env.feedback.get(candidato.feedback_id).estado == "promovido"  # type: ignore[arg-type, union-attr]
-    ultimo = env.cases.list_audit_events("case_1")[-1]
+    ultimo = env.cases.listar_auditoria("case_1")[-1]
     assert ultimo["event_type"] == "evaluacion_revision" and ultimo["caso_real"] == real.id
     # Never in the repository.
     assert not list(s.CASOS_DIR.rglob(f"{real.id}.json"))
@@ -428,7 +442,7 @@ def test_rejecting_needs_a_reason(env: Entornito) -> None:
 
 def test_an_accepted_case_runs_with_the_suite_and_keeps_catching_its_mistake(env: Entornito, tmp_path: Path) -> None:
     # A turn of the household brain: it consulted the mortgage specialist and gave a wrong figure.
-    env.cases.append_audit_event(
+    env.cases.registrar_auditoria(
         "case_1",
         {
             "event_type": "agent_answer",
@@ -462,7 +476,7 @@ def test_an_accepted_case_runs_with_the_suite_and_keeps_catching_its_mistake(env
             version_consentimiento=CONSENTIMIENTO_VERSION,
         ),
         env.feedback,
-        case=env.cases.get_case("case_1"),
+        case=env.cases.obtener("case_1"),
         cases=env.cases,
     )
     candidato = next(c for c in env.candidatos.todos() if "cuota de mi hipoteca" in c.contenido.pregunta)
@@ -535,9 +549,9 @@ def test_deleting_a_fact_redacts_candidates_and_retires_accepted_cases(env: Ento
         EdicionCaso(categoria="regresion", esperado=ComportamientoEsperado(cifras_prohibidas=["532,00 €"])),
         revisor="operador",
     )
-    case = env.cases.get_case("case_1")
+    case = env.cases.obtener("case_1")
     assert case is not None
-    env.cases.save_case(case.model_copy(update={"facts": [f for f in case.facts if f.name != "hipoteca_prestamo"]}))
+    env.cases.guardar(case.model_copy(update={"facts": [f for f in case.facts if f.name != "hipoteca_prestamo"]}))
     hechos = env.candidatos.get(candidato.id).contenido.instantanea["hechos"]  # type: ignore[union-attr]
     assert hechos["hipoteca_prestamo"] == ELIMINADO
     retirado = privado.store_de(env.db).get(real.id)
@@ -566,7 +580,7 @@ def test_deleting_the_case_erases_candidates_consent_and_accepted_cases(env: Ent
     )
     otro.estado, otro.caso_aceptado = "aceptado", real.id
     env.candidatos.anadir(otro)
-    assert env.cases.delete_case("case_1")
+    assert env.cases.borrar("case_1")
     assert [c.id for c in env.candidatos.todos()] == [otro.id]
     assert env.candidatos.get(otro.id).estado == "pendiente"  # type: ignore[union-attr]
     assert env.candidatos.consentimiento("case_1") is None
@@ -618,7 +632,7 @@ def test_the_brains_summary_in_the_audit_event_is_understood_too(env: Entornito)
     }
     env.candidatos.dar_consentimiento("case_1")
     _turno(env.cases, cerebro=resumen)
-    (senal,) = revision.detectar_en_caso(env.candidatos, env.cases, env.cases.get_case("case_1"))
+    (senal,) = revision.detectar_en_caso(env.candidatos, env.cases, env.cases.obtener("case_1"))
     assert senal.tipo_fallo == "puerta_cifras" and senal.categoria_sugerida == "procedencia" and senal.critica
     assert senal.contenido.cerebro is None and senal.contenido.cerebro_resumen == resumen
     assert senal.contenido.modos_especialistas == {"hipoteca": None, "luz": None}

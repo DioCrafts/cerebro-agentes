@@ -20,7 +20,7 @@ from asistente.nucleo.consejo.almacen import (
     tabla_existe,
 )
 from asistente.nucleo.consejo.contrato import SesionConsejo
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.plataforma import settings
 from asistente.plataforma.auth.store import AuthStore
 from .fakes import caso
@@ -62,7 +62,7 @@ def test_same_schema_with_and_without_migrations(tmp_path, monkeypatch: pytest.M
     con = str(tmp_path / "con.sqlite3")
     sin = str(tmp_path / "sin.sqlite3")
     for path in (con, sin):
-        SQLiteCaseStateStore(path).save_case(caso())
+        AlmacenGemelo(path).guardar(caso())
         auth = AuthStore(path)
         auth.owner_of("c1")  # creates the accounts' tables
         auth.close()
@@ -98,7 +98,7 @@ def test_export_and_erasure_with_the_case(db: str) -> None:
     exportado = exportar_consejo(db, "c1")
     assert exportado[0]["id"] == sesion.id and exportado[0]["motivo"] == "prueba"
     assert exportado[0]["pregunta_usuario"] == "¿Amortizo o invierto?"
-    assert SQLiteCaseStateStore(db).delete_case("c1")
+    assert AlmacenGemelo(db).borrar("c1")
     assert store.listar("c1") == [] and exportar_consejo(db, "c1") == []
 
 

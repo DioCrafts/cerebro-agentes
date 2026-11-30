@@ -3,15 +3,11 @@ from decimal import Decimal
 
 import pytest
 
+from asistente.ambitos.fiscal.avisos import ejecutar_para_caso, plan_fin_de_ejercicio, recordatorios_de_plazos
 from asistente.ambitos.fiscal.calculo.optimizador import optimizar_desde_hechos
-from asistente.nucleo.decision.schemas import CaseStatus
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
-from asistente.nucleo.proactive.jobs import (
-    ejecutar_para_caso,
-    ejecutar_para_todos,
-    plan_fin_de_ejercicio,
-    recordatorios_de_plazos,
-)
+from asistente.nucleo.decision.schemas import EstadoExpediente
+from asistente.nucleo.gemelo import AlmacenGemelo
+from asistente.nucleo.proactive.jobs import ejecutar_para_todos
 from asistente.nucleo.proactive.store import NotificationStore
 from . import SALARIED, make_case
 
@@ -36,7 +32,7 @@ def test_reminders_only_inside_the_window_and_not_duplicated(store) -> None:
     # 10 Jan 2027: 4T VAT and 4T instalment both fall on Monday 1 Feb (22 days).
     hoy = date(2027, 1, 10)
     assert recordatorios_de_plazos(case, hoy=hoy, store=store) == 2
-    items = store.list(case.case_id)
+    items = store.list(case.gemelo_id)
     assert {n.key for n in items} == {"plazo:iva_trimestral:2026:01", "plazo:irpf_pago_fraccionado:2026:01"}
     assert all(n.kind == "plazo" and n.severity == "aviso" and n.due_date == date(2027, 2, 1) for n in items)
     vat = next(n for n in items if "iva" in n.key)
@@ -48,13 +44,13 @@ def test_reminders_only_inside_the_window_and_not_duplicated(store) -> None:
     # Daily re-runs never duplicate, even as the date moves on.
     assert recordatorios_de_plazos(case, hoy=hoy, store=store) == 0
     assert recordatorios_de_plazos(case, hoy=date(2027, 1, 30), store=store) == 0
-    assert len(store.list(case.case_id)) == 2
+    assert len(store.list(case.gemelo_id)) == 2
 
 
 def test_reminder_is_urgent_within_a_week_and_flags_unverified_dates(store) -> None:
     case = make_case(categoria_contribuyente="asalariado")
     assert recordatorios_de_plazos(case, hoy=date(2027, 6, 24), store=store) == 1
-    (renta,) = store.list(case.case_id)
+    (renta,) = store.list(case.gemelo_id)
     assert renta.severity == "urgente" and renta.due_date == date(2027, 6, 30)
     assert renta.title.startswith("Modelo 100 · Declaración de la Renta (Renta 2026)")
     assert "no está verificada" in renta.body
@@ -69,7 +65,7 @@ def test_year_end_calendar_entry_is_left_to_the_plan(store) -> None:
     case = make_case()
     # 20 Dec: the only deadline within 30 days is the generic 31 Dec closing entry.
     assert recordatorios_de_plazos(case, hoy=date(2026, 12, 20), store=store) == 0
-    assert store.list(case.case_id) == []
+    assert store.list(case.gemelo_id) == []
 
 
 # --------------------------------------------------------------------------- #
@@ -80,7 +76,7 @@ def test_year_end_calendar_entry_is_left_to_the_plan(store) -> None:
 def test_plan_shows_the_combined_plan_and_each_lever_contribution(store) -> None:
     case = make_case(**SALARIED)
     assert plan_fin_de_ejercicio(case, hoy=NOV, store=store) == 1
-    (plan,) = store.list(case.case_id)
+    (plan,) = store.list(case.gemelo_id)
 
     optimo = optimizar_desde_hechos(ejercicio=2026, fecha=NOV, facts={f.name: f.value for f in case.facts})
     (pensiones,) = optimo.palancas
@@ -118,7 +114,7 @@ def test_plan_shows_the_combined_plan_and_each_lever_contribution(store) -> None
 def test_plan_with_several_levers_shows_each_marginal_contribution(store) -> None:
     case = make_case(**SALARIED, familia_monoparental=True, num_descendientes=1)
     assert plan_fin_de_ejercicio(case, hoy=NOV, store=store) == 1
-    (plan,) = store.list(case.case_id)
+    (plan,) = store.list(case.gemelo_id)
     optimo = optimizar_desde_hechos(ejercicio=2026, fecha=NOV, facts={f.name: f.value for f in case.facts})
     assert [p.id for p in optimo.palancas] == ["tributacion", "plan_pensiones_contribuyente"]
     assert plan.amount == optimo.ahorro_total > 0
@@ -131,7 +127,7 @@ def test_plan_with_several_levers_shows_each_marginal_contribution(store) -> Non
 def test_plan_passes_through_the_regional_caveat_and_missing_core_data(store) -> None:
     case = make_case(rendimiento_trabajo_bruto=45000, rendimiento_actividad_neto=5000, comunidad_autonoma="Tabarnia")
     assert plan_fin_de_ejercicio(case, hoy=NOV, store=store) == 1
-    body = store.list(case.case_id)[0].body
+    body = store.list(case.gemelo_id)[0].body
     limits = body.split("**Límites de esta estimación**")[1]
     assert limits.strip().startswith("- La normativa autonómica de «Tabarnia» no está cargada")
     assert "se ha aproximado" in limits
@@ -144,10 +140,10 @@ def test_plan_only_between_october_and_december_of_the_fiscal_year(store) -> Non
     case = make_case(**SALARIED)
     assert plan_fin_de_ejercicio(case, hoy=date(2026, 9, 30), store=store) == 0
     assert plan_fin_de_ejercicio(case, hoy=date(2027, 1, 1), store=store) == 0
-    assert plan_fin_de_ejercicio(make_case("c25", tax_period="2025", **SALARIED), hoy=NOV, store=store) == 0
+    assert plan_fin_de_ejercicio(make_case("c25", ejercicio="2025", **SALARIED), hoy=NOV, store=store) == 0
     # A year without calculator parameters is skipped, not an error.
     assert (
-        plan_fin_de_ejercicio(make_case("c30", tax_period="2030", **SALARIED), hoy=date(2030, 11, 1), store=store) == 0
+        plan_fin_de_ejercicio(make_case("c30", ejercicio="2030", **SALARIED), hoy=date(2030, 11, 1), store=store) == 0
     )
     assert store.list("c1") == store.list("c25") == store.list("c30") == []
 
@@ -161,7 +157,7 @@ def test_plan_only_between_october_and_december_of_the_fiscal_year(store) -> Non
 def test_plan_asks_for_figures_when_there_is_no_income(store) -> None:
     case = make_case(comunidad_autonoma="Madrid", num_descendientes=2)
     assert plan_fin_de_ejercicio(case, hoy=NOV, store=store) == 1
-    (ask,) = store.list(case.case_id)
+    (ask,) = store.list(case.gemelo_id)
     assert ask.kind == "fin_de_ejercicio" and ask.severity == "info" and ask.amount is None
     assert ask.title == "Fin de ejercicio 2026: faltan tus cifras para preparar el plan"
     assert "salario o pensión bruta anual" in ask.body and "retenciones" in ask.body
@@ -169,20 +165,20 @@ def test_plan_asks_for_figures_when_there_is_no_income(store) -> None:
     # Asked once, however the rest of the profile changes.
     assert plan_fin_de_ejercicio(case, hoy=date(2026, 11, 13), store=store) == 0
     assert plan_fin_de_ejercicio(make_case(comunidad_autonoma="Madrid"), hoy=NOV, store=store) == 0
-    assert len(store.list(case.case_id)) == 1
+    assert len(store.list(case.gemelo_id)) == 1
 
 
 def test_plan_is_regenerated_only_when_the_facts_change(store) -> None:
     case = make_case(**SALARIED)
     assert plan_fin_de_ejercicio(case, hoy=NOV, store=store) == 1
-    first = store.list(case.case_id)[0]
+    first = store.list(case.gemelo_id)[0]
     # Identical profile on later days: nothing new.
     assert plan_fin_de_ejercicio(case, hoy=date(2026, 11, 13), store=store) == 0
     assert plan_fin_de_ejercicio(make_case(**SALARIED), hoy=date(2026, 12, 1), store=store) == 0
 
     changed = make_case(**{**SALARIED, "aportacion_plan_pensiones": 1500})
     assert plan_fin_de_ejercicio(changed, hoy=date(2026, 11, 14), store=store) == 1
-    (second,) = store.list(case.case_id)  # the stale plan was replaced
+    (second,) = store.list(case.gemelo_id)  # the stale plan was replaced
     assert second.key != first.key and second.id != first.id
     # The pension limit is used up: nothing left to propose.
     assert second.amount is None and "**Aportación a tu plan de pensiones**" not in second.body
@@ -208,11 +204,11 @@ def test_ejecutar_para_caso_runs_both_jobs(store) -> None:
 
 
 def test_ejecutar_para_todos_covers_every_open_case(tmp_path, store) -> None:
-    cases = SQLiteCaseStateStore(str(tmp_path / "cases.sqlite3"))
-    cases.save_case(make_case("a", **SALARIED))
-    cases.save_case(make_case("b", tax_period="2025", **SALARIED))
-    cases.save_case(make_case("closed", **SALARIED).model_copy(update={"status": CaseStatus.CLOSED}))
-    assert {c.case_id for c in cases.list_all_cases()} == {"a", "b", "closed"}
+    cases = AlmacenGemelo(str(tmp_path / "cases.sqlite3"))
+    cases.guardar(make_case("a", **SALARIED))
+    cases.guardar(make_case("b", ejercicio="2025", **SALARIED))
+    cases.guardar(make_case("closed", **SALARIED).model_copy(update={"status": EstadoExpediente.CLOSED}))
+    assert {c.gemelo_id for c in cases.listar_todos()} == {"a", "b", "closed"}
 
     summary = ejecutar_para_todos(cases, store, hoy=NOV)
     assert summary == {"hoy": "2026-11-12", "cases": 2, "plazo": 0, "fin_de_ejercicio": 1, "errors": 0}

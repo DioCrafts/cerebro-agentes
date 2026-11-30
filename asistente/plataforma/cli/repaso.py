@@ -130,6 +130,7 @@ def ahora(
     frecuencia: str | None,
 ) -> None:
     """Hace la pasada ya (sin esperar a REPASO_DIA / REPASO_HORA), para uno o varios casos o para todos."""
+    from asistente.nucleo.decision.schemas import EstadoExpediente
     from asistente.nucleo.gemelo.almacen import AlmacenGemelo
     from asistente.nucleo.repaso import servicio
 
@@ -150,7 +151,7 @@ def ahora(
         _imprimir(resumen)
         return
     elegidos = (
-        [c for c in casos.listar_todos() if c.estado != "cerrado"]
+        [c for c in casos.listar_todos() if c.status != EstadoExpediente.CLOSED]
         if todos
         else [c for c in (casos.obtener(i) for i in case_ids) if c is not None]
     )

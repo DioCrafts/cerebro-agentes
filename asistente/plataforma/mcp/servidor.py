@@ -10,9 +10,13 @@ The client on the other side is a model this app does not control, so it is trea
 third-party data. Whatever it asks:
 
 * a ``lectura`` tool runs and its text is returned as it is (third-party content stays wrapped as untrusted data);
-* a ``prepara`` tool computes its draft, but what it would write to the case is only captured: it becomes a
-  pending action the owner confirms in the app;
+* a ``prepara`` tool computes its draft;
+* whatever a tool would write to the case is only captured: it becomes a pending action the owner confirms in the
+  app (a ``lectura`` that stores what it read included);
 * an ``actua`` tool is never run: it becomes a pending action, and the answer says so.
+
+Those are the gates of ``nucleo/modulos/puertas.py`` with :data:`~asistente.nucleo.modulos.puertas.POLITICA_CLIENTE_MCP`
+(the client is treated as a turn that already read third-party data); this module only adds the session's tray.
 
 A session may leave at most :data:`MAX_ACCIONES_POR_SESION` pending actions (a client cannot flood the user's
 inbox), an identical pending one is reused, arguments are checked against the tool's input schema, and every call
@@ -25,7 +29,7 @@ the client's side, because nothing acts without the user.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import date
 import json
 import logging
@@ -37,10 +41,16 @@ from asistente.capacidades.conectores.modulo import CLAVE as MODULO_CONECTORES
 from asistente.capacidades.contrato import ContextoPeticion, Efecto, PeticionDenegada, pedir
 from asistente.capacidades.peticion import fallos_de_esquema
 from asistente.capacidades.registro import registro as registro_capacidades
-from asistente.nucleo.modulos.acciones import AccionStore, preparar
-from asistente.nucleo.modulos.contrato import ContextoModulo, HerramientaModulo, Modulo, ResultadoHerramienta
+from asistente.nucleo.modulos.acciones import AccionPendiente, AccionStore
+from asistente.nucleo.modulos.contrato import ContextoModulo, HerramientaModulo, Modulo
 from asistente.nucleo.modulos.perfil import HechoInvalidoError, perfil_de
 from asistente.nucleo.modulos.preferencias import modulos_activos_para_caso
+from asistente.nucleo.modulos.puertas import (
+    POLITICA_CLIENTE_MCP,
+    AccionNoAdmitidaError,
+    ejecutar_herramienta,
+    renderizar,
+)
 from asistente.nucleo.modulos.registro import registro as registro_modulos
 
 logger = logging.getLogger(__name__)
@@ -94,66 +104,72 @@ class ContextoServidor:
         return case
 
 
-def _pendiente(
-    ctx: ContextoServidor, modulo: Modulo, herramienta: HerramientaModulo, args: dict[str, Any]
-) -> Respuesta:
-    """Leave the call as a pending action of the case (reusing an identical one), within the session's limit."""
-    nombre = herramienta.spec.name
-    for existente in ctx.acciones.list(ctx.case_id, estado="pendiente"):
-        if existente.herramienta == nombre and existente.argumentos == args:
-            return Respuesta(
-                "ACCIÓN PENDIENTE DE CONFIRMACIÓN — NO se ha ejecutado. Ya estaba pendiente en la aplicación: "
-                f"{existente.resumen}",
-                accion_id=existente.id,
-            )
-    with ctx._lock:
-        if ctx.acciones_creadas >= MAX_ACCIONES_POR_SESION:
-            return Respuesta(
-                "Esta sesión ya ha dejado el máximo de acciones pendientes. La persona tiene que revisarlas en la "
-                "aplicación antes de proponer más. No se ha hecho nada.",
-                es_error=True,
-            )
-        ctx.acciones_creadas += 1
-    accion = ctx.acciones.add(
-        preparar(case_id=ctx.case_id, modulo=modulo, herramienta=herramienta, argumentos=args, origen="cliente_mcp")
-    )
-    return Respuesta(
-        "ACCIÓN PENDIENTE DE CONFIRMACIÓN — NO se ha ejecutado. Queda en «Acciones pendientes» de la aplicación, "
-        f"donde la persona puede confirmarla o rechazarla: {accion.resumen}",
-        accion_id=accion.id,
-    )
+class _Bandeja:
+    """The session's tray: an identical pending call is reused, and at most ``MAX_ACCIONES_POR_SESION`` are left."""
+
+    def __init__(self, ctx: ContextoServidor) -> None:
+        self._ctx = ctx
+        self.reutilizada = False
+
+    def __call__(self, accion: AccionPendiente) -> AccionPendiente:
+        ctx = self._ctx
+        for existente in ctx.acciones.list(ctx.case_id, estado="pendiente"):
+            if existente.herramienta == accion.herramienta and existente.argumentos == accion.argumentos:
+                self.reutilizada = True
+                return existente
+        with ctx._lock:
+            if ctx.acciones_creadas >= MAX_ACCIONES_POR_SESION:
+                raise AccionNoAdmitidaError(
+                    "Esta sesión ya ha dejado el máximo de acciones pendientes. La persona tiene que revisarlas en la "
+                    "aplicación antes de proponer más. No se ha hecho nada."
+                )
+            ctx.acciones_creadas += 1
+        return ctx.acciones.add(accion)
 
 
 def _de_modulo(ctx: ContextoServidor, modulo: Modulo, herramienta: HerramientaModulo) -> Expuesta:
     def ejecutar(args: dict[str, Any]) -> Respuesta:
-        if herramienta.efecto == "actua":
-            return _pendiente(ctx, modulo, herramienta, args)
-        retenidos: list[Any] = []
+        def registrar(_valores: Any) -> None:
+            # Never reached: the gates capture every write of an external client (``terceros_siempre``).
+            raise HechoInvalidoError("Un cliente MCP no escribe en el expediente.")
+
+        bandeja = _Bandeja(ctx)
         caso = ctx.caso()
-        contexto = ContextoModulo(
-            perfil=perfil_de(caso),
-            hoy=ctx.hoy(),
-            case_id=ctx.case_id,
-            gemelo=caso,
-            # A draft may be computed; its writes are only captured (see the module docstring).
-            registrar=retenidos.append if herramienta.efecto == "prepara" else None,
+        salida = ejecutar_herramienta(
+            modulo,
+            herramienta,
+            args,
+            ContextoModulo(perfil=perfil_de(caso), hoy=ctx.hoy(), case_id=ctx.case_id, registrar=registrar, gemelo=caso),
+            politica=POLITICA_CLIENTE_MCP,
+            bandeja=bandeja,
         )
-        try:
-            resultado = herramienta.ejecutar(args, contexto)
-        except HechoInvalidoError as exc:
-            return Respuesta(f"No se pudo completar: {exc}", es_error=True)
-        if not isinstance(resultado, ResultadoHerramienta):
+        if salida.desenlace == "rechazada":
+            return Respuesta(salida.mensaje, es_error=True)
+        if salida.excepcion is not None:
+            if isinstance(salida.excepcion, HechoInvalidoError):
+                return Respuesta(f"No se pudo completar: {salida.excepcion}", es_error=True)
+            raise salida.excepcion
+        pendiente = ""
+        if salida.accion is not None and bandeja.reutilizada:
+            pendiente = (
+                "ACCIÓN PENDIENTE DE CONFIRMACIÓN — NO se ha ejecutado. Ya estaba pendiente en la aplicación: "
+                f"{salida.accion.resumen}"
+            )
+        elif salida.accion is not None:
+            pendiente = (
+                "ACCIÓN PENDIENTE DE CONFIRMACIÓN — NO se ha ejecutado. Queda en «Acciones pendientes» de la "
+                f"aplicación, donde la persona puede confirmarla o rechazarla: {salida.accion.resumen}"
+            )
+        resultado = salida.resultado
+        if resultado is None:
+            if salida.accion is not None:
+                return Respuesta(pendiente, accion_id=salida.accion.id)
             return Respuesta("La herramienta no devolvió un resultado válido.", es_error=True)
         if resultado.es_error:
             return Respuesta(resultado.contenido or resultado.resumen or "La herramienta devolvió un error.", True)
-        texto = resultado.contenido
-        if resultado.citas:
-            texto += "\nFuentes: " + "; ".join(resultado.citas)
-        if herramienta.efecto == "prepara":
-            texto = "BORRADOR (no se ha guardado, enviado ni contratado nada):\n" + texto
-            if retenidos:
-                pendiente = _pendiente(ctx, modulo, herramienta, args)
-                return replace(pendiente, texto=f"{texto}\n\n{pendiente.texto}")
+        texto = renderizar(resultado, herramienta)
+        if salida.accion is not None:
+            return Respuesta(f"{texto}\n\n{pendiente}", accion_id=salida.accion.id)
         return Respuesta(texto)
 
     return Expuesta(

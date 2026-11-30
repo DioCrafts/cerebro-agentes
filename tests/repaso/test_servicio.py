@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.nucleo.memoria.servicio import registrar
 from asistente.nucleo.proactive.bandeja import resumen_semanal
 from asistente.nucleo.repaso import servicio
@@ -165,7 +165,7 @@ def test_the_cases_rows_go_with_the_case(db, store) -> None:
     aviso(store, "modulo:luz:factura", title="Factura", due_date=date(2026, 11, 30))
     _repasar(db, store, None)
     assert RepasoStore(db).de_caso("c1")
-    assert SQLiteCaseStateStore(db).delete_case("c1")
+    assert AlmacenGemelo(db).borrar("c1")
     assert RepasoStore(db).de_caso("c1") == []
 
 

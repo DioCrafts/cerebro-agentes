@@ -197,7 +197,7 @@ def test_disputed_doctrine_must_be_presented_as_unsettled(graph: DoctrineGraph) 
 
 
 def test_cli_builds_the_graph_from_the_index_and_lists_what_to_acquire(tmp_path) -> None:
-    from asistente.conocimiento.indice import Fragmento, IndiceHibrido
+    from asistente.conocimiento.indice import Fragmento, IndiceLance
     from asistente.conocimiento.indice.ingesta import ruta_indice
     from asistente.plataforma.cli.doctrine_graph import cli
 
@@ -214,7 +214,7 @@ def test_cli_builds_the_graph_from_the_index_and_lists_what_to_acquire(tmp_path)
     assert missing.exit_code != 0 and "indice.sqlite" in missing.output  # no index yet: a clear error
 
     corpus = [OLD, RULING, cites_missing]
-    with IndiceHibrido(ruta_indice(index)) as indice:
+    with IndiceLance(ruta_indice(index)) as indice:
         indice.anadir([Fragmento(str(i), d.texto, dict(d.metadatos)) for i, d in enumerate(corpus)], [[1.0, 0.0]] * 3)
     built = runner.invoke(cli, ["build", "--index-path", str(index), "--graph", graph_path])
     assert built.exit_code == 0, built.output

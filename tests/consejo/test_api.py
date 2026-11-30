@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from asistente.nucleo.consejo.servicio import ServicioConsejo, configurar_servicio
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.plataforma.api.routers.consejo import build_router
 from tests.auth.conftest import CONSENTS, PASSWORD, Env, env, fast_scrypt  # noqa: F401
 from .fakes import HOY, FabricaFalsa, MotorFalso
@@ -31,7 +31,7 @@ def servicio(db: str) -> Iterator[ServicioConsejo]:
 @pytest.fixture
 def cliente(db: str, servicio: ServicioConsejo) -> TestClient:
     app = FastAPI()
-    app.include_router(build_router(get_case_store=lambda: SQLiteCaseStateStore(db)))
+    app.include_router(build_router(get_case_store=lambda: AlmacenGemelo(db)))
     return TestClient(app)
 
 
@@ -130,7 +130,7 @@ def test_another_users_sessions_are_404_and_export_and_erasure_cover_them(env: E
         assert servicio.obtener(sesion_id, case_id=case_id).sesion.estado == "pendiente_confirmacion"
 
         exportado = env.client.get("/me/export", headers=ana).json()
-        caso_exportado = next(c for c in exportado["cases"] if c["case"]["case_id"] == case_id)
+        caso_exportado = next(c for c in exportado["cases"] if c["case"]["gemelo_id"] == case_id)
         assert [s["id"] for s in caso_exportado["consejo"]] == [sesion_id]
 
         borrado = env.client.request("DELETE", "/me", json={"password": PASSWORD}, headers=ana)

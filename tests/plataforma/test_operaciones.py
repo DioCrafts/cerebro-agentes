@@ -8,7 +8,7 @@ import stat
 from click.testing import CliRunner
 import pytest
 
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.plataforma import settings
 from asistente.plataforma.auth.store import AuthStore
 from asistente.plataforma.cli.plataforma import cli
@@ -27,8 +27,8 @@ from tests.proactive import make_case
 @pytest.fixture
 def base(tmp_path) -> str:
     path = str(tmp_path / "casos.sqlite3")
-    store = SQLiteCaseStateStore(path)
-    store.save_case(make_case("caso-secreto-77"))
+    store = AlmacenGemelo(path)
+    store.guardar(make_case("caso-secreto-77"))
     # Kept open while the copy is taken: the online backup does not need the writers to stop.
     return path
 
@@ -36,7 +36,7 @@ def base(tmp_path) -> str:
 def _casos(path: str) -> list[str]:
     conn = sqlite3.connect(path)
     try:
-        return [f[0] for f in conn.execute("SELECT case_id FROM case_states")]
+        return [f[0] for f in conn.execute("SELECT gemelo_id FROM gemelo_digital")]
     finally:
         conn.close()
 

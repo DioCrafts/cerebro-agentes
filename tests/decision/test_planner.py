@@ -1,20 +1,14 @@
 from datetime import UTC, datetime
 
 from asistente.nucleo.decision.planner import Planner, PlannerWeights
-from asistente.nucleo.decision.schemas import CaseState, ObligationCandidate, RiskLevel
+from asistente.nucleo.decision.schemas import ObligationCandidate, RiskLevel
+from asistente.nucleo.gemelo import GemeloDigital
+from tests.gemelos import gemelo
 
 
-def _case() -> CaseState:
+def _case() -> GemeloDigital:
     now = datetime.now(UTC)
-    return CaseState(
-        case_id="c1",
-        user_id="u1",
-        jurisdiction="ES",
-        tax_period="2025",
-        facts=[],
-        created_at=now,
-        updated_at=now,
-    )
+    return gemelo("c1", "u1", ejercicio="2025", ambito_territorial="ES", facts=[], creado_el=now, actualizado_el=now)
 
 
 def _obligation(
@@ -25,8 +19,8 @@ def _obligation(
         obligation_id=obligation_id,
         title=obligation_id,
         description="desc",
-        jurisdiction="ES",
-        tax_period=tax_period,
+        ambito_territorial="ES",
+        periodo_referencia=tax_period,
         risk_level=risk,
         confidence=confidence,
         trigger_facts=["residencia_fiscal"],
@@ -39,7 +33,7 @@ def _obligation(
 def test_planner_ranks_higher_risk_and_confidence_first() -> None:
     planner = Planner(PlannerWeights(0.35, 0.25, 0.15, 0.25))
     result = planner.plan(
-        case_state=_case(),
+        gemelo=_case(),
         obligations=[
             _obligation("obl_low", RiskLevel.LOW, 0.4, ["x", "y"]),
             _obligation("obl_high", RiskLevel.HIGH, 0.9, []),

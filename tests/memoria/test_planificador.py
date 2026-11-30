@@ -61,7 +61,7 @@ def test_the_agent_tool_never_proposes_a_rejected_lever_even_if_the_call_asks(db
     case = _case()
     registrar(
         db,
-        case_id=case.case_id,
+        case_id=case.gemelo_id,
         ambito="fiscal:plan_pensiones",
         tipo="rechazo",
         razon="no quiero planes de pensiones",
@@ -69,7 +69,7 @@ def test_the_agent_tool_never_proposes_a_rejected_lever_even_if_the_call_asks(db
     )
     registrar(
         db,
-        case_id=case.case_id,
+        case_id=case.gemelo_id,
         ambito="hipoteca:amortizar:cuota",
         tipo="restriccion",
         razon="solo plazo",
@@ -93,7 +93,7 @@ def test_the_agent_tool_never_proposes_a_rejected_lever_even_if_the_call_asks(db
     assert "- Tu plan de pensiones:" not in resultado.content.split("Posición neta", 1)[0]
 
     # Without decisions (another case) the same call is the planner's own.
-    otro = _case().model_copy(update={"case_id": "c-otro"})
+    otro = _case().model_copy(update={"gemelo_id": "c-otro"})
     libre = planificar(argumentos, case=otro)
     assert "memoria de decisiones" not in libre.content and "No se propone" not in libre.content
 

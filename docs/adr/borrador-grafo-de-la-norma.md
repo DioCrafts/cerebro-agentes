@@ -79,6 +79,8 @@ de Comercio» con el ancla exacta del otro texto.
   citarlo sigue llegando por `buscar_fuentes`.
 - Las referencias a normas que no están en el corpus se guardan con el nombre del texto (o con el id del BOE si
   hay enlace) y la herramienta las muestra como «no está en el corpus».
-- Pendiente fuera de este ámbito: que la estrategia del procesador para el HTML consolidado use `boe/cargar.py` en
-  lugar de Docling, y que los investigadores del equipo fiscal (`RESEARCH_TOOLS` en `agent/team.py`) reciban las
-  herramientas nuevas.
+- La estrategia del procesador para el HTML consolidado (`boe-consolidado-html-v1`, en
+  `processor/strategies/boe.py`) lee la página con `boe/cargar.py` y la trocea con el mismo `fragmentos_de` que el
+  XML, sin Docling. Un artículo que está en las dos copias tiene los mismos `chunk_id`.
+- Pendiente fuera de este ámbito: que los investigadores del equipo fiscal (`RESEARCH_TOOLS` en `agent/team.py`)
+  reciban las herramientas nuevas.

@@ -323,7 +323,7 @@ def test_only_affected_cases_are_notified_once(store) -> None:
 
 def test_low_relevance_changes_are_never_notified(store) -> None:
     assert notificar_cambio(_cambio(relevancia="baja", afecta_a=["todos"]), CASES, store) == 0
-    assert all(store.list(case.case_id) == [] for case in CASES)
+    assert all(store.list(case.gemelo_id) == [] for case in CASES)
 
 
 def _evento(boe_id="BOE-A-2006-20764", previous="20200601T080000Z", new="20221222T090000Z", **extra) -> dict:
@@ -363,7 +363,7 @@ def test_procesar_eventos_makes_one_call_per_changed_law(store) -> None:
     assert summary["notificaciones"] == 3 and summary["errores"] == 0 and summary["pendientes"] == []
     assert sorted(summary["procesados"]) == sorted(clave_evento(e) for e in eventos)
     for case in CASES:  # "todos"
-        (n,) = store.list(case.case_id)
+        (n,) = store.list(case.gemelo_id)
         assert n.key == "cambio_normativo:BOE-A-2006-20764:20221222T090000Z"
         assert n.title == "Cambio normativo: Ley 35/2006 del IRPF"
 
@@ -410,4 +410,4 @@ def test_procesar_eventos_keeps_failures_for_a_retry(store) -> None:
         store=store,
     )
     assert discarded["descartados"] == 1 and discarded["procesados"] == [clave_evento(eventos[0])]
-    assert all(store.list(case.case_id) == [] for case in CASES)
+    assert all(store.list(case.gemelo_id) == [] for case in CASES)

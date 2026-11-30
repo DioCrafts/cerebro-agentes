@@ -3,7 +3,7 @@ import json
 from click.testing import CliRunner
 import pytest
 
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.nucleo.proactive.store import NotificationStore
 from asistente.plataforma.cli import proactive as cli_module
 from asistente.plataforma.cli.proactive import cli
@@ -17,9 +17,9 @@ def _last_json(output: str) -> dict:
 
 def test_run_daily_writes_notifications_and_prints_a_summary(tmp_path) -> None:
     db = str(tmp_path / "state.sqlite3")
-    cases = SQLiteCaseStateStore(db)
-    cases.save_case(make_case("a", **SALARIED))
-    cases.save_case(make_case("b", alta_actividad_economica=True))
+    cases = AlmacenGemelo(db)
+    cases.guardar(make_case("a", **SALARIED))
+    cases.guardar(make_case("b", alta_actividad_economica=True))
     cases.close()
 
     runner = CliRunner()
@@ -60,8 +60,8 @@ def boe(tmp_path, monkeypatch):
     log.write_text("".join(json.dumps(e) + "\n" for e in events) + "not json\n", encoding="utf-8")
 
     db = str(tmp_path / "state.sqlite3")
-    cases = SQLiteCaseStateStore(db)
-    cases.save_case(make_case("a", **SALARIED))
+    cases = AlmacenGemelo(db)
+    cases.guardar(make_case("a", **SALARIED))
     cases.close()
 
     provider = FakeProvider(_respuesta())

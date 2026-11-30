@@ -14,8 +14,7 @@
 * ``capacidad.py`` — the browser as a CAPABILITY (``CAPACIDAD``): what a domain asks for with ``pedir``
   («descarga mi consumo»).
 
-Moved here from ``hacienda_gpt/navegador`` (an alias in the compatibility package ``hacienda_gpt``). ``MODULO`` is
-the chat front the module registry discovers here (the old ``hacienda_gpt/modulos/navegador`` discovery shim).
+``MODULO`` is the chat front the module registry discovers here.
 
 Playwright is imported lazily: the API starts without it, and no browser starts unless ``NAVEGADOR_ACTIVO``.
 """

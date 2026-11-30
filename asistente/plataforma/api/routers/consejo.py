@@ -237,7 +237,7 @@ def build_router(*, get_case_store: Callable[[], AlmacenGemelo]) -> APIRouter:
         servicio = _servicio(cases)
         try:
             sesion = servicio.convocar(
-                case=case,
+                gemelo=case,
                 pregunta=payload.pregunta,
                 user_id=_usuario(access),
                 origen="usuario",

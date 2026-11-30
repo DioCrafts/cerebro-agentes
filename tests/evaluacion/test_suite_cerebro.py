@@ -295,12 +295,12 @@ class _CerebroFalso:
 
     construido: dict[str, Any] = {}
 
-    def __init__(self, *, asesor: Any, proveedor: Any, verificador: Any, memoria: Any, fabrica: Any) -> None:
-        _CerebroFalso.construido = {"asesor": asesor, "proveedor": proveedor, "memoria": memoria, "fabrica": fabrica}
+    def __init__(self, *, proveedor: Any, verificador: Any, memoria: Any, fabrica: Any) -> None:
+        _CerebroFalso.construido = {"proveedor": proveedor, "memoria": memoria, "fabrica": fabrica}
 
-    def run(self, query: str, *, chat_history: Any, case: Any, modulos: Any, conversacion_id: str) -> AgentResult:
+    def run(self, query: str, *, chat_history: Any, gemelo: Any, modulos: Any, conversacion_id: str) -> AgentResult:
         bloque = self.construido["memoria"].recuperar(
-            case_id=case.case_id if case else None, user_id=case.user_id if case else None, consulta=query
+            case_id=gemelo.gemelo_id if gemelo else None, user_id=gemelo.user_id if gemelo else None, consulta=query
         )
         _CerebroFalso.construido["bloque"] = bloque
         informe = InformeCerebro(

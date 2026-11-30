@@ -7,6 +7,8 @@ shared across modules.
 
 from __future__ import annotations
 
+import json
+
 from asistente.ambitos.fiscal.calculo.optimizador import detalle_a_texto
 from asistente.ambitos.fiscal.profile import ACTIVIDAD_FACT_TYPES, DETALLE_FACT_TYPES, PROFILE_FACT_TYPES
 from asistente.nucleo.decision.schemas import FactValueType
@@ -63,7 +65,8 @@ def _construir_hecho_fiscal(nombre: str, fv: FactValueType) -> HechoModulo:
             tipo="json",
             etiqueta=_etiqueta_legible(nombre),
             descripcion=f"Detalle estructurado fiscal ({nombre}).",
-            validar=lambda valor, n=nombre: detalle_a_texto(n, valor),
+            # The contract (HechoModulo) wants the canonical VALUE back; the core turns it into canonical text.
+            validar=lambda valor, n=nombre: json.loads(detalle_a_texto(n, valor)),
         )
     mapa_tipo: dict[FactValueType, TipoHecho] = {
         FactValueType.STRING: "string",

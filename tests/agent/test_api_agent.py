@@ -16,6 +16,18 @@ def _override(provider: ScriptedProvider) -> None:
     app.dependency_overrides[get_agent] = lambda: cerebro(fiscal=provider, modelo_intencion=False)
 
 
+def _override_cerebro(sintesis: ScriptedProvider) -> None:
+    """The brain alone: a question of no domain is answered by its own (scripted) model."""
+    app.dependency_overrides[get_agent] = lambda: cerebro(sintesis=sintesis, modelo_intencion=False)
+
+
+def _override_caido(provider: ScriptedProvider) -> None:
+    """Every purpose on the same failing provider, as in production (one provider re-purposed per call)."""
+    app.dependency_overrides[get_agent] = lambda: cerebro(
+        fiscal=provider, sintesis=provider, intencion=provider, verificador=provider, modelo_intencion=False
+    )
+
+
 def teardown_function() -> None:
     app.dependency_overrides.pop(get_agent, None)
 
@@ -48,9 +60,7 @@ def test_agent_endpoint_returns_verified_answer_with_citations_and_trace() -> No
 
 
 def test_agent_endpoint_persists_case_changes_and_audits() -> None:
-    case_id = client.post("/cases", json={"user_id": "u-agent", "jurisdiction": "ES", "tax_period": "2025"}).json()[
-        "case_id"
-    ]
+    case_id = client.post("/cases", json={"user_id": "u-agent", "periodo_fiscal": "2025"}).json()["gemelo_id"]
     _override(
         ScriptedProvider(
             [
@@ -96,7 +106,7 @@ def test_agent_endpoint_errors() -> None:
         def start(self, **kwargs):
             raise ProviderError("Claude: credenciales no válidas")
 
-    _override(Failing([]))
+    _override_caido(Failing([]))
     failed = client.post("/agent", json={"query": "¿Qué tipo de IVA lleva el pan?"})
     # The provider's own text goes to the log, the user reads a fixed message (docs/seguridad.md, S-11).
     assert failed.status_code == 503 and "credenciales" not in failed.json()["detail"]
@@ -104,9 +114,7 @@ def test_agent_endpoint_errors() -> None:
 
 
 def test_agent_endpoint_returns_case_obligations_after_rules_run() -> None:
-    case_id = client.post("/cases", json={"user_id": "u-obl", "jurisdiction": "ES", "tax_period": "2025"}).json()[
-        "case_id"
-    ]
+    case_id = client.post("/cases", json={"user_id": "u-obl", "periodo_fiscal": "2025"}).json()["gemelo_id"]
     facts = [
         {"nombre": "residencia_fiscal", "valor": "ES", "cita_del_usuario": "Trabajo en España"},
         {"nombre": "periodo_fiscal", "valor": "2025", "cita_del_usuario": "Trabajo en España en 2025"},
@@ -184,17 +192,18 @@ def test_agent_stream_emits_progress_then_one_result() -> None:
     assert [e["event"] for e in events if e["event"] != "progress"] == ["result"]
     result = events[-1]["data"]
     assert result["mode"] == "verified" and result["citations"][0]["fragment_id"] == "F2"
-    assert result["facts"] == [] and result["tax_period"] is None
+    assert result["facts"] == [] and "tax_period" not in result
 
 
 def test_agent_stream_audits_the_turn_with_its_usage_turn_id() -> None:
-    case_id = client.post("/cases", json={"user_id": "u-stream", "jurisdiction": "ES", "tax_period": "2025"}).json()[
-        "case_id"
-    ]
-    # Two turns, each the specialist's single answer and its verdict.
+    case_id = client.post("/cases", json={"user_id": "u-stream", "periodo_fiscal": "2025"}).json()["gemelo_id"]
+    # Two turns, each the tax specialist's report, the brain's answer and the verifier's verdict.
     pregunta = text_turn("¿En qué comunidad vives?")
-    _override(
-        ScriptedProvider([pregunta, pregunta], [verdict("pregunta_aclaratoria"), verdict("pregunta_aclaratoria")])
+    app.dependency_overrides[get_agent] = lambda: cerebro(
+        fiscal=ScriptedProvider([pregunta, pregunta]),
+        sintesis=ScriptedProvider([pregunta, pregunta]),
+        verificador=ScriptedProvider([], [verdict("pregunta_aclaratoria"), verdict("pregunta_aclaratoria")]),
+        modelo_intencion=False,
     )
     for _ in range(2):
         events = _stream({"query": "¿Dónde presento el IRPF?", "case_id": case_id})
@@ -202,7 +211,8 @@ def test_agent_stream_audits_the_turn_with_its_usage_turn_id() -> None:
     auditados = [e for e in client.get(f"/cases/{case_id}/audit").json()["events"] if e["event_type"] == "agent_answer"]
     turnos = [e["turn_id"] for e in auditados]
     assert len(turnos) == 2 and turnos[0] != turnos[1]
-    assert all(re.fullmatch(r"[0-9a-f]{32}", t) for t in turnos)
+    # A streamed turn is a durable turn (fase 3): its usage-log id is the turn's own id.
+    assert all(re.fullmatch(r"tur_[0-9a-f]{32}", t) for t in turnos)
 
 
 def test_agent_stream_reports_provider_failure_as_terminal_error_line() -> None:
@@ -210,7 +220,7 @@ def test_agent_stream_reports_provider_failure_as_terminal_error_line() -> None:
         def start(self, **kwargs):
             raise ProviderError("Claude: límite de peticiones alcanzado")
 
-    _override(Failing([]))
+    _override_caido(Failing([]))
     events = _stream({"query": "¿Qué tipo de IVA lleva el pan?"})
     assert events[-1]["event"] == "error"
     assert events[-1]["data"]["status"] == 503 and "límite" not in events[-1]["data"]["detail"]
@@ -220,36 +230,20 @@ def test_agent_stream_reports_provider_failure_as_terminal_error_line() -> None:
 
 
 def test_agent_response_exposes_case_facts_and_user_can_delete_one() -> None:
-    case_id = client.post("/cases", json={"user_id": "u-facts", "jurisdiction": "ES", "tax_period": "2025"}).json()[
-        "case_id"
-    ]
-    facts = [
-        {"nombre": "residencia_fiscal", "valor": "ES", "cita_del_usuario": "Trabajo en España"},
-        {"nombre": "periodo_fiscal", "valor": "2025", "cita_del_usuario": "Trabajo en España en 2025"},
-        {"nombre": "tipo_renta", "valor": "trabajo", "cita_del_usuario": "Trabajo en España"},
-        {"nombre": "menciona_ingresos", "valor": True, "cita_del_usuario": "Trabajo en España"},
-    ]
-    _override(
-        ScriptedProvider(
-            [
-                tool_turn(("registrar_hechos", {"hechos": facts})),
-                tool_turn(("evaluar_obligaciones", {})),
-                text_turn("¿Cuánto ingresaste?"),
-            ],
-            [verdict("pregunta_aclaratoria")],
-        )
-    )
-    body = client.post(
-        "/agent",
-        json={"query": "Trabajo en España en 2025, ¿tengo que hacer la declaración del IRPF?", "case_id": case_id},
-    ).json()
+    case_id = client.post("/cases", json={"user_id": "u-facts", "periodo_fiscal": "2025"}).json()["gemelo_id"]
+    # The facts the IRPF rule needs, as the user typed them (since 0a6d6de no tool of the brain records the tax
+    # facts said in the chat).
+    for nombre, valor in (("residencia_fiscal", "ES"), ("tipo_renta", "trabajo"), ("menciona_ingresos", True)):
+        assert client.put(f"/cases/{case_id}/facts/{nombre}", json={"value": valor}).status_code == 200
+    _override_cerebro(ScriptedProvider([text_turn("¡Hola! ¿En qué te ayudo?")]))
+    body = client.post("/agent", json={"query": "hola", "case_id": case_id}).json()
     assert {f["name"] for f in body["facts"]} == {
         "residencia_fiscal",
         "periodo_fiscal",
         "tipo_renta",
         "menciona_ingresos",
     }
-    assert body["tax_period"] == "2025" and len(body["obligations"]) == 1
+    assert len(body["obligations"]) == 1
 
     removed = client.delete(f"/cases/{case_id}/facts/tipo_renta")
     assert removed.status_code == 200
@@ -264,9 +258,7 @@ def test_agent_response_exposes_case_facts_and_user_can_delete_one() -> None:
 
 
 def test_user_can_edit_and_add_case_facts() -> None:
-    case_id = client.post("/cases", json={"user_id": "u-edit", "jurisdiction": "ES", "tax_period": "2025"}).json()[
-        "case_id"
-    ]
+    case_id = client.post("/cases", json={"user_id": "u-edit", "periodo_fiscal": "2025"}).json()["gemelo_id"]
 
     def put(name: str, value):
         return client.put(f"/cases/{case_id}/facts/{name}", json={"value": value})
@@ -280,7 +272,7 @@ def test_user_can_edit_and_add_case_facts() -> None:
 
     # Setting the fiscal year moves the case's period and makes the IRPF rule fire.
     edited = put("periodo_fiscal", "2024").json()
-    assert edited["tax_period"] == "2024"
+    assert edited["metadatos_dominio"]["fiscal"]["ejercicio"] == "2024"
     assert [o["obligation_id"] for o in edited["obligation_candidates"]] == ["obl_irpf_candidate"]
     assert edited["obligation_candidates"][0]["due_date"] == "2025-06-30"
 

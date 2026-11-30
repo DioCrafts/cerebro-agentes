@@ -14,6 +14,7 @@ import json
 from fastapi.testclient import TestClient
 import pytest
 
+from asistente.ambitos.fiscal.avisos import plan_fin_de_ejercicio
 from asistente.ambitos.fiscal.calculo.irpf import IRPFInput
 from asistente.ambitos.fiscal.calculo.optimizador import (
     DETALLE_A_TEXTO,
@@ -38,18 +39,19 @@ from asistente.ambitos.fiscal.profile import (
 )
 from asistente.nucleo.agent.evidence import EvidenceLedger
 from asistente.nucleo.agent.providers.base import ToolCall
-from asistente.nucleo.agent.tools import RECORD_FACTS_TOOL, Toolbox
 from asistente.nucleo.decision.fact_extractor import (
     _PROVIDER_SCHEMA,
     _RESPONSE_SCHEMA,
-    EXPECTED_FACT_TYPE,
     EXTRACTOR_FACT_NAMES,
     OpenAIFactExtractor,
 )
-from asistente.nucleo.decision.schemas import CaseState, Fact
-from asistente.nucleo.proactive.jobs import plan_fin_de_ejercicio
+from asistente.nucleo.decision.schemas import Fact
+from asistente.nucleo.gemelo import GemeloDigital
+from asistente.nucleo.modulos.perfil import tipo_esperado
 from asistente.nucleo.proactive.store import NotificationStore
 from asistente.plataforma.api.api import app
+from tests.gemelos import TIPOS_DE_HECHO, gemelo
+from tests.tax.agente_fiscal import toolbox_fiscal
 
 D = Decimal
 NOV = date(2026, 11, 13)
@@ -86,14 +88,14 @@ def _sin_textos(plan: PlanOptimo) -> dict:
     return plan.model_dump(mode="json", exclude={"supuestos", "explicacion"})
 
 
-def _case(facts: dict) -> CaseState:
-    return CaseState(
-        case_id="c-exp",
+def _case(facts: dict) -> GemeloDigital:
+    return gemelo(
+        gemelo_id="c-exp",
         user_id="u",
-        jurisdiction="ES",
-        tax_period="2026",
+        ambito_territorial="ES",
+        ejercicio="2026",
         facts=[
-            Fact(fact_id=f"fact_{k}", name=k, value=v, value_type=EXPECTED_FACT_TYPE[k], source="t", confidence=1.0)
+            Fact(fact_id=f"fact_{k}", name=k, value=v, value_type=TIPOS_DE_HECHO[k], source="t", confidence=1.0)
             for k, v in facts.items()
         ],
     )
@@ -115,14 +117,15 @@ def _call(name: str, **arguments) -> ToolCall:
 
 def test_both_are_structured_case_facts_that_no_extractor_may_emit() -> None:
     for nombre in (DATOS_CONYUGE, PREFERENCIAS_OPTIMIZACION):
-        assert EXPECTED_FACT_TYPE[nombre].value == "string"
+        assert TIPOS_DE_HECHO[nombre].value == "string"
         assert nombre not in EXTRACTOR_FACT_NAMES and nombre not in DOCUMENT_FACTS
         for schema in (_RESPONSE_SCHEMA["schema"], _PROVIDER_SCHEMA):
             assert nombre not in schema["properties"]["facts"]["items"]["properties"]["name"]["enum"]
         raw = [{"name": nombre, "value_string": "mi mujer gana 12.000 €", "confidence": 0.9}]
         assert OpenAIFactExtractor._materialize_facts(raw) == []
-        # ...but the agent may record them (validated, see below).
-        assert nombre in RECORD_FACTS_TOOL.input_schema["properties"]["hechos"]["items"]["properties"]["nombre"]["enum"]
+        # ...but the agent may record them (validated, see below): registrar_hechos takes any fact a module
+        # declares (no name enum since 0a6d6de).
+        assert tipo_esperado(nombre) is not None
         assert nombre in AYUDA_REGISTRAR_HECHOS
     # Every structured fact has its validator.
     assert set(DETALLE_A_TEXTO) == set(DETALLE_FACT_TYPES)
@@ -239,9 +242,9 @@ def test_bad_values_are_refused_with_a_spanish_sentence(nombre: str, valor: str,
 
 
 def _nuevo_caso(usuario: str) -> str:
-    respuesta = client.post("/cases", json={"user_id": usuario, "jurisdiction": "ES", "tax_period": "2026"})
+    respuesta = client.post("/cases", json={"user_id": usuario, "periodo_fiscal": "2026"})
     assert respuesta.status_code == 200
-    return respuesta.json()["case_id"]
+    return respuesta.json()["gemelo_id"]
 
 
 def _hecho(caso: dict, nombre: str):
@@ -494,7 +497,7 @@ def test_the_optimiser_tool_starts_from_what_the_case_keeps(monkeypatch) -> None
     from asistente.ambitos.fiscal.presentacion import money
 
     monkeypatch.setattr(herramientas, "hoy_en_espana", lambda: NOV)
-    toolbox = Toolbox(searcher=_NoSearch(), ledger=EvidenceLedger(), case=_case(_guardados()))
+    toolbox = toolbox_fiscal(searcher=_NoSearch(), ledger=EvidenceLedger(), gemelo=_case(_guardados()))
     resultado = toolbox.execute(_call("optimizar_impuestos"))
     assert not resultado.is_error, resultado.content
     esperado = optimizar_desde_hechos(ejercicio=2026, fecha=NOV, facts=_guardados())
@@ -516,12 +519,12 @@ def test_the_optimiser_tool_starts_from_what_the_case_keeps(monkeypatch) -> None
 def test_the_joint_tool_uses_the_stored_spouse_when_the_agent_gives_none() -> None:
     assert "conyuge_b" not in JOINT_TOOL.input_schema.get("required", [])
     ledger = EvidenceLedger()
-    toolbox = Toolbox(searcher=_NoSearch(), ledger=ledger, case=_case(_guardados()))
+    toolbox = toolbox_fiscal(searcher=_NoSearch(), ledger=ledger, gemelo=_case(_guardados()))
     guardado = toolbox.execute(_call("comparar_declaracion_conjunta"))
     assert not guardado.is_error, guardado.content
     assert "Cónyuge B: cifras guardadas en el expediente — salario bruto 4.000,00 €" in guardado.content
 
-    sin_caso = Toolbox(searcher=_NoSearch(), ledger=EvidenceLedger(), case=_case(USUARIO))
+    sin_caso = toolbox_fiscal(searcher=_NoSearch(), ledger=EvidenceLedger(), gemelo=_case(USUARIO))
     explicito = sin_caso.execute(_call("comparar_declaracion_conjunta", conyuge_b=CONYUGE))
     assert not explicito.is_error
     # The same three returns and verdict as with the figures passed by the agent.
@@ -543,7 +546,9 @@ def test_the_joint_tool_uses_the_stored_spouse_when_the_agent_gives_none() -> No
 
 def test_record_facts_validates_and_canonicalises_both() -> None:
     dicho = "Mi mujer tiene 44 años y gana 4.000 € al año; yo puedo aportar como mucho 1.000 € al plan."
-    toolbox = Toolbox(searcher=_NoSearch(), ledger=EvidenceLedger(), case=_case(USUARIO), mensajes_usuario=[dicho])
+    toolbox = toolbox_fiscal(
+        searcher=_NoSearch(), ledger=EvidenceLedger(), gemelo=_case(USUARIO), mensajes_usuario=[dicho]
+    )
     mal = toolbox.execute(
         _call(
             "registrar_hechos",
@@ -554,7 +559,7 @@ def test_record_facts_validates_and_canonicalises_both() -> None:
         )
     )
     assert mal.is_error and "Cifras de tu cónyuge" in mal.content and "Preferencias del optimizador" in mal.content
-    assert toolbox.case is not None and not any(f.name == DATOS_CONYUGE for f in toolbox.case.facts)
+    assert toolbox.gemelo is not None and not any(f.name == DATOS_CONYUGE for f in toolbox.gemelo.facts)
 
     bien = toolbox.execute(
         _call(
@@ -574,7 +579,7 @@ def test_record_facts_validates_and_canonicalises_both() -> None:
         )
     )
     assert not bien.is_error and "Rechazados" not in bien.content, bien.content
-    hechos = {f.name: f.value for f in toolbox.case.facts}
+    hechos = {f.name: f.value for f in toolbox.gemelo.facts}
     assert hechos[DATOS_CONYUGE] == '{"edad":44,"rendimiento_trabajo_bruto":"4000"}'
     assert hechos[PREFERENCIAS_OPTIMIZACION] == '{"aportacion_maxima_pensiones":"1000"}'
 

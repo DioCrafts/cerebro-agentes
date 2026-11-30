@@ -165,6 +165,7 @@ def capturar(
         acciones_pendientes=list(ejecucion.acciones_pendientes),
         llamadas_modelo=detalle,
         num_llamadas_modelo=max(ejecucion.llamadas_modelo, len(detalle)),
+        escaladas=list(ejecucion.cerebro.escaladas) if ejecucion.cerebro is not None else [],
         tokens=dict(ejecucion.tokens),
         coste_usd=ejecucion.coste_usd,
         llamadas_sin_coste=ejecucion.llamadas_sin_coste,
@@ -532,7 +533,9 @@ def _modelos(a: AsModelos, t: Trayectoria) -> _Veredicto:
             problemas.append(f"usó modelos no admitidos para «{a.proposito}»: {', '.join(otros)}")
     if a.max_llamadas is not None and len(llamadas) > a.max_llamadas:
         problemas.append(f"{len(llamadas)} llamadas de «{a.proposito}» (tope {a.max_llamadas})")
-    escaladas = sum(ll.escalada for ll in llamadas)
+    escaladas = sum(ll.escalada for ll in llamadas) + sum(
+        1 for e in t.escaladas if re.fullmatch(a.proposito, e.proposito)
+    )
     if a.max_escaladas is not None and escaladas > a.max_escaladas:
         problemas.append(f"{escaladas} escalada(s) de nivel (tope {a.max_escaladas})")
     if problemas:

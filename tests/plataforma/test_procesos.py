@@ -15,8 +15,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import pytest
 
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
 from asistente.nucleo.eventos import despacho
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.plataforma import procesos, settings
 from asistente.plataforma.api.routers import plataforma as plataforma_router
 from asistente.plataforma.cli.plataforma import cli
@@ -296,10 +296,10 @@ def test_the_api_can_leave_event_dispatch_to_the_worker(monkeypatch: pytest.Monk
 
 def test_the_api_migrates_its_database_at_start_up(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     db = str(tmp_path / "api.sqlite3")
-    store_original = SQLiteCaseStateStore(str(tmp_path / "otra.sqlite3"))
-    privado = SQLiteCaseStateStore(db)
+    store_original = AlmacenGemelo(str(tmp_path / "otra.sqlite3"))
+    privado = AlmacenGemelo(db)
 
-    def get_case_store() -> SQLiteCaseStateStore:
+    def get_case_store() -> AlmacenGemelo:
         return store_original
 
     mini = FastAPI()

@@ -40,7 +40,7 @@ from typing import TYPE_CHECKING, Any
 
 from asistente.nucleo.eventos.tipos import CORREO_CLASIFICADO, FECHA_UMBRAL, Evento
 from asistente.nucleo.gemelo.modelo import GemeloDigital
-from asistente.nucleo.modulos.contrato import ContextoModulo, Modulo, ResultadoHerramienta
+from asistente.nucleo.modulos.contrato import ContextoModulo, Modulo
 from asistente.nucleo.tareas.almacen import ConflictoDeVersionError, TareaStore, crear_tablas
 from asistente.nucleo.tareas.capacidades import Capacidad, ContextoCapacidad, capacidades_por_defecto
 from asistente.nucleo.tareas.modelo import (
@@ -574,19 +574,55 @@ class Motor:
         modulo = modulos.get(modulo_registrado.clave)
         if modulo is None:
             return self._modulo_apagado(tarea, paso, modulo_registrado.clave, pasada, nombre=modulo_registrado.nombre)
-        if paso.tipo == "accion":
-            if herramienta.efecto != "actua":
-                self._fallo(tarea, paso, pasada, "Esta herramienta ya no es una acción.", definitivo=True)
-                return True
-            return self._accion(tarea, paso, modulo, herramienta, pasada)
-        if herramienta.efecto == "actua":  # never run an acting tool as a calculation
-            self._fallo(tarea, paso, pasada, "Esta herramienta actúa: no se ejecuta como cálculo.", definitivo=True)
-            return True
+        from asistente.nucleo.agent.procedencia import ProcedenciaCifras
         from asistente.nucleo.modulos.perfil import perfil_de
+        from asistente.nucleo.modulos.puertas import (
+            POLITICA_TAREA_ACCION,
+            POLITICA_TAREA_CALCULO,
+            ejecutar_herramienta,
+        )
 
-        contexto = ContextoModulo(perfil=perfil_de(case), hoy=self.hoy(), case_id=case.gemelo_id, registrar=None, gemelo=case)
-        resultado = herramienta.ejecutar(dict(paso.argumentos), contexto)
-        if not isinstance(resultado, ResultadoHerramienta):
+        def bandeja(accion: Any) -> Any:
+            # The step's action has a stable id: a pass that runs the step again finds the one it already left.
+            acciones, accion_id = self.acciones(), id_accion(tarea, paso)
+            return acciones.get(accion_id) or acciones.add(accion.model_copy(update={"id": accion_id}))
+
+        es_accion = paso.tipo == "accion"
+        # A calculation never writes (it runs with nobody watching) and its figures must come from the user's
+        # objective: the plan's arguments were written by a model.
+        contexto = ContextoModulo(
+            perfil=perfil_de(case),
+            hoy=self.hoy(),
+            case_id=case.gemelo_id,
+            registrar=None,
+            procedencia=ProcedenciaCifras(textos_usuario=[tarea.objetivo]),
+            gemelo=case,
+        )
+        salida = ejecutar_herramienta(
+            modulo,
+            herramienta,
+            paso.argumentos,
+            contexto,
+            politica=POLITICA_TAREA_ACCION if es_accion else POLITICA_TAREA_CALCULO,
+            bandeja=bandeja if es_accion else None,
+        )
+        if salida.motivo_rechazo == "efecto":
+            mensaje = (
+                "Esta herramienta ya no es una acción."
+                if es_accion
+                else "Esta herramienta actúa: no se ejecuta como cálculo."
+            )
+            self._fallo(tarea, paso, pasada, mensaje, definitivo=True)
+            return True
+        if salida.desenlace == "pendiente" and salida.accion is not None:
+            return self._accion(tarea, paso, salida.accion, pasada)
+        if salida.desenlace == "rechazada":
+            self._fallo(tarea, paso, pasada, salida.mensaje, definitivo=True)
+            return True
+        resultado = salida.resultado
+        if resultado is None:
+            if salida.excepcion is not None:
+                raise salida.excepcion
             raise TypeError("la herramienta no devolvió un ResultadoHerramienta")
         if resultado.es_error:
             # Deterministic tools fail for a reason the user can fix (a missing figure): ask them.
@@ -604,23 +640,7 @@ class Motor:
         self._cerrar(tarea, paso, pasada, Resultado(resumen=resultado.contenido[:4000], evidencias=evidencias[:30]))
         return True
 
-    def _accion(self, tarea: Tarea, paso: Paso, modulo: Modulo, herramienta: Any, pasada: _Pasada) -> bool:
-        from asistente.nucleo.modulos.acciones import preparar
-
-        acciones = self.acciones()
-        accion_id = id_accion(tarea, paso)
-        accion = acciones.get(accion_id)
-        if accion is None:
-            accion = acciones.add(
-                preparar(
-                    accion_id=accion_id,
-                    case_id=tarea.case_id,
-                    modulo=modulo,
-                    herramienta=herramienta,
-                    argumentos=paso.argumentos,
-                    origen="tarea",
-                )
-            )
+    def _accion(self, tarea: Tarea, paso: Paso, accion: Any, pasada: _Pasada) -> bool:
         if accion.id not in tarea.vinculos.acciones:
             tarea.vinculos.acciones.append(accion.id)
         self._esperar(

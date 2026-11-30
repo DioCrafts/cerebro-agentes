@@ -3,6 +3,7 @@ import pytest
 
 from asistente.nucleo.decision.fact_extractor import ExtractionPayload
 from asistente.plataforma.api.api import app, get_fact_extractor
+from tests.gemelos import hecho
 
 client = TestClient(app)
 
@@ -14,13 +15,14 @@ def test_health() -> None:
 
 
 def test_create_case_and_get_case_and_audit() -> None:
-    created = client.post("/cases", json={"user_id": "u1", "jurisdiction": "ES", "tax_period": "2025"})
+    created = client.post("/cases", json={"user_id": "u1", "periodo_fiscal": "2025"})
     assert created.status_code == 200
-    case_id = created.json()["case_id"]
+    case_id = created.json()["gemelo_id"]
+    assert created.json()["metadatos_dominio"]["fiscal"]["ejercicio"] == "2025"
 
     got = client.get(f"/cases/{case_id}")
     assert got.status_code == 200
-    assert got.json()["case_id"] == case_id
+    assert got.json()["gemelo_id"] == case_id
 
     audit = client.get(f"/cases/{case_id}/audit")
     assert audit.status_code == 200
@@ -28,8 +30,8 @@ def test_create_case_and_get_case_and_audit() -> None:
 
 
 def test_post_turn_contract() -> None:
-    created = client.post("/cases", json={"user_id": "u2", "jurisdiction": "ES", "tax_period": "2025"})
-    case_id = created.json()["case_id"]
+    created = client.post("/cases", json={"user_id": "u2", "periodo_fiscal": "2025"})
+    case_id = created.json()["gemelo_id"]
     turn = client.post(
         f"/cases/{case_id}/turn", json={"user_input": "Soy residente en España y tengo dudas de IRPF 2025"}
     )
@@ -46,32 +48,45 @@ def test_post_turn_contract() -> None:
     assert [o["obligation_id"] for o in body["obligations"]] == body["candidate_obligation_ids"]
 
 
-def test_post_turn_updates_case_tax_period_from_extracted_fact() -> None:
-    created = client.post("/cases", json={"user_id": "u3", "jurisdiction": "ES", "tax_period": "2025"})
-    case_id = created.json()["case_id"]
+def test_post_turn_updates_case_periodo_fiscal_from_extracted_fact() -> None:
+    class _PeriodExtractor:
+        def extract(self, user_input, chat_history, current_gemelo):
+            del user_input, chat_history, current_gemelo
+            return ExtractionPayload(
+                intent="consulta_general",
+                intent_confidence=0.9,
+                extracted_facts=[hecho("periodo_fiscal", "2024", source="user_input")],
+            )
 
-    turn = client.post(
-        f"/cases/{case_id}/turn",
-        json={"user_input": "Tengo dudas de IRPF para 2024 y soy residente en España"},
-    )
+    created = client.post("/cases", json={"user_id": "u3", "periodo_fiscal": "2025"})
+    case_id = created.json()["gemelo_id"]
+
+    app.dependency_overrides[get_fact_extractor] = lambda: _PeriodExtractor()
+    try:
+        turn = client.post(
+            f"/cases/{case_id}/turn",
+            json={"user_input": "Tengo dudas de IRPF para 2024 y soy residente en España"},
+        )
+    finally:
+        app.dependency_overrides.pop(get_fact_extractor, None)
     assert turn.status_code == 200
 
     got = client.get(f"/cases/{case_id}")
     assert got.status_code == 200
-    assert got.json()["tax_period"] == "2024"
+    assert got.json()["metadatos_dominio"]["fiscal"]["ejercicio"] == "2024"
 
 
 def test_post_turn_forwards_chat_history_to_extractor() -> None:
     captured: dict = {}
 
     class _SpyExtractor:
-        def extract(self, user_input, chat_history, current_case_state):
+        def extract(self, user_input, chat_history, current_gemelo):
             captured["user_input"] = user_input
             captured["chat_history"] = chat_history
-            return ExtractionPayload(intent="iva", intent_confidence=0.5, extracted_facts=[])
+            return ExtractionPayload(intent="consulta_general", intent_confidence=0.5, extracted_facts=[])
 
-    created = client.post("/cases", json={"user_id": "uh", "jurisdiction": "ES", "tax_period": "2025"})
-    case_id = created.json()["case_id"]
+    created = client.post("/cases", json={"user_id": "uh", "periodo_fiscal": "2025"})
+    case_id = created.json()["gemelo_id"]
 
     history = [
         {"role": "user", "content": "Tengo una empresa"},
@@ -92,8 +107,8 @@ def test_post_turn_forwards_chat_history_to_extractor() -> None:
 
 
 def test_post_turn_chat_history_defaults_to_empty() -> None:
-    created = client.post("/cases", json={"user_id": "uh2", "jurisdiction": "ES", "tax_period": "2025"})
-    case_id = created.json()["case_id"]
+    created = client.post("/cases", json={"user_id": "uh2", "periodo_fiscal": "2025"})
+    case_id = created.json()["gemelo_id"]
     # Backward compatible: callers may still omit chat_history entirely.
     turn = client.post(f"/cases/{case_id}/turn", json={"user_input": "Dudas de IRPF"})
     assert turn.status_code == 200
@@ -107,11 +122,11 @@ def test_not_found_case() -> None:
 def test_get_case_store_is_cached() -> None:
     from asistente.plataforma.api import api
 
-    api._build_case_store.cache_clear()
+    api._build_gemelo_store.cache_clear()
     try:
         assert api.get_case_store() is api.get_case_store()
     finally:
-        api._build_case_store.cache_clear()
+        api._build_gemelo_store.cache_clear()
 
 
 def test_get_fact_extractor_is_cached() -> None:

@@ -8,9 +8,9 @@ from typing import Any
 
 from asistente.nucleo.cerebro.herramientas import herramientas_del_cerebro
 from asistente.nucleo.consejo.servicio import CONVOCAR, herramienta_convocar, servicio_consejo
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.nucleo.proactive.store import NotificationStore
-from tests.agent.fakes import text_turn, tool_turn
+from tests.agent.fakes import text_turn, tool_turn, verdict
 from tests.cerebro.fakes import HIPOTECA, EspecialistaFalso, Grabador, cerebro, modulos
 from .fakes import caso
 
@@ -18,17 +18,17 @@ DECISION = "¿Me conviene amortizar la hipoteca o invertir en un fondo indexado?
 
 
 def _caso(db: str) -> Any:
-    case = SQLiteCaseStateStore(db).get_case("c1")
+    case = AlmacenGemelo(db).obtener("c1")
     assert case is not None
     return case
 
 
 def test_the_tool_is_offered_only_for_hard_decisions(db: str) -> None:
     case = _caso(db)
-    assert herramienta_convocar(case=case, consulta="¿Cuánto me ahorro si amortizo 10.000 €?") is None
-    assert herramienta_convocar(case=case, consulta="¿Me conviene la tarifa fija o la variable de la luz?") is None
-    assert herramienta_convocar(case=None, consulta=DECISION) is None
-    herramienta = herramienta_convocar(case=case, consulta=DECISION)
+    assert herramienta_convocar(gemelo=case, consulta="¿Cuánto me ahorro si amortizo 10.000 €?") is None
+    assert herramienta_convocar(gemelo=case, consulta="¿Me conviene la tarifa fija o la variable de la luz?") is None
+    assert herramienta_convocar(gemelo=None, consulta=DECISION) is None
+    herramienta = herramienta_convocar(gemelo=case, consulta=DECISION)
     assert herramienta is not None and herramienta.deteccion.dificil
     assert [spec.name for spec, _ in herramienta.herramientas] == [CONVOCAR]
     assert "Parece una decisión difícil" in herramienta.addendum and "{pista}" not in herramienta.addendum
@@ -36,7 +36,7 @@ def test_the_tool_is_offered_only_for_hard_decisions(db: str) -> None:
 
 def test_the_tool_never_runs_the_council_it_creates_a_pending_session(db: str) -> None:
     herramienta = herramienta_convocar(
-        case=_caso(db),
+        gemelo=_caso(db),
         consulta=DECISION,
         chat_history=[{"role": "user", "content": "Prefiero no quedarme sin ahorros."}],
     )
@@ -66,7 +66,7 @@ def test_the_tool_never_runs_the_council_it_creates_a_pending_session(db: str) -
 
 
 def test_when_the_user_asks_for_the_council_the_brains_statement_is_kept(db: str) -> None:
-    herramienta = herramienta_convocar(case=_caso(db), consulta="Consúltalo con el consejo")
+    herramienta = herramienta_convocar(gemelo=_caso(db), consulta="Consúltalo con el consejo")
     assert herramienta is not None and herramienta.deteccion.pedido_por_usuario
     _spec, ejecutar = herramienta.herramientas[0]
     ejecutar({"pregunta": "¿Aceptar la herencia del padre o renunciar a ella?", "motivo": "Lo ha pedido"})
@@ -80,7 +80,7 @@ def test_switched_off_no_tool(db: str, monkeypatch) -> None:
     from asistente.plataforma import settings
 
     monkeypatch.setattr(settings, "CONSEJO_ACTIVO", False)
-    assert herramienta_convocar(case=_caso(db), consulta=DECISION) is None
+    assert herramienta_convocar(gemelo=_caso(db), consulta=DECISION) is None
 
 
 def test_the_brains_toolbox_gets_it_on_a_hard_decision_only(db: str) -> None:
@@ -113,12 +113,20 @@ def test_a_brain_turn_proposes_the_council_and_the_answer_passes_the_figures_gat
     def respuesta() -> Any:
         nota = re.search(r"«([^»]+)»", sintesis.tool_results[-1].content)
         assert nota is not None
-        return text_turn(f"Según el especialista de Hipoteca, amortizar ahorra 6.400 € de intereses. {nota.group(1)}")
+        # Cited: the domain gates (0a6d6de) want every figure backed by its [F#].
+        (fid,) = hipoteca.contextos[0].turno.ledger.all()
+        return text_turn(
+            f"Según el especialista de Hipoteca, amortizar ahorra 6.400 € de intereses [{fid.fragment_id}]. "
+            f"{nota.group(1)}"
+        )
 
     convocar = tool_turn((CONVOCAR, {"pregunta": DECISION, "motivo": "Compromete los ahorros"}))
     sintesis.turns = [convocar, respuesta]  # type: ignore[list-item]  # a callable turn is evaluated when it is due
-    brain = cerebro(sintesis=sintesis, especialistas={"hipoteca": hipoteca}, modelo_intencion=False)
-    resultado = brain.run(DECISION, case=caso("c1", "u1"), modulos=modulos(HIPOTECA))
+    verificador = Grabador([], [verdict("respuesta", ("Amortizar ahorra 6.400 € de intereses", ["F1"], "respaldada"))])
+    brain = cerebro(
+        sintesis=sintesis, verificador=verificador, especialistas={"hipoteca": hipoteca}, modelo_intencion=False
+    )
+    resultado = brain.run(DECISION, gemelo=caso("c1", "u1"), modulos=modulos(HIPOTECA))
 
     herramientas = [t.name for t in sintesis.inicios[0]["tools"]]
     assert CONVOCAR in herramientas

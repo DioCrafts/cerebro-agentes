@@ -37,7 +37,7 @@ def evaluate(dataset_path: Path) -> dict:
             result = interpret_turn(
                 user_input=row["user_input"],
                 chat_history=row.get("chat_history", []),
-                current_case_state=None,
+                current_gemelo=None,
             )
 
             pred_intent = result.intent.value

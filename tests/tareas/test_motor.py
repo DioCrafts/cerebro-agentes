@@ -304,7 +304,7 @@ def test_consultations_wait_for_a_worker_with_a_model(entorno: Entorno) -> None:
 def test_a_deleted_case_takes_its_tasks_with_it(entorno: Entorno) -> None:
     motor, tarea = _plan(entorno, ACCION)
     servicio.aceptar(motor, tarea.id, fuente="boton")
-    assert entorno.casos.delete_case(tarea.case_id)
+    assert entorno.casos.borrar(tarea.case_id)
     with sqlite3.connect(entorno.db) as conn:
         for tabla in ("tareas", "tareas_historial", "tareas_senales"):
             assert conn.execute(f"SELECT COUNT(*) FROM {tabla} WHERE case_id = ?", (tarea.case_id,)).fetchone()[0] == 0

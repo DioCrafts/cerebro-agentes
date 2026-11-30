@@ -9,10 +9,10 @@ import sqlite3
 from fastapi.testclient import TestClient
 import pytest
 
-from asistente.nucleo.agent.agent import TaxAgent
 from asistente.nucleo.agent.verifier import Verifier
 from asistente.nucleo.cerebro.cerebro import Cerebro
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo import AlmacenGemelo
+from asistente.nucleo.modulos.ganchos import Ganchos, GanchosDocumentos, PuenteAmbito
 from asistente.nucleo.proactive.store import Notification, NotificationStore
 from asistente.plataforma import settings
 from asistente.plataforma.api.api import app, get_agent, get_case_store, get_notification_store
@@ -20,7 +20,7 @@ from asistente.plataforma.api.routers.auth import get_login_limiter
 from asistente.plataforma.auth.deps import get_auth_store
 from asistente.plataforma.auth.ratelimit import LoginRateLimiter
 from asistente.plataforma.auth.store import AuthStore
-from tests.agent.fakes import FakeSearcher, ScriptedProvider, corpus, text_turn, tool_turn, verdict
+from tests.agent.fakes import ScriptedProvider, text_turn, tool_turn, verdict
 from .fakes import Llamadas, agua, aviso, instalar, seguros
 
 PASSWORD = "una-clave-larga-1"
@@ -32,7 +32,7 @@ class Env:
     client: TestClient
     db_path: str
     auth: AuthStore
-    cases: SQLiteCaseStateStore
+    cases: AlmacenGemelo
     notifications: NotificationStore
     llamadas: Llamadas
 
@@ -43,9 +43,9 @@ class Env:
         return {"Authorization": f"Bearer {body['token']}", "_user_id": body["user"]["id"]}
 
     def new_case(self, headers: dict) -> str:
-        response = self.client.post("/cases", json={"user_id": "x", "tax_period": "2026"}, headers=headers)
+        response = self.client.post("/cases", json={"user_id": "x", "periodo_fiscal": "2026"}, headers=headers)
         assert response.status_code == 200, response.text
-        return response.json()["case_id"]
+        return response.json()["gemelo_id"]
 
 
 @pytest.fixture
@@ -67,14 +67,15 @@ def env(tmp_path, monkeypatch) -> Iterator[Env]:
         llamadas.registro.append(("leer_documento", {"filename": filename, "data": data.decode()}, None))
         return {"campos": [{"campo": "x", "valor": "3", "evidencia": "personas: 3"}], "avisos": []}
 
-    modulo_agua.leer_documento = leer_documento  # type: ignore[attr-defined]
-    modulo_agua.herramienta_de_documento = "agua_anotar"  # type: ignore[attr-defined]
+    modulo_agua.ganchos = Ganchos(  # type: ignore[attr-defined]
+        documentos=GanchosDocumentos(leer=leer_documento, herramienta_destino="agua_anotar")
+    )
     instalar(modulo_agua, seguros(llamadas))
     environment = Env(
         client=TestClient(app),
         db_path=db_path,
         auth=AuthStore(db_path),
-        cases=SQLiteCaseStateStore(db_path),
+        cases=AlmacenGemelo(db_path),
         notifications=NotificationStore(db_path),
         llamadas=llamadas,
     )
@@ -106,8 +107,10 @@ def test_modules_are_listed_off_by_default_and_switched_per_user(env: Env) -> No
     ana, luis = env.register("ana@example.com"), env.register("luis@example.com")
     assert env.client.get("/modulos").status_code == 401
     modulos = _modulos(env, ana)
-    assert list(modulos) == ["fiscal", "agua", "seguros"]
-    assert modulos["fiscal"]["activo"] and modulos["fiscal"]["obligatorio"]
+    # Since 0a6d6de the tax module is a peer: on by default (MODULOS_ACTIVOS_POR_DEFECTO) but not always on, and
+    # the registry orders the modules by key.
+    assert list(modulos) == ["agua", "fiscal", "seguros"]
+    assert modulos["fiscal"]["activo"] and not modulos["fiscal"]["obligatorio"]
     assert not modulos["agua"]["activo"] and not modulos["agua"]["elegido"]
     hechos = {h["nombre"]: h for h in modulos["agua"]["hechos"]}
     assert hechos["agua_lecturas"]["tipo"] == "json" and modulos["seguros"]["hechos"][0]["sensible"] is True
@@ -117,7 +120,6 @@ def test_modules_are_listed_off_by_default_and_switched_per_user(env: Env) -> No
     assert response.status_code == 200
     assert {m["clave"]: m["activo"] for m in response.json()["modulos"]}["agua"] is True
     assert _modulos(env, luis)["agua"]["activo"] is False  # per user
-    assert env.client.put("/me/modulos/fiscal", json={"activo": False}, headers=ana).status_code == 409
     assert env.client.put("/me/modulos/nada", json={"activo": True}, headers=ana).status_code == 404
     assert (
         env.client.put("/me/modulos/agua", json={"activo": True, "borrar_datos": True}, headers=ana).status_code == 422
@@ -128,7 +130,7 @@ def test_modules_are_listed_off_by_default_and_switched_per_user(env: Env) -> No
 def test_operator_can_switch_a_module_off_for_everyone(env: Env, monkeypatch) -> None:
     ana = env.register("ana@example.com")
     monkeypatch.setattr(settings, "MODULOS_DESACTIVADOS", "seguros")
-    assert list(_modulos(env, ana)) == ["fiscal", "agua"]
+    assert list(_modulos(env, ana)) == ["agua", "fiscal"]
     assert env.client.put("/me/modulos/seguros", json={"activo": True}, headers=ana).status_code == 404
 
 
@@ -151,7 +153,11 @@ def test_module_facts_are_validated_and_only_for_active_modules(env: Env) -> Non
     ok = put("agua_lecturas", '[{"mes": "2026-02", "m3": 9}]')
     assert ok.status_code == 200
     facts = {f["name"]: f["value"] for f in ok.json()["facts"]}
-    assert facts == {"agua_personas": 3.0, "agua_lecturas": '[{"m3":9.0,"mes":"2026-02"}]'}
+    assert facts == {
+        "periodo_fiscal": "2026",  # written by POST /cases
+        "agua_personas": 3.0,
+        "agua_lecturas": '[{"m3":9.0,"mes":"2026-02"}]',
+    }
     assert put("seguros_nada", 1).status_code == 404
     # Tax facts work exactly as before.
     assert put("edad", 40).status_code == 200
@@ -164,7 +170,6 @@ def _cerebro(*, especialista: ScriptedProvider, sintesis: ScriptedProvider) -> C
     """The brain with the production household specialists (the water module's runs on ``especialista``) and
     the intent by rules only."""
     return Cerebro(
-        asesor=TaxAgent(provider=ScriptedProvider([]), searcher=FakeSearcher(corpus())),
         proveedor=sintesis,
         verificador=Verifier(ScriptedProvider([], [verdict("respuesta")])),
         proveedores={"cerebro": sintesis, "especialista:agua": especialista},
@@ -209,7 +214,7 @@ def test_pending_actions_run_only_after_the_owner_confirms_once(env: Env) -> Non
     assert env.llamadas.nombres() == ["agua_cambiar_tarifa"]
     assert env.client.post(f"/acciones/{accion['id']}/confirmar", headers=ana).status_code == 409
     assert env.llamadas.nombres() == ["agua_cambiar_tarifa"]  # at most once
-    events = [e["event_type"] for e in env.cases.list_audit_events(case_id)]
+    events = [e["event_type"] for e in env.cases.listar_auditoria(case_id)]
     assert "accion_confirmada" in events
 
 
@@ -254,8 +259,8 @@ def test_inbox_switching_off_and_erasing_a_module(env: Env) -> None:
     assert response.status_code == 200
     assert _de_modulos(env, case_id) == []
     case = env.client.get(f"/cases/{case_id}", headers=ana).json()
-    assert case["facts"] == []
-    dump = str(env.cases.list_audit_events(case_id))
+    assert [f["name"] for f in case["facts"]] == ["periodo_fiscal"]  # only the one POST /cases wrote
+    dump = str(env.cases.listar_auditoria(case_id))
     assert "module_data_erased" in dump and "'value': 4" not in dump
 
 
@@ -266,7 +271,7 @@ def test_deleting_a_module_fact_redacts_it_and_drops_its_notices(env: Env) -> No
     env.client.put(f"/cases/{case_id}/facts/agua_compania", json={"value": "aguas del sur"}, headers=ana)
     env.client.post(f"/cases/{case_id}/proactive/run", headers=ana)
     assert env.client.delete(f"/cases/{case_id}/facts/agua_compania", headers=ana).status_code == 200
-    events = env.cases.list_audit_events(case_id)
+    events = env.cases.listar_auditoria(case_id)
     assert "AGUAS DEL SUR" not in str(events)
     assert events[-1]["module_notices_removed"] == 1 and _de_modulos(env, case_id) == []
 
@@ -378,7 +383,7 @@ def test_an_uploaded_file_goes_straight_to_the_tool_and_never_to_the_audit(env: 
     assert done.status_code == 200
     nombre, argumentos, _contexto = env.llamadas.registro[-1]
     assert nombre == "agua_consumo" and argumentos == {"contenido": secreto}
-    events = env.cases.list_audit_events(case_id)
+    events = env.cases.listar_auditoria(case_id)
     assert events[-1]["argumentos_recibidos"] == ["contenido"] and secreto not in str(events)
 
 
@@ -396,6 +401,10 @@ def test_a_module_proposes_a_tax_fact_and_only_the_user_writes_it(env: Env, monk
         descripcion="Préstamo.",
         instrucciones="Préstamo.",
         hechos=(HechoModulo("hipoteca_prestamo", "json", "Préstamo", "Datos del préstamo"),),
+    )
+    # The bridge is declared in the module's v2 hooks (the v1 adapter that found it by key is gone since 0a6d6de).
+    hipoteca.ganchos = Ganchos(  # type: ignore[attr-defined]
+        puentes=(PuenteAmbito(destino="fiscal", proponer=puentes.proponer_vivienda_pre2013),)
     )
     instalar(hipoteca)
     vistos: list = []

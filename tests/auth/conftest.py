@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from fastapi.testclient import TestClient
 import pytest
 
-from asistente.nucleo.decision.state_store_sqlite import SQLiteCaseStateStore
+from asistente.nucleo.gemelo import AlmacenGemelo
 from asistente.nucleo.proactive.store import NotificationStore
 from asistente.plataforma import settings
 from asistente.plataforma.api.api import app, get_case_store, get_notification_store
@@ -30,7 +30,7 @@ class Env:
     client: TestClient
     db_path: str
     auth: AuthStore
-    cases: SQLiteCaseStateStore
+    cases: AlmacenGemelo
     notifications: NotificationStore
     limiter: LoginRateLimiter
 
@@ -44,10 +44,10 @@ class Env:
 
     def new_case(self, headers: dict) -> str:
         response = self.client.post(
-            "/cases", json={"user_id": "lo-que-diga-el-cliente", "tax_period": "2025"}, headers=headers
+            "/cases", json={"user_id": "lo-que-diga-el-cliente", "periodo_fiscal": "2025"}, headers=headers
         )
         assert response.status_code == 200, response.text
-        return response.json()["case_id"]
+        return response.json()["gemelo_id"]
 
 
 @pytest.fixture
@@ -60,7 +60,7 @@ def env(tmp_path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Env]:
         client=TestClient(app),
         db_path=db_path,
         auth=AuthStore(db_path),
-        cases=SQLiteCaseStateStore(db_path),
+        cases=AlmacenGemelo(db_path),
         notifications=NotificationStore(db_path),
         limiter=LoginRateLimiter(3, 900),
     )

@@ -40,8 +40,10 @@ def configurada(investigador: Investigador, registro_propio: None) -> Investigad
 
 def test_the_capability_meets_the_contract_and_has_no_write_operation() -> None:
     assert problemas_de(capacidad.CAPACIDAD, paquete="investigacion") == []
+    # ``investigar_iterativo`` (multi-hop research) was added in 0a6d6de: a read of third-party data too.
     assert [(op.clave, op.efecto, op.datos_de_terceros) for op in capacidad.CAPACIDAD.operaciones] == [
-        ("investigar", "lectura", True)
+        ("investigar", "lectura", True),
+        ("investigar_iterativo", "lectura", True),
     ]
 
 

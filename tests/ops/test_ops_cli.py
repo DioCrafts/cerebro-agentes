@@ -165,7 +165,7 @@ def test_doctor_reports_problems_through_the_channels_and_exits_one(env) -> None
     assert payload["problemas"][1].startswith("run-daily: la última ejecución correcta fue hace 50 h")
     assert payload["avisado_por"] == ["sano"] and payload["errores_de_envio"] == 1
     ((asunto, cuerpo),) = sano.enviados
-    assert asunto == ASUNTO_DOCTOR == "HaciendaGPT: tarea programada con problemas"
+    assert asunto == ASUNTO_DOCTOR == "Asistente: tarea programada con problemas"
     assert cuerpo == "".join(f"- {problema}\n" for problema in payload["problemas"])
 
 

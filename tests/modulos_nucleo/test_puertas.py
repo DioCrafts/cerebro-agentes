@@ -396,7 +396,7 @@ def test_el_especialista_del_chat_retiene_una_lectura_que_escribe_tras_leer_un_c
     from asistente.nucleo.cerebro.colaboracion import modulos as colaboracion
 
     escritos: list[Any] = []
-    expediente = SimpleNamespace(case=SimpleNamespace(case_id="c1"), actualizar=escritos.append)
+    expediente = SimpleNamespace(gemelo=SimpleNamespace(gemelo_id="c1"), actualizar=escritos.append)
     turno = SimpleNamespace(
         expediente=expediente,
         hoy=HOY,
@@ -406,7 +406,7 @@ def test_el_especialista_del_chat_retiene_una_lectura_que_escribe_tras_leer_un_c
         mensajes_usuario=(),
         memoria=SimpleNamespace(recuerdos=()),
     )
-    monkeypatch.setattr(colaboracion, "perfil_de", lambda case: {})
+    monkeypatch.setattr(colaboracion, "perfil_de", lambda gemelo: {})
     contexto = SimpleNamespace(turno=turno, pizarra=SimpleNamespace(cancelada=False), encargo=SimpleNamespace(id="e1"))
     caja = _Caja(SimpleNamespace(modulo=h.modulo()), contexto, [])  # type: ignore[arg-type]
     caja.execute(_llamada("agua_anotar", x=2))
@@ -424,7 +424,7 @@ def test_el_especialista_de_una_tarea_no_blanquea_una_cifra_inventada() -> None:
     (calculadora,) = herramientas_de_modulo("agua")
     modulo = ModuloBase(clave="agua", nombre="Agua", descripcion="Agua.", instrucciones="", herramientas=(calculadora,))
     coordinador = Coordinador(provider=None, ledger=EvidenceLedger(), modulos=[modulo], emit=lambda *a, **k: None)  # type: ignore[arg-type]
-    coordinador.vincular(SimpleNamespace(case=SimpleNamespace(case_id="c1", facts=[]), case_changed=False))  # type: ignore[arg-type]
+    coordinador.vincular(SimpleNamespace(gemelo=SimpleNamespace(gemelo_id="c1", facts=[]), gemelo_changed=False))  # type: ignore[arg-type]
     coordinador.procedencia = ProcedenciaCifras(textos_usuario=["¿Cuánto pago al año si son 30 € al mes?"])
     caja = ModuleToolbox(coordinador, modulo)
     paso = {"nombre": "r", "concepto": "anual", "operacion": "multiplicar", "decimales": 2}
@@ -482,6 +482,12 @@ OTROS_EJECUTAR: dict[tuple[str, str], str] = {
     ("asistente/capacidades/investigacion/tareas.py", "super()"): "a capability's operation runner",
     ("asistente/capacidades/navegador/tareas.py", "ejecutor"): "a browser script runner",
     ("asistente/capacidades/peticion.py", "op"): "a capability operation, inside pedir()'s own gates",
+    ("asistente/capacidades/ordenador_local/modulo.py", "ops[operacion]"): (
+        "a capability operation, inside the module tool that the gates already run"
+    ),
+    ("asistente/capacidades/ordenador_local/modulo.py", "ops['preparar_edicion']"): (
+        "a capability operation, inside the module tool that the gates already run"
+    ),
     ("asistente/capacidades/registro.py", "op"): "a capability operation (registry validation)",
     ("asistente/nucleo/cerebro/cerebro.py", "turno.despachador"): "the brain's dispatcher",
     ("asistente/nucleo/consejo/expediente.py", "despachador"): "the council's dispatcher",
