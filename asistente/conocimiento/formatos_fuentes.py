@@ -184,7 +184,7 @@ def _registrar_boe() -> None:
             canarios=_canarios_documento_xml,
             recortar=_recortar_xml,
             codigo=(
-                "asistente/nucleo/proactive/novedades.py (leer_analisis), asistente/conocimiento/vigencia_normas.py "
+                "asistente/nucleo/proactive/novedades.py (leer_analisis), asistente/conocimiento/grafo_bitemporal.py "
                 "(estado_desde_xml), asistente/conocimiento/formatos_boe.py"
             ),
         )

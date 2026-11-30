@@ -41,7 +41,7 @@ from asistente.ambitos.fiscal.calculo.params import (
     load_params,
     normalizar_comunidad,
 )
-from asistente.conocimiento.vigencia_normas import estado_de
+from asistente.conocimiento.grafo_bitemporal import estado_bitemporal_de
 
 CENT = Decimal("0.01")
 ZERO = Decimal(0)
@@ -1121,7 +1121,7 @@ def _alquiler_vivienda_reducido(inp: IRPFInput, p: IRPFParams, t: _Trace) -> Dec
         )
         return neto
     nuevo = ra.regimen_2026
-    vigencia = estado_de(nuevo.fuente.condicionada_a) if nuevo is not None else None
+    vigencia = estado_bitemporal_de(nuevo.fuente.condicionada_a) if nuevo is not None else None
     if nuevo is not None and inp.arrendamiento_fecha_contrato > nuevo.contratos_posteriores_a and vigencia is not None:
         if vigencia.estado == "derogada":
             # The wording the decree-law gave to art. 23.2 is gone: the previous one applies.
@@ -1542,7 +1542,7 @@ def calcular_irpf(inp: IRPFInput, params: IRPFParams | None = None) -> IRPFResul
     # Rent of the main home (art. 68.6): borne by the state tax alone (art. 67.1.a).
     solo_estatal = ZERO
     av = p.alquiler_vivienda_habitual
-    vigencia_av = estado_de(av.fuente.condicionada_a) if av is not None else None
+    vigencia_av = estado_bitemporal_de(av.fuente.condicionada_a) if av is not None else None
     if (
         av is not None
         and inp.alquiler_vivienda_habitual

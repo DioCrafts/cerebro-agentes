@@ -2,15 +2,15 @@
 
 Aplicación de una página en React 19, TypeScript y Vite. Habla con la API de FastAPI bajo `/api`: en desarrollo, Vite reenvía `/api/*` a `http://127.0.0.1:8000` (cámbialo con `VITE_API_PROXY`); en producción lo hace Caddy (`docs/despliegue/Caddyfile`). Es instalable como PWA: el service worker sale de `pwa/sw.js` al compilar.
 
-Necesita Node 22.12 o posterior.
+Necesita Node 24 LTS o posterior.
 
 ```bash
 npm ci
 npm run dev         # http://localhost:5173
-npm run typecheck   # tsc -b
-npm run lint        # eslint con reglas que usan tipos y jsx-a11y
+npm run typecheck   # tsc --noEmit (TypeScript 7 nativo)
+npm run lint        # oxlint --type-aware (reglas con tipos TS 7, jsx-a11y y ui/solo-tokens)
 npm test            # vitest (jsdom + Testing Library)
-npm run build       # dist/
+npm run build       # tsc -b && vite build -> dist/
 npm run tipos       # src/api/esquema.d.ts a partir de openapi.json
 ```
 

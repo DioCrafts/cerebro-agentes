@@ -54,4 +54,4 @@ export const soloTokens = {
   },
 }
 
-export default { rules: { 'solo-tokens': soloTokens } }
+export default { meta: { name: 'ui' }, rules: { 'solo-tokens': soloTokens } }

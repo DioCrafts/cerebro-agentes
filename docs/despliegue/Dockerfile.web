@@ -4,15 +4,15 @@
 #   docker build -f docs/despliegue/Dockerfile.web -t haciendagpt-web .
 #
 # Imágenes fijadas a una versión exacta. Para fijarlas además por digest (recomendado en producción):
-#   docker buildx imagetools inspect node:22.20.0-slim     → FROM node:22.20.0-slim@sha256:…
-FROM node:22.20.0-slim AS compilacion
+#   docker buildx imagetools inspect node:24.22.3-slim     → FROM node:24.22.3-slim@sha256:…
+FROM node:24.22.3-slim AS compilacion
 WORKDIR /app
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
-FROM caddy:2.10.2-alpine
+FROM caddy:2.11.9-alpine
 # Sin root: un usuario propio dueño de los datos de Caddy (certificados) y sin la capacidad de fichero
 # cap_net_bind_service del binario (con no-new-privileges y cap_drop: ALL, exec fallaría con ella).
 # Los puertos 80/443 se abren gracias al sysctl net.ipv4.ip_unprivileged_port_start de docker-compose.yml.

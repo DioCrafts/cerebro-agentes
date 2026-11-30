@@ -70,6 +70,7 @@ def fragmentos_de(norma: Norma, ruta: str, *, estrategia: str = _ESTRATEGIA) -> 
                 "norma_id": norma.boe_id,
                 "bloque_id": bloque.bloque_id,
                 "vigente_desde": version.vigente_desde,
+                "cabecera_contextual": trozo.cabecera_contextual,
                 "_strategy_id": estrategia,
             }
             if norma.sigla:

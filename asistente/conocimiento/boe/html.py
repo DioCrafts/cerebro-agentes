@@ -46,8 +46,16 @@ _TIPOS_POR_ID = {"no": "nota_inicial", "preambulo": "preambulo", "firma": "firma
 
 
 def es_html_consolidado(cabecera: bytes) -> bool:
-    """Whether the first bytes look like the consolidated page of a BOE law (cheap probe, no parsing)."""
-    return b"<title>BOE-" in cabecera and (b"act.php" in cabecera or b"Legislaci" in cabecera or b"<html" in cabecera)
+    """Whether the first bytes look like a structural BOE HTML page (consolidated ``act.php`` or ``doc.php``)."""
+    tiene_boe = b"<title>BOE-" in cabecera or b"boe.es" in cabecera
+    tiene_estructura = (
+        b"act.php" in cabecera
+        or b"Legislaci" in cabecera
+        or b'class="articulo"' in cabecera
+        or b'class="bloque"' in cabecera
+        or b"<html" in cabecera
+    )
+    return tiene_boe and tiene_estructura
 
 
 def _iso(m: re.Match[str] | None) -> str | None:
@@ -150,7 +158,12 @@ def leer_norma_html(
     if not divs:
         divs = raiz.xpath('//div[contains(concat(" ", @class, " "), " bloque ")][@id]')
     if not divs:
-        raise ValueError(f"{boe_id}: no es la página consolidada de una norma del BOE.")
+        # Support BOE HTML documents structured with [id^="art"] containers or flat h4.titulo/h4.capitulo/h5.articulo tags
+        divs = raiz.xpath('//*[@id and (starts-with(@id, "art") or starts-with(@id, "a"))][.//h5 or self::div or self::section]')
+    if not divs:
+        divs = _sintetizar_bloques_desde_encabezados(raiz)
+    if not divs:
+        raise ValueError(f"{boe_id}: no contiene estructura semántica reconocible del BOE.")
 
     if not titulo:
         cabecera = raiz.xpath('//h3[contains(@class, "documento-tit")]')
@@ -209,6 +222,44 @@ def leer_norma_html(
             )
         )
     return Norma(boe_id=boe_id, bloques=tuple(bloques), titulo=titulo, sigla=sigla, actualizada=actualizada)
+
+
+def _sintetizar_bloques_desde_encabezados(raiz: Any) -> list[Any]:
+    """Group flat ``doc.php`` BOE HTML streams (``h4.titulo*``, ``h4.capitulo*``, ``h5.articulo``, ``p``) into
+    synthetic ``<div class="bloque" id="…">`` nodes in memory so ``leer_norma_html`` handles them without Docling."""
+    from lxml import etree
+
+    contenedor = raiz.xpath('//div[@id="textoxslt"]')
+    cuerpo = contenedor[0] if contenedor else raiz.find(".//body")
+    if cuerpo is None:
+        return []
+    nodos_articulo = cuerpo.xpath('.//h5[contains(@class, "articulo")]')
+    if not nodos_articulo:
+        return []
+
+    bloques_sinteticos: list[Any] = []
+    actual: Any | None = None
+    contador = 0
+    for elem in cuerpo:
+        if not isinstance(elem.tag, str):
+            continue
+        clase = _clases(elem)
+        if elem.tag == "h4" and any(clase.startswith(p) for p in ("libro", "titulo", "capitulo", "seccion", "subseccion")):
+            contador += 1
+            actual = etree.Element("div", attrib={"class": "bloque", "id": elem.get("id") or f"enc_{contador}"})
+            actual.append(elem)
+            bloques_sinteticos.append(actual)
+            actual = None
+        elif elem.tag == "h5" and "articulo" in clase:
+            contador += 1
+            num = numero_de_articulo(_texto_de(elem))
+            bid = elem.get("id") or (f"a{num.replace(' ', '')}" if num else f"precepto_{contador}")
+            actual = etree.Element("div", attrib={"class": "bloque", "id": bid})
+            actual.append(elem)
+            bloques_sinteticos.append(actual)
+        elif actual is not None and elem.tag in ("p", "table", "blockquote", "form"):
+            actual.append(elem)
+    return bloques_sinteticos
 
 
 __all__ = ["es_html_consolidado", "leer_norma_html"]

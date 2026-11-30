@@ -69,6 +69,7 @@ from asistente.nucleo.cerebro.colaboracion.cifras import (
     unicas,
     unidades_compatibles,
 )
+from asistente.nucleo.cerebro.colaboracion.procedencia import TOKEN_CIFRA_RE
 from asistente.nucleo.cerebro.contrato import (
     AtribucionCifra,
     Cifra,
@@ -425,13 +426,48 @@ def revisar_cifras(
                 ),
             )
 
-    texto_plano = plano(respuesta)
-    frases = _frases(respuesta)
-    pistas = _pistas(respuesta, nombres)
-    del_usuario = [n for texto in textos_usuario for n in numeros_de(texto)]
-    en_fragmento: dict[str, list[Numero]] = {}
+    por_id_cifra: dict[str, Cifra] = {c.id_cifra: c for c in cifras if c.id_cifra}
     atribuciones: list[AtribucionCifra] = []
     ignorados: list[str] = []
+
+    def atribuir(atribucion: AtribucionCifra) -> None:
+        if atribucion not in atribuciones:
+            atribuciones.append(atribucion)
+
+    for m_tok in TOKEN_CIFRA_RE.finditer(respuesta):
+        cid_tok = m_tok.group(1)
+        cifra_tok = por_id_cifra.get(cid_tok)
+        if cifra_tok is None:
+            _violacion(
+                violaciones,
+                vistas,
+                Violacion(
+                    tipo="token_cifra_inexistente",
+                    literal=m_tok.group(0),
+                    detalle=f"El token {m_tok.group(0)} no existe en el grafo de procedencia de este turno.",
+                ),
+            )
+        else:
+            atribuir(
+                AtribucionCifra(
+                    literal=cifra_tok.literal or formatear_valor(cifra_tok.valor, cifra_tok.unidad),
+                    valor=cifra_tok.valor,
+                    cifra_id=cifra_tok.id,
+                    id_cifra=cifra_tok.id_cifra,
+                    formula=cifra_tok.formula,
+                    casilla_aeat=cifra_tok.casilla_aeat,
+                    articulo_boe=cifra_tok.articulo_boe,
+                    especialista=cifra_tok.especialista,
+                    fragment_id=cifra_tok.fragment_id,
+                )
+            )
+
+    respuesta_escaneable = TOKEN_CIFRA_RE.sub(lambda m: " " * len(m.group(0)), respuesta)
+    texto_plano = plano(respuesta_escaneable)
+    frases = _frases(respuesta_escaneable)
+    pistas = _pistas(respuesta_escaneable, nombres)
+    del_usuario = [n for texto in textos_usuario for n in numeros_de(texto)]
+    en_fragmento: dict[str, list[Numero]] = {}
     sin_origen: list[Numero] = []
     sin_cita: list[Numero] = []  # unmatched numbers of sentences without citations: the second pass of rule 4
 
@@ -439,20 +475,16 @@ def revisar_cifras(
         for frase in frases:
             if frase[0] <= numero.inicio < frase[1]:
                 return frase
-        return (0, len(respuesta))
+        return (0, len(respuesta_escaneable))
 
-    def atribuir(atribucion: AtribucionCifra) -> None:
-        if atribucion not in atribuciones:
-            atribuciones.append(atribucion)
-
-    for numero in escanear(respuesta):
+    for numero in escanear(respuesta_escaneable):
         if not numero.es_cifra or numero.valor is None:
             etiqueta = f"{numero.literal} ({numero.motivo})"
             if etiqueta not in ignorados:
                 ignorados.append(etiqueta)
             continue
         frase = frase_de(numero)
-        citados = extract_cited_ids(respuesta[frase[0] : frase[1]])
+        citados = extract_cited_ids(respuesta_escaneable[frase[0] : frase[1]])
         candidatas = [c for c in cifras if unidades_compatibles(numero.unidad, c.unidad) and coincide(numero, c.valor)]
         atribuido = _atribuido(numero, frase, pistas, texto_plano)
         if candidatas:
@@ -477,6 +509,10 @@ def revisar_cifras(
                     literal=numero.literal,
                     valor=numero.valor,
                     cifra_id=elegida.id,
+                    id_cifra=elegida.id_cifra,
+                    formula=elegida.formula,
+                    casilla_aeat=elegida.casilla_aeat,
+                    articulo_boe=elegida.articulo_boe,
                     especialista=elegida.especialista,
                     fragment_id=elegida.fragment_id,
                 )
@@ -612,12 +648,16 @@ _QUE_HACER: dict[str, str] = {
     ),
     "cifra_mal_atribuida": "Atribuye cada cifra al especialista que la calculó, según las tablas de los informes.",
     "cita_inexistente": "Cita solo los fragmentos [F#] que aparecen en los informes.",
+    "token_cifra_inexistente": "Usa únicamente tokens {{cifra:<id_cifra>}} listados en <grafo_procedencia_cifras>.",
+    "cifra_no_tokenizada": "Reemplaza cualquier importe calculado escrito a mano por su token {{cifra:<id_cifra>}}.",
 }
 _TITULOS: dict[str, str] = {
     "suma_no_combinada": "Cifras combinadas sin herramienta",
     "cifra_sin_origen": "Cifras sin origen",
     "cifra_mal_atribuida": "Cifras atribuidas a quien no es",
     "cita_inexistente": "Citas que no existen",
+    "token_cifra_inexistente": "Tokens de procedencia inexistentes",
+    "cifra_no_tokenizada": "Cifras calculadas sin token de procedencia",
 }
 
 
@@ -628,7 +668,14 @@ def mensaje_de_revision(resultado: ResultadoPuerta) -> str:
     lineas = [
         "La comprobación de cifras ha encontrado problemas en tu respuesta. Corrígelos antes de enviarla:",
     ]
-    for tipo in ("suma_no_combinada", "cifra_sin_origen", "cifra_mal_atribuida", "cita_inexistente"):
+    for tipo in (
+        "token_cifra_inexistente",
+        "cifra_no_tokenizada",
+        "suma_no_combinada",
+        "cifra_sin_origen",
+        "cifra_mal_atribuida",
+        "cita_inexistente",
+    ):
         del_tipo = [v for v in resultado.violaciones if v.tipo == tipo]
         if not del_tipo:
             continue

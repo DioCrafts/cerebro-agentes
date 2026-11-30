@@ -36,7 +36,7 @@ from asistente.nucleo.agent.agent import AgentResult
 from asistente.nucleo.agent.providers.base import LLMProvider
 from asistente.nucleo.agent.search import CorpusSearcher
 from asistente.nucleo.agent.verifier import Verifier
-from asistente.nucleo.evals.agent_eval import ExcludingSearcher
+from asistente.nucleo.evals.inspector_suite import ExcludingSearcher
 from asistente.nucleo.evaluacion.cifras import SinCorpus, caso_desde_expediente
 from asistente.nucleo.evaluacion.ejecutores import (
     ejecutar_cerebro,

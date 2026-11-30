@@ -90,6 +90,7 @@ def install_default_strategies() -> None:
     from asistente.conocimiento.processor.strategies.boe import BoeConsolidadoStrategy
     from asistente.conocimiento.processor.strategies.boe_bloques import BoeBloquesStrategy
     from asistente.conocimiento.processor.strategies.default import DefaultDoclingStrategy
+    from asistente.conocimiento.processor.strategies.dgt import DgtConsultaStrategy
 
     with _REGISTRY_LOCK:
         present = {s.strategy_id for s in _REGISTRY}
@@ -99,6 +100,8 @@ def install_default_strategies() -> None:
             register(BoeBloquesStrategy())
         if BoeConsolidadoStrategy.strategy_id not in present:
             register(BoeConsolidadoStrategy())
+        if DgtConsultaStrategy.strategy_id not in present:
+            register(DgtConsultaStrategy())
         if DefaultDoclingStrategy.strategy_id not in present:
             register(DefaultDoclingStrategy())
 

@@ -11,10 +11,22 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from decimal import Decimal
+
 from asistente.capacidades.contrato import ContextoPeticion, ResultadoCapacidad
+from asistente.capacidades.documentos.exportador_aeat import (
+    exportar_fichero_boe_modelo_100,
+    exportar_fichero_boe_modelo_130,
+    exportar_fichero_boe_modelo_303,
+)
 
 ORIGENES_LISTA = ("caducidades:pasaporte", "caducidades:dni", "renta")
-MODELOS_BORRADOR = ("solicitud_cambio_comercializadora",)
+MODELOS_BORRADOR = (
+    "solicitud_cambio_comercializadora",
+    "modelo_100_boe",
+    "modelo_130_boe",
+    "modelo_303_boe",
+)
 
 # The income tax checklist: (fact names that make the item relevant, item). Orientative, said so: it is a
 # list of papers the user's own data point to, not a legal list of requirements.
@@ -91,8 +103,43 @@ def lista_de_comprobacion(args: Mapping[str, Any], ctx: ContextoPeticion) -> Res
 
 
 def borrador(args: Mapping[str, Any], ctx: ContextoPeticion) -> ResultadoCapacidad:
-    del args  # one model today: the closed enum is checked by the input schema and the plan gate
-    cups = (ctx.perfil or {}).get("luz_cups")
+    modelo = str(args.get("modelo") or "solicitud_cambio_comercializadora")
+    perfil = ctx.perfil or {}
+    nif = str(perfil.get("nif") or "00000000T")
+    ejercicio = int(perfil.get("ejercicio") or 2025)
+    if modelo == "modelo_100_boe":
+        fichero = exportar_fichero_boe_modelo_100(
+            ejercicio=ejercicio,
+            nif=nif,
+            casillas={"0003": Decimal(str(perfil.get("rendimiento_trabajo_bruto") or 0)), "0670": Decimal(str(perfil.get("cuota_diferencial") or 0))},
+        )
+        return ResultadoCapacidad(
+            resumen="Fichero oficial BOE Modelo 100 generado para pre-declaración Renta WEB (pendiente de revisión).",
+            borrador=fichero,
+        )
+    if modelo == "modelo_130_boe":
+        fichero = exportar_fichero_boe_modelo_130(
+            ejercicio=ejercicio,
+            trimestre=int(perfil.get("trimestre") or 4),
+            nif=nif,
+            casillas={"01": Decimal(str(perfil.get("actividad_ingresos_integros") or 0)), "19": Decimal(str(perfil.get("resultado_130") or 0))},
+        )
+        return ResultadoCapacidad(
+            resumen="Fichero oficial BOE Modelo 130 generado para Sede AEAT (pendiente de revisión).",
+            borrador=fichero,
+        )
+    if modelo == "modelo_303_boe":
+        fichero = exportar_fichero_boe_modelo_303(
+            ejercicio=ejercicio,
+            trimestre=int(perfil.get("trimestre") or 4),
+            nif=nif,
+            casillas={"01": Decimal(str(perfil.get("base_iva") or 0)), "71": Decimal(str(perfil.get("resultado_303") or 0))},
+        )
+        return ResultadoCapacidad(
+            resumen="Fichero oficial BOE Modelo 303 generado para Sede AEAT (pendiente de revisión).",
+            borrador=fichero,
+        )
+    cups = perfil.get("luz_cups")
     texto = (
         "BORRADOR — revísalo y envíalo tú a la comercializadora que elijas; el asistente no lo envía.\n\n"
         "Asunto: Solicitud de contratación del suministro eléctrico\n\n"

@@ -34,7 +34,7 @@ class Fuente(_Model):
     verificado: bool
     nota: str | None = None
     # BOE id of a decree-law this parameter exists only because of: if Congress
-    # repeals it, the parameter goes too (see asistente.conocimiento.vigencia_normas).
+    # repeals it, the parameter goes too (see asistente.conocimiento.grafo_bitemporal).
     condicionada_a: str | None = None
     # Date (AAAAMMDD) of the superseded wording this was read from, when it is not the
     # current text: https://www.boe.es/buscar/act.php?id=<id>&tn=1&p=<date>.

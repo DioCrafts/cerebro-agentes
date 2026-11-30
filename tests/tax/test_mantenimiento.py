@@ -12,10 +12,15 @@ import pytest
 
 from asistente.ambitos.fiscal.calculo.irpf import IRPFInput, calcular_irpf
 from asistente.ambitos.fiscal.calculo.params import DATA_DIR, IRPFParams, load_params
-from asistente.conocimiento import vigencia_normas
+from asistente.conocimiento import grafo_bitemporal
+from asistente.conocimiento.grafo_bitemporal import (
+    EstadoNorma,
+    estado_bitemporal_de,
+    estado_desde_xml,
+    guardar_estados_bitemporales,
+)
 from asistente.conocimiento.rollover import preparar_ejercicio
 from asistente.conocimiento.verificacion import Comprobacion, _formas, comprobaciones, texto_plano, verificar
-from asistente.conocimiento.vigencia_normas import EstadoNorma, estado_de, estado_desde_xml, guardar_estados
 from asistente.plataforma.cli import proactive as cli_module
 
 D = Decimal
@@ -173,9 +178,9 @@ def _arrendador() -> IRPFInput:
 
 def test_parameters_that_hang_on_a_decree_follow_its_fate(tmp_path: Path, monkeypatch) -> None:
     estado = tmp_path / "estado.json"
-    monkeypatch.setattr(vigencia_normas.settings, "NORM_STATUS_PATH", str(estado))
+    monkeypatch.setattr(grafo_bitemporal.settings, "NORM_STATUS_PATH", str(estado))
     assert load_params(2026).alquiler_vivienda_habitual.fuente.condicionada_a == RDL
-    assert estado_de(RDL).estado == "pendiente" and estado_de(None) is None
+    assert estado_bitemporal_de(RDL).estado == "pendiente" and estado_bitemporal_de(None) is None
 
     pendiente = calcular_irpf(_inquilino())
     assert any(line.concepto.startswith("Deducción estatal por alquiler") for line in pendiente.lineas)
@@ -183,7 +188,7 @@ def test_parameters_that_hang_on_a_decree_follow_its_fate(tmp_path: Path, monkey
     reducido = calcular_irpf(_arrendador())
     assert any("(100 %" in line.concepto for line in reducido.lineas)
 
-    guardar_estados({RDL: EstadoNorma(boe_id=RDL, estado="convalidada", detalle="Acuerdo de convalidación")})
+    guardar_estados_bitemporales({RDL: EstadoNorma(boe_id=RDL, estado="convalidada", detalle="Acuerdo de convalidación")})
     convalidado = calcular_irpf(_inquilino())
     assert convalidado.cuota_liquida == pendiente.cuota_liquida
     assert any("ya convalidado" in a for a in convalidado.avisos) and not any(
@@ -191,7 +196,7 @@ def test_parameters_that_hang_on_a_decree_follow_its_fate(tmp_path: Path, monkey
     )
 
     estado.unlink()
-    guardar_estados(
+    guardar_estados_bitemporales(
         {
             RDL: EstadoNorma(
                 boe_id=RDL, estado="derogada", detalle="SE DEROGA , por Resolución de 5 de noviembre de 2026"
@@ -227,14 +232,14 @@ def test_cli_verify_and_decree_check(tmp_path: Path, monkeypatch, checks_2026: l
     assert mal.exit_code == 1 and {x["boe_id"] for x in json.loads(mal.output)["2026"]["no_coinciden"]} == {LEY_GALLEGA}
 
     estado = tmp_path / "estado.json"
-    monkeypatch.setattr(vigencia_normas.settings, "NORM_STATUS_PATH", str(estado))
+    monkeypatch.setattr(grafo_bitemporal.settings, "NORM_STATUS_PATH", str(estado))
     monkeypatch.setattr(cli_module, "_xml", lambda boe_id: XML_PENDIENTE.encode())
     primera = CliRunner().invoke(cli_module.cli, ["normas-check", "--fail-on-change"])
     assert primera.exit_code == 0 and json.loads(primera.output)["normas"] == {RDL: "pendiente"}
     monkeypatch.setattr(cli_module, "_xml", lambda boe_id: XML_DEROGADA.encode())
     segunda = CliRunner().invoke(cli_module.cli, ["normas-check", "--fail-on-change"])
     assert segunda.exit_code == 1 and json.loads(segunda.output)["cambios"][0]["ahora"] == "derogada"
-    assert estado_de(RDL).estado == "derogada"
+    assert estado_bitemporal_de(RDL).estado == "derogada"
 
 
 def test_rollover_carries_the_quotes_of_the_minimums_to_the_next_year(tmp_path: Path) -> None:

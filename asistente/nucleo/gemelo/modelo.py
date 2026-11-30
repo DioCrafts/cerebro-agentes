@@ -24,6 +24,7 @@ from decimal import Decimal, InvalidOperation
 import json
 from typing import Any, Literal
 
+from collections.abc import Callable
 from asistente.nucleo.decision.schemas import (
     SCHEMA_VERSION,
     EstadoExpediente,
@@ -31,6 +32,11 @@ from asistente.nucleo.decision.schemas import (
     FactValueType,
     MissingFact,
     ObligationCandidate,
+)
+from asistente.nucleo.gemelo.evsi import (
+    PreguntaOptimaEVSI,
+    VariableIncierta,
+    ordenar_preguntas_por_evsi,
 )
 
 TipoEntidadGemelo = Literal[
@@ -285,6 +291,7 @@ class GemeloDigital:
     metadatos_dominio: dict[str, dict[str, Any]] = field(default_factory=dict)
     facts: list[Fact] = field(default_factory=list)
     missing_facts: list[MissingFact] = field(default_factory=list)
+    incertidumbres: list[VariableIncierta] = field(default_factory=list)
     asked_facts: list[str] = field(default_factory=list)
     ask_counts: dict[str, int] = field(default_factory=dict)
     gave_up_facts: list[str] = field(default_factory=list)
@@ -465,6 +472,17 @@ class GemeloDigital:
         for fact in self.facts:
             salida[fact.name] = fact.value
         return salida
+
+    def preguntas_activas_evsi(
+        self,
+        evaluador_perdida_euros: Callable[[dict[str, Any]], tuple[Decimal, Decimal]],
+    ) -> list[PreguntaOptimaEVSI]:
+        """Rank unobserved household uncertainties strictly by Expected Value of Sample Information in Euros."""
+        conocidos = self.hechos_planos()
+        pendientes = [
+            v for v in self.incertidumbres if v.clave_hecho not in self.gave_up_facts
+        ]
+        return ordenar_preguntas_por_evsi(pendientes, conocidos, evaluador_perdida_euros)
 
     def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> GemeloDigital:
         """Return an updated copy (compatible with immutable turn pipelines)."""

@@ -100,7 +100,7 @@
               onnxruntime
               playwright
               uv
-              nodejs_22
+              nodejs_24
               poppler
               python314
               stdenv
@@ -151,7 +151,7 @@
             }
             {
               name = "PLAYWRIGHT_NODEJS_PATH";
-              value = getExe pkgsUnstable.nodejs_22;
+              value = getExe pkgsUnstable.nodejs_24;
             }
           ];
         };

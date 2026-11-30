@@ -184,6 +184,11 @@ class Cifra(_Modelo):
     ejercicio: int | None = Field(default=None, ge=1990, le=2100)
     # The literal text the figure was read from («1.234,56 €»), so the gate can match how it is written.
     literal: str = Field(default="", max_length=80)
+    # Optional neuro-symbolic Provenance Graph metadata (``{{cifra:<id_cifra>}}``).
+    id_cifra: str | None = Field(default=None, max_length=100)
+    formula: str | None = Field(default=None, max_length=500)
+    casilla_aeat: str | None = Field(default=None, max_length=80)
+    articulo_boe: str | None = Field(default=None, max_length=160)
 
 
 class PeticionDato(_Modelo):
@@ -526,6 +531,8 @@ TipoViolacion = Literal[
     "suma_no_combinada",  # a number equal to a sum/difference of figures of different specialists, no tool combined
     "cifra_mal_atribuida",  # the answer attributes a figure to a specialist that did not produce it
     "cita_inexistente",  # an [F#] that is not in the ledger
+    "token_cifra_inexistente",  # a {{cifra:id}} token not present in the turn's Provenance Graph
+    "cifra_no_tokenizada",  # a computed figure written in free prose instead of a verified {{cifra:id}} token
 ]
 
 
@@ -542,6 +549,10 @@ class AtribucionCifra(_Modelo):
     literal: str
     valor: Decimal
     cifra_id: str | None = None  # None when it came from the user's own words
+    id_cifra: str | None = None  # Provenance Graph canonical id (e.g. «irpf_2025.cuota_diferencial»)
+    formula: str | None = None
+    casilla_aeat: str | None = None
+    articulo_boe: str | None = None
     especialista: str | None = None
     fragment_id: str | None = None
     del_usuario: bool = False

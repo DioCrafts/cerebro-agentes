@@ -61,7 +61,11 @@ from asistente.conocimiento.recodificacion import (
 from asistente.conocimiento.recodificacion.nucleo import leer_texto, resumen_de
 from asistente.conocimiento.rollover import heredar_citas, preparar_ejercicio
 from asistente.conocimiento.verificacion import cargar_y_verificar, leer_snapshot, url_de
-from asistente.conocimiento.vigencia_normas import estado_desde_xml, guardar_estados, leer_estados
+from asistente.conocimiento.grafo_bitemporal import (
+    estado_desde_xml,
+    guardar_estados_bitemporales,
+    leer_estados_bitemporales,
+)
 from asistente.nucleo.decision.schemas import EstadoExpediente
 from asistente.nucleo.eventos import emitir_novedades
 from asistente.nucleo.gemelo.almacen import AlmacenGemelo
@@ -787,7 +791,7 @@ def normas_check(fail_on_change: bool) -> None:
     for ejercicio in ejercicios_disponibles():
         for check_fuente in _fuentes_condicionadas(load_params(ejercicio).model_dump()):
             ids.add(check_fuente)
-    previos = leer_estados()
+    previos = leer_estados_bitemporales()
     estados = dict(previos)
     cambios: list[dict[str, str]] = []
     errores: list[str] = []
@@ -812,7 +816,7 @@ def normas_check(fail_on_change: bool) -> None:
             )
         estados[boe_id] = nuevo
     if estados != previos:
-        guardar_estados(estados)
+        guardar_estados_bitemporales(estados)
     click.echo(
         json.dumps(
             {

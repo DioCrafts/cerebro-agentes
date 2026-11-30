@@ -199,4 +199,63 @@ def _clean_output(raw: str) -> str:
     return text
 
 
-__all__ = ["MLXContextualizer", "get_contextualizer"]
+def construir_cabecera_contextual_fragmento(chunk: FragmentoRecuperado) -> str:
+    """Build a zero-hallucination deterministic Contextual Retrieval header from ``chunk.metadatos``:
+
+    ``[Norma: Ley 35/2006 IRPF | Título III | Art. 20 | Vigencia: 2025-01-01..vigente | Ámbito: Estatal]``
+    """
+    meta = chunk.metadatos or {}
+    existente = str(meta.get("cabecera_contextual") or "").strip()
+    if existente:
+        return existente
+
+    norma = str(meta.get("norma") or meta.get("title") or meta.get("norma_id") or "Normativa oficial").split(",")[0].strip()
+    partes = [f"Norma: {norma[:80]}"]
+
+    dl_headings = (meta.get("dl_meta") or {}).get("headings") if isinstance(meta.get("dl_meta"), dict) else None
+    if isinstance(dl_headings, list) and dl_headings:
+        cab = str(dl_headings[0]).split(".")[0].strip()
+        if cab:
+            partes.append(cab[:60])
+
+    articulo = str(meta.get("articulo") or "").strip()
+    seccion = str(meta.get("section") or "").strip()
+    if articulo:
+        partes.append(f"Art. {articulo}")
+    elif seccion:
+        partes.append(seccion.split(".")[0].strip()[:60])
+
+    desde = str(meta.get("vigente_desde") or meta.get("actualizada") or "").strip()
+    hasta = str(meta.get("vigente_hasta") or "vigente").strip()
+    partes.append(f"Vigencia: {desde + '..' + hasta if desde else hasta}")
+
+    autoridad = str(meta.get("source_authority") or "").lower()
+    ambito = "Autonómico" if any(k in autoridad for k in ("bocm", "dogc", "boja", "dogv", "auton")) else "Estatal"
+    partes.append(f"Ámbito: {ambito}")
+    return f"[{' | '.join(partes)}]"
+
+
+class DeterministicLegalContextualizer:
+    """Platform-independent (Linux + macOS) deterministic legal contextualizer requiring zero LLM/MLX calls."""
+
+    def contextualize(self, chunks: Sequence[FragmentoRecuperado]) -> list[FragmentoRecuperado]:
+        out: list[FragmentoRecuperado] = []
+        for chunk in chunks:
+            meta: dict[str, Any] = dict(chunk.metadatos or {})
+            if chunk.texto.lstrip().startswith("[Norma:"):
+                meta.setdefault("cabecera_contextual", chunk.texto.splitlines()[0].strip())
+                out.append(FragmentoRecuperado(texto=chunk.texto, metadatos=meta))
+                continue
+            cabecera = construir_cabecera_contextual_fragmento(chunk)
+            meta["cabecera_contextual"] = cabecera
+            meta["contextual_prefix"] = cabecera
+            out.append(FragmentoRecuperado(texto=f"{cabecera}\n{chunk.texto}", metadatos=meta))
+        return out
+
+
+__all__ = [
+    "DeterministicLegalContextualizer",
+    "MLXContextualizer",
+    "construir_cabecera_contextual_fragmento",
+    "get_contextualizer",
+]

@@ -125,8 +125,9 @@ class Norma:
 class Trozo:
     """A fragment of one version of a block, ready to embed."""
 
-    texto: str  # header line + body
+    texto: str  # contextual header + body
     cuerpo: str  # the body alone
+    cabecera_contextual: str = ""  # «[Norma: Ley 35/2006 IRPF | Título III | Art. 20 | Vigencia: 2025-01-01..vigente | Ámbito: Estatal]»
     apartados: tuple[str, ...] = field(default_factory=tuple)  # the numbered apartados it covers: («1», «2»)
 
 
@@ -307,13 +308,56 @@ def _partir_parrafo(parrafo: str, maximo: int) -> Iterator[str]:
         yield actual
 
 
-def cabecera(norma: Norma, version: Version) -> str:
-    """The line every fragment starts with: its norm and its article, «LIRPF · Artículo 68. Deducciones».
+_CCAA_RE = re.compile(
+    r"\b(?:comunidad\s+(?:de\s+madrid|valenciana|foral|aut[óo]noma)|catalu[ñn]a|andaluc[íi]a|galicia|arag[óo]n|"
+    r"canarias|cantabria|castilla|extremadura|murcia|asturias|baleares|rioja|navarra|pa[íi]s\s+vasco)\b",
+    re.IGNORECASE,
+)
 
-    Short on purpose. With the heading path in it (título, capítulo…) the fragments of a whole chapter start
-    alike and the embedding tells them apart worse: measured, the short header puts the right article first in
-    56 % of the benchmark's queries and the long one in 47 %. The path travels in the fragment's metadata.
+
+def _ambito_norma(norma: Norma) -> str:
+    if _CCAA_RE.search(norma.titulo) or norma.boe_id.startswith(("BOE-A-",)) and "auton" in norma.titulo.lower():
+        return "Autonómico"
+    if not norma.boe_id.startswith("BOE-"):
+        return "Autonómico"
+    return "Estatal"
+
+
+def cabecera_contextual_juridica(norma: Norma, bloque: Bloque, version: Version) -> str:
+    """Deterministic Contextual Retrieval prefix anchored before embedding every legal precept:
+
+    ``[Norma: Ley 35/2006 LIRPF | Título III | Art. 20 | Vigencia: 2025-01-01..vigente | Ámbito: Estatal]``
     """
+    titulo_corto = norma.titulo.split(",")[0].strip() if norma.titulo else ""
+    if titulo_corto and norma.sigla and norma.sigla not in titulo_corto:
+        etiqueta_norma = f"{titulo_corto} {norma.sigla}"
+    else:
+        etiqueta_norma = titulo_corto or norma.sigla or norma.boe_id
+
+    partes = [f"Norma: {etiqueta_norma}"]
+    if bloque.jerarquia:
+        # Compact first two heading levels («TÍTULO III. Determinación…» -> «Título III»)
+        niveles_compactos: list[str] = []
+        for h in bloque.jerarquia[:2]:
+            cab = h.split(".")[0].strip()
+            if cab:
+                niveles_compactos.append(cab[:60])
+        if niveles_compactos:
+            partes.extend(niveles_compactos)
+
+    precepto = f"Art. {bloque.numero}" if bloque.numero else (bloque.titulo or version.rotulo.rstrip("."))
+    if precepto:
+        partes.append(precepto[:80])
+
+    desde = version.vigente_desde or norma.actualizada or "origen"
+    hasta = version.vigente_hasta or "vigente"
+    partes.append(f"Vigencia: {desde}..{hasta}")
+    partes.append(f"Ámbito: {_ambito_norma(norma)}")
+    return f"[{' | '.join(partes)}]"
+
+
+def cabecera(norma: Norma, version: Version) -> str:
+    """Short human-readable heading line for a fragment: «LIRPF · Artículo 68. Deducciones»."""
     return " · ".join(p for p in (norma.nombre_corto, version.rotulo.rstrip(".")) if p)
 
 
@@ -351,13 +395,16 @@ def trocear(norma: Norma, bloque: Bloque, version: Version, *, maximo: int = MAX
                 cubiertos.append(apartado)
     cerrar()
 
+    prefijo_contextual = cabecera_contextual_juridica(norma, bloque, version)
+    linea_corta = cabecera(norma, version)
     trozos = []
     for cuerpo_parrafos, apartados in grupos:
         cuerpo = "\n".join(cuerpo_parrafos)
         trozos.append(
             Trozo(
-                texto=f"{cabecera(norma, version)}\n{cuerpo}",
+                texto=f"{prefijo_contextual}\n{linea_corta}\n{cuerpo}",
                 cuerpo=cuerpo,
+                cabecera_contextual=prefijo_contextual,
                 apartados=tuple(apartados),
             )
         )
@@ -373,6 +420,7 @@ __all__ = [
     "Trozo",
     "Version",
     "cabecera",
+    "cabecera_contextual_juridica",
     "es_xml_de_bloques",
     "leer_norma",
     "numero_canonico",

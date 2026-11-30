@@ -96,6 +96,8 @@ class VeredictoCommitGate:
     clase: ClaseTransaccional
     requiere_detener: bool = False
     motivo: str = ""
+    dry_run_sha256: str | None = None
+    firma_verificada: bool = False
 
 
 def es_url_publica_segura(url: str) -> tuple[bool, str]:
@@ -225,6 +227,42 @@ def construir_instantanea_multimodal(
     return InstantaneaMultimodal(texto_aria=texto_aria, marcas=tuple(marcas), captura_png=captura_png)
 
 
+def verificar_commit_con_dry_run(
+    veredicto: VeredictoCommitGate,
+    *,
+    payload_sha256: str,
+    firma_valida: bool,
+    aprobado_por_humano: bool,
+) -> VeredictoCommitGate:
+    """Unlock an irreversible AEAT/RedSARA commit ONLY when both cryptographic Dry-Run signature and human approval pass."""
+    if not firma_valida or not payload_sha256:
+        return VeredictoCommitGate(
+            permitido=False,
+            clase="commit_irreversible",
+            requiere_detener=True,
+            motivo="CommitGate bloqueado: firma criptográfica del Dry-Run ausente o inválida.",
+            dry_run_sha256=payload_sha256 or None,
+            firma_verificada=False,
+        )
+    if not aprobado_por_humano:
+        return VeredictoCommitGate(
+            permitido=False,
+            clase="commit_irreversible",
+            requiere_detener=True,
+            motivo="Dry-Run verificado criptográficamente; esperando confirmación explícita del titular.",
+            dry_run_sha256=payload_sha256,
+            firma_verificada=True,
+        )
+    return VeredictoCommitGate(
+        permitido=True,
+        clase="commit_irreversible",
+        requiere_detener=False,
+        motivo="Autorizado con Dry-Run criptográfico verificado y firma explícita del titular.",
+        dry_run_sha256=payload_sha256,
+        firma_verificada=True,
+    )
+
+
 __all__ = [
     "ClaseTransaccional",
     "InstantaneaMultimodal",
@@ -233,4 +271,5 @@ __all__ = [
     "clasificar_accion_transaccional",
     "construir_instantanea_multimodal",
     "es_url_publica_segura",
+    "verificar_commit_con_dry_run",
 ]

@@ -20,13 +20,14 @@ from pathlib import Path
 
 import click
 
-from asistente.nucleo.evals.agent_eval import (
+from asistente.nucleo.evals.inspector_suite import (
     CaseResult,
     ExcludingSearcher,
     GoldenCase,
     SystemAnswer,
     SystemUnderTest,
     build_case,
+    ejecutar_suite_inspector,
     evaluate_case,
     load_golden,
     sample_consulta_files,
@@ -169,6 +170,18 @@ def run(
     summary = write_report(out_path, label=report_label, results=results)
     click.echo(json.dumps(summary, indent=2, ensure_ascii=False))
     click.echo(f"Informe → {out_path}")
+
+
+@cli.command("inspector-320")
+@click.option("--out", "out_path", default=None, type=click.Path(dir_okay=False, path_type=Path))
+def inspector_320(out_path: Path | None) -> None:
+    """Execute the 320-case Spanish Tax Inspector & Actuarial benchmark suite."""
+    resumen = ejecutar_suite_inspector()
+    payload = resumen.model_dump(mode="json")
+    if out_path is not None:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    click.echo(json.dumps(payload, indent=2, ensure_ascii=False))
 
 
 if __name__ == "__main__":

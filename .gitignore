@@ -170,3 +170,12 @@ Thumbs.db
 
 # Entorno de Poetry antiguo (ya no se usa: uv)
 .venv-poetry/
+
+# Node / AI Studio / Playwright verification artifacts
+node_modules/
+.playwright-cli/
+.aistudio/
+frontend/medicion/capturas/
+frontend/medicion/resultados/
+
+

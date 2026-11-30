@@ -36,18 +36,20 @@ _CLASE_BLOQUE = re.compile(rb"""\bclass\s*=\s*["'](?:[^"']*\s)?bloque(?:\s[^"']*
 _CON_ID = re.compile(rb"""\bid\s*=\s*["'][^"']+["']""", re.IGNORECASE)
 
 
-def tiene_bloques(ruta: str, limite: int = _SONDA_BLOQUES) -> bool:
-    """Si en los primeros ``limite`` bytes de ``ruta`` hay un ``<div class="bloque" id="…">``.
+_H5_ARTICULO = re.compile(rb"""<h5\b[^>]*\bclass\s*=\s*["'][^"']*articulo[^"']*["']""", re.IGNORECASE)
+_ID_ARTICULO = re.compile(rb"""\bid\s*=\s*["']art[\w-]*["']""", re.IGNORECASE)
 
-    Separa la página consolidada (``act.php``) de las demás páginas del BOE con el mismo ``<title>``, como la
-    disposición tal como se publicó en el diario (``doc.php``), que no se puede leer por artículos y sigue yendo
-    a Docling.
-    """
+
+def tiene_bloques(ruta: str, limite: int = _SONDA_BLOQUES) -> bool:
+    """Si en los primeros ``limite`` bytes de ``ruta`` hay estructura semántica del BOE (``div.bloque[id]``,
+    ``[id^="art"]`` o encabezados ``h5.articulo``), evitando delegar HTML normativo a Docling."""
     try:
         with open(ruta, "rb") as fh:
             cabecera = fh.read(limite)
     except OSError:
         return False
+    if _H5_ARTICULO.search(cabecera) or _ID_ARTICULO.search(cabecera):
+        return True
     return any(_CLASE_BLOQUE.search(m.group(0)) and _CON_ID.search(m.group(0)) for m in _DIV.finditer(cabecera))
 
 

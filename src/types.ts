@@ -1,549 +1,380 @@
-export type AmbitoDominio =
-  | "salud"
-  | "inmobiliario"
-  | "energia"
-  | "fiscal"
-  | "finanzas"
-  | "investigacion"
-  | "comunicaciones"
-  | "sistema_operativo"
-  | "codigo"
-  | "ayudas"
-  | "suscripciones"
-  | "caducidades"
-  | "documentos"
-  | "navegador";
+export interface Citation {
+  fragment_id: string;
+  title: string;
+  locator: string;
+  authority: string;
+  source_type: string;
+  binding: boolean;
+  snippet: string;
+  vigencia: string;
+  contextual_header?: string;
+  url?: string;
+}
 
-export type UnidadCifra =
-  | "EUR"
-  | "EUR/mes"
-  | "EUR/año"
-  | "EUR/m2"
-  | "EUR/kWh"
-  | "EUR/kW·año"
-  | "%"
-  | "kWh"
-  | "kW"
-  | "m2"
-  | "min"
-  | "km"
-  | "dias"
-  | "meses"
-  | "años"
-  | "unidades"
-  | "ng/mL"
-  | "nmol/L"
-  | "mg/dL"
-  | "mmol/L"
-  | "mUI/L"
-  | "pg/mL"
-  | "g/dL"
-  | "UI/L"
-  | "umol/L";
-
-export interface CifraVerificada {
-  id: string;
+export interface ProvenanceNode {
+  id_cifra: string;
+  token: string;
   concepto: string;
-  valor: number;
-  unidad: UnidadCifra;
-  ambito: AmbitoDominio;
-  fuenteId: string;
+  valor: string;
   literal: string;
-  timestamp?: string;
+  unidad: "EUR" | "%" | "EUR/mes" | "meses";
+  formula: string;
+  casilla_aeat: string | null;
+  articulo_boe: string;
+  boe_id: string;
+  herramienta: string;
+  entradas: Record<string, string>;
+  depende_de: string[];
 }
 
-export interface MedicionBiomarcador {
-  fecha: string;
-  laboratorio: string;
-  valorOriginal: number;
-  unidadOriginal: UnidadCifra;
-  valorCanonico: number;
-  unidadCanonica: UnidadCifra;
-  rangoMin: number;
-  rangoMax: number;
-  estado: "bajo" | "normal" | "alto" | "critico";
-  documentoFuente: string;
+export interface CryptographicSeal {
+  algoritmo: "Ed25519+SHA-256";
+  payload_sha256: string;
+  firma_ed25519_base64: string;
+  clave_publica_spki_pem: string;
+  sellado_utc: string;
 }
 
-export interface SerieBiomarcador {
-  codigoLoinc: string;
-  nombre: string;
-  categoria: "hematologia" | "tiroides" | "metabolismo" | "lipidos" | "vitaminas" | "hepatico_renal";
-  unidadCanonica: UnidadCifra;
-  rangoReferencia: { min: number; max: number; notaSexoEdad: string };
-  mediciones: MedicionBiomarcador[];
-}
-
-export interface BovedaSalud {
-  consentimientoExplicito: boolean;
-  cifradoAtRestSimulado: string;
-  ambitosAutorizados: AmbitoDominio[];
-  alergias: string[];
-  antecedentesClinicos: Array<{
-    id: string;
-    condicion: string;
-    desde: string;
-    estado: "activo" | "seguimiento" | "resuelto";
-    notas: string;
-  }>;
-  medicacionActual: Array<{
-    nombre: string;
-    dosis: string;
-    frecuencia: string;
-  }>;
-  seriesBiomarcadores: SerieBiomarcador[];
-}
-
-export interface ResumenAnaliticaSalud {
-  totalBiomarcadores: number;
-  fueraDeRango: Array<{
-    codigoLoinc: string;
-    nombre: string;
-    ultimoValor: number;
-    unidad: UnidadCifra;
-    rango: string;
-    estado: MedicionBiomarcador["estado"];
-    variacionPctUltimoAnio: number | null;
-    tendencia: "subiendo" | "bajando" | "estable";
-  }>;
-  patronesClinicosDetectados: string[];
-  preguntasSugeridasMedico: string[];
-  cifras: CifraVerificada[];
-}
-
-export interface InmuebleCandidato {
-  id: string;
-  titulo: string;
-  operacion: "compra" | "alquiler";
-  barrio: string;
-  ciudad: string;
-  precioEur: number;
-  superficieM2: number;
-  habitaciones: number;
-  planta: string;
-  exterior: boolean;
-  orientacion: "Sur" | "Sureste" | "Este" | "Oeste" | "Norte" | "Interior";
-  certificadoEnergetico: "A" | "B" | "C" | "D" | "E" | "F";
-  minutosTrabajoTransporte: number;
-  colegioPublicoCerca: boolean;
-  gastosComunidadMes: number;
-  ibiAnual: number;
-  portalOrigen: string;
-  urlReferencia: string;
-  estado: "activo" | "visitado" | "finalista" | "descartado";
-  notasAgente?: string;
-}
-
-export interface SuministroEnergia {
-  cups: string;
-  titular: string;
-  tarifaAcceso: "2.0TD";
-  potenciaP1Kw: number;
-  potenciaP2Kw: number;
-  comercializadoraActual: string;
-  modalidadActual: "libre_fija" | "pvpc" | "indexada";
-  preciosActualesEurKwh: { p1: number; p2: number; p3: number };
-  potenciaActualEurKwAnio: { p1: number; p2: number };
-  consumoMensualKwh: Array<{
-    mes: string;
-    p1Kwh: number;
-    p2Kwh: number;
-    p3Kwh: number;
-  }>;
-}
-
-export interface PerfilFinancieroFiscal {
-  comunidadAutonoma: "Madrid" | "Cataluña" | "Andalucía" | "Comunidad Valenciana" | "País Vasco";
-  edadTitular: number;
-  estadoCivil: "soltero" | "casado" | "pareja_hecho";
-  descendientes: number;
-  ingresosBrutosTrabajoAnual: number;
-  ingresosActividadAutonomoNeto: number;
-  aportacionPlanPensionesIndividual: number;
-  aportacionPlanEmpleo: number;
-  ahorroLiquidoDisponible: number;
-  alquilerActualMes: number;
-  hipotecaActual?: {
-    capitalPendiente: number;
-    euriborActualPct: number;
-    diferencialPct: number;
-    aniosRestantes: number;
-  };
-}
-
-export interface EntidadGrafo {
-  id: string;
-  tipo: "persona" | "suministro" | "inmueble" | "biomarcador" | "cuenta" | "documento" | "objetivo";
-  etiqueta: string;
-  ambito: AmbitoDominio;
-  atributos: Record<string, string | number | boolean>;
-  relaciones: Array<{ destinoId: string; relacion: string }>;
-  actualizadoEn: string;
-}
-
-export interface GemeloDigital {
-  titular: {
-    id: string;
-    nombre: string;
-    ciudad: string;
-    direccionTrabajo: string;
-    preferencias: string[];
-  };
-  suministroLuz: SuministroEnergia;
-  inmuebles: InmuebleCandidato[];
-  finanzasFiscal: PerfilFinancieroFiscal;
-  entidadesGrafo: EntidadGrafo[];
-  objetivosActivos: Array<{
-    id: string;
-    titulo: string;
-    ambitos: AmbitoDominio[];
-    prioridad: "alta" | "media" | "baja";
-    progresoPct: number;
-  }>;
-}
-
-export type TipoPuertaVerificacion =
-  | "normativa_boe"
-  | "clinica_loinc"
-  | "restricciones_busqueda"
-  | "ejecucion_sandbox"
-  | "sintesis_documental";
-
-export interface FichaAgente {
-  id: string;
-  nombre: string;
-  ambito: AmbitoDominio;
-  rol: string;
-  descripcion: string;
-  skills: string[];
-  herramientas: string[];
-  modeloPreferido: "gemini-4-hydrogen" | "gemini-3.1-flash-lite";
-  nivelAccesoDatos: "publico" | "gemelo_estandar" | "boveda_salud" | "sistema_local";
-  tipoContratoVerificacion: TipoPuertaVerificacion;
-}
-
-export interface SkillDeclarativa {
-  id: string;
-  nombre: string;
-  ambito: AmbitoDominio;
-  descripcion: string;
-  palabrasClave: string[];
-  herramientasRequeridas: string[];
-  plantillaInstrucciones: string;
-}
-
-export interface ResultadoObreroEfimero {
-  workerId: string;
-  etiquetaItem: string;
-  puntuacion: number;
-  decision: "seleccionado" | "revisar" | "descartado";
-  resumen: string;
-  metricas: Record<string, number | string>;
-  duracionMs: number;
-}
-
-export type TipoArtefacto =
-  | "tabla_inmuebles"
-  | "simulacion_energia"
-  | "panel_biomarcadores"
-  | "optimizacion_fiscal_hipoteca"
-  | "informe_investigacion"
-  | "borrador_correo"
-  | "script_verificado"
-  | "diff_archivo_local"
-  | "expediente_consejo";
-
-export interface ArtefactoPizarra {
-  artifactId: string;
-  version: number;
-  tipo: TipoArtefacto;
-  titulo: string;
-  creadoPorAgente: string;
-  ambitoPropietario: AmbitoDominio;
-  ambitosLecturaPermitidos: AmbitoDominio[];
-  publicoEntreAgentes: boolean;
-  resumenCorto: string;
-  datos: unknown;
-  cifras: CifraVerificada[];
-  creadoEn: string;
-}
-
-export type OrigenConfianza = "usuario_directo" | "gemelo_verificado" | "tercero_cuarentena" | "calculo_sandbox";
-
-export interface ExtraccionCuarentenaCaMeL {
-  idExtraccion: string;
-  origenExterno: string;
-  modeloCuarentena: string;
-  inyeccionDetectada: boolean;
-  fragmentosSospechososNeutralizados: string[];
-  datosEstructuradosExtraidos: Record<string, string | number | boolean | string[]>;
-  etiquetasProcedencia: Record<string, OrigenConfianza>;
-  politicaEvaluada: {
-    herramientaDestino: string;
-    permitidoSinPausa: boolean;
-    motivo: string;
-  };
-}
-
-export type EfectoOperacion = "lectura" | "prepara" | "actua";
-
-export interface AccionPendiente {
-  id: string;
-  ambito: AmbitoDominio;
-  agente: string;
-  capacidad: "correo" | "calendario" | "navegador_commit" | "ordenador_local" | "conectores_mcp";
-  operacion: string;
-  efecto: EfectoOperacion;
-  resumen: string;
-  previsualizacion: Record<string, unknown>;
-  estado: "pendiente" | "ejecutada" | "rechazada";
-  reglaAutoAprobacionElegible: boolean;
-  creadaEn: string;
-  decididaEn?: string;
-  resultadoEjecucion?: string;
-}
-
-export interface MensajeCorreo {
-  id: string;
-  hiloId: string;
-  de: string;
-  para: string;
-  asunto: string;
-  fecha: string;
-  etiquetas: string[];
-  cuerpo: string;
-  contieneInyeccionPrueba?: boolean;
-  estado: "recibido" | "borrador" | "enviado";
-}
-
-export interface EventoCalendario {
-  id: string;
-  titulo: string;
-  inicio: string;
-  fin: string;
-  ubicacion: string;
-  ambito: AmbitoDominio;
-  confirmado: boolean;
-}
-
-export interface ResultadoPuertaPolimorfica {
-  tipoPuerta: TipoPuertaVerificacion;
-  aprobada: boolean;
-  puntuacionRigor: number;
-  comprobaciones: Array<{
-    regla: string;
-    estado: "ok" | "aviso" | "bloqueo";
-    detalle: string;
-  }>;
-  cifrasAuditadas: number;
-}
-
-export type OrigenMemoria = "dicho_por_usuario" | "hecho_documento" | "conclusion_agente";
-
-export interface EntradaMemoriaUnificada {
-  id: string;
-  origen: OrigenMemoria;
-  ambito: AmbitoDominio;
-  texto: string;
-  citaFuente: string;
-  artefactoVinculadoId?: string;
-  fecha: string;
-  vigente: boolean;
-}
-
-export interface PasoMision {
-  id: string;
-  titulo: string;
-  agente: string;
-  tipo: "busqueda" | "sandbox" | "verificacion" | "notificacion" | "accion_gate";
-  estado: "pendiente" | "completado" | "esperando_confirmacion";
-  resumenResultado?: string;
-}
-
-export interface MisionAutonoma {
-  id: string;
-  titulo: string;
-  objetivo: string;
-  tipo: "watch_recurrente" | "saga_multidia";
-  frecuencia: string;
-  ambitos: AmbitoDominio[];
-  estado: "activa" | "pausada" | "esperando_usuario" | "completada";
-  ultimaEjecucion?: string;
-  proximaEjecucion: string;
-  iteracionesCompletadas: number;
-  hallazgosDetectados: number;
-  pasos: PasoMision[];
-  ultimoInforme?: string;
-}
-
-export interface OpcionConsejo {
-  id: string;
-  titulo: string;
-  resumenCuantitativo: string;
-}
-
-export interface PropuestaConsejo {
-  asientoId: string;
-  nombreAsiento: string;
-  enfoque: string;
-  recomendacionId: string;
-  confianza: number;
-  razonamiento: string;
-  riesgosClave: string[];
-  cifrasCitadas: string[];
-}
-
-export interface CriticaCruzada {
-  evaluadorId: string;
-  rankingEtiquetasAnonimas: string[];
-  rankingAsientosReal: string[];
-  errorDetectadoPrincipal: string;
-}
-
-export interface SesionConsejo {
-  id: string;
-  pregunta: string;
-  ambitosCruzados: AmbitoDominio[];
-  artefactosEntradaIds: string[];
-  opciones: OpcionConsejo[];
-  cifrasExpediente: CifraVerificada[];
-  propuestas: PropuestaConsejo[];
-  criticas: CriticaCruzada[];
-  ordenKemenyYoung: string[];
-  rankingOpcionesKemeny: string[];
-  kendallW: number;
-  etiquetaConsenso: "unanime" | "mayoria_solida" | "dividido";
-  sintesisPresidente: string;
-  recomendacionFinalId: string;
-  creadaEn: string;
-}
-
-export interface EventoTrazaTurno {
-  paso: number;
-  fase:
-    | "skill_retrieval"
-    | "camel_cuarentena"
-    | "despacho_onda"
-    | "map_spawn"
-    | "sandbox_codigo"
-    | "pizarra_artefacto"
-    | "puerta_polimorfica"
-    | "sintesis_cerebro";
-  titulo: string;
-  detalle: string;
-  duracionMs: number;
-  estado: "ok" | "aviso";
-}
-
-export interface RespuestaTurnoCerebro {
-  id: string;
-  pregunta: string;
-  respuestaMarkdown: string;
-  skillsActivadas: SkillDeclarativa[];
-  agentesEjecutados: string[];
-  obrerosEfimeros: ResultadoObreroEfimero[];
-  artefactosGenerados: ArtefactoPizarra[];
-  accionesCreadas: AccionPendiente[];
-  puertaVerificacion: ResultadoPuertaPolimorfica;
-  extraccionCaMeL?: ExtraccionCuarentenaCaMeL;
-  fuentesWeb?: Array<{ titulo: string; url: string }>;
-  traza: EventoTrazaTurno[];
-  usandoModeloReal: boolean;
-  creadaEn: string;
-}
-
-export interface OfertaElectricaComparada {
-  id: string;
-  nombre: string;
-  modalidad: "actual" | "fija_24h" | "discriminacion_3p" | "indexada_omip";
-  potenciaRecomendadaP1Kw: number;
-  potenciaRecomendadaP2Kw: number;
-  costeAnualConImpuestosEur: number;
-  costeMensualMedioEur: number;
-  ahorroAnualEur: number;
-  desglose: {
-    terminoPotenciaEur: number;
-    terminoEnergiaEur: number;
-    impuestosYContadorEur: number;
-  };
-}
-
-export interface SimulacionLuzEstado {
-  consumoAnualTotalKwh: number;
-  porcentajeValleP3: number;
-  ofertas: OfertaElectricaComparada[];
-  mejorOferta: OfertaElectricaComparada;
-  cifras: CifraVerificada[];
-}
-
-export interface SimulacionFiscalEstado {
-  rendimientoNetoTotal: number;
-  baseLiquidableGeneral: number;
-  cuotaIntegraEstimada: number;
-  tipoMarginalPct: number;
-  tipoMedioEfectivoPct: number;
-  ahorroPotencialPlanPensionesEur: number;
-  margenAdicionalPrevisionEur: number;
-  cifras: CifraVerificada[];
-}
-
-export interface ArchivoWorkspaceInfo {
-  rutaRelativa: string;
-  tamanoBytes: number;
-  modificadoEn: string;
-  preview: string;
-}
-
-export interface ResultadoSandbox {
-  exito: boolean;
-  salidaConsola: string[];
-  valorRetornado: unknown;
-  cifrasRegistradas: CifraVerificada[];
-  duracionMs: number;
-  error?: string;
-}
-
-export interface BloqueBboxDocumento {
-  id: string;
-  etiqueta: string;
+export interface AnclajeVisualPDF {
   pagina: number;
-  bboxPct: [number, number, number, number];
-  confianza: number;
-  valorExtraido: string;
+  bbox: [number, number, number, number];
+  texto_anclado: string;
 }
 
-export interface ResultadoIngestaDocumento {
-  documentoId: string;
+export interface ClaimCheck {
+  text: string;
+  fragment_ids: string[];
+  verdict: string;
+  reason: string;
+}
+
+export interface Fact {
+  fact_id: string;
+  name: string;
+  value: string | number | boolean;
+  value_type: "string" | "number" | "boolean";
+  source: string;
+  confidence: number;
+  updated_at: string;
+  ejercicio?: string | null;
+  anclaje_pdf?: AnclajeVisualPDF;
+}
+
+export interface PreguntaActivaEVSI {
+  clave_hecho: string;
+  pregunta_formulada: string;
+  fundamento_normativo: string;
+  evsi_euros: string;
+  impacto_maximo_euros: string;
+  cuota_esperada_a_priori: string;
+  ramas_evaluadas: Array<{
+    etiqueta: string;
+    valor: string | number | boolean;
+    probabilidad: number;
+    cuota_optima_euros: string;
+    ahorro_optimo_euros: string;
+  }>;
+}
+
+export interface PrecipicioFiscal {
+  id: string;
+  norma: string;
+  boe_id: string;
+  magnitud_vigilada: string;
+  valor_actual: string;
+  umbral_exacto: string;
+  distancia_euros: string;
+  perdida_instantanea_euros: string;
+  tipo_marginal_efectivo_pct: string;
+  estado: "a_salvo_cerca" | "en_zona_peligro" | "cruzado_recuperable";
+  accion_correctora: string;
+}
+
+export interface CertificadoOptimalidadGlobal {
+  motor_formal: "MILP_PWL_BranchAndBound";
+  optimo_global_garantizado: boolean;
+  gap_optimalidad_euros: string;
+  nodos_explorados: number;
+  puntos_ruptura_evaluados?: number;
+  restricciones_activas?: string[];
+  enunciado_formal?: string;
+  sello_criptografico: CryptographicSeal;
+}
+
+export interface PalancaOptimaSMT {
+  id: string;
   titulo: string;
-  nombreArchivo: string;
-  ambito: AmbitoDominio;
-  motorLayout: string;
-  resumenImpacto: string;
-  markdownTabular: string;
-  bloquesBbox: BloqueBboxDocumento[];
-  cifrasExtraidas: CifraVerificada[];
-  artefactoId: string;
-  procesadoEn: string;
+  importe_comprometido: string;
+  ahorro_fiscal_marginal: string;
+  ahorro_aislado: string;
+  naturaleza: "ahorro_definitivo" | "diferimiento" | "deduccion_cuota";
+  referencia: string;
+  boe_id: string;
+  explicacion: string;
 }
 
-export interface BootstrapResponse {
-  geminiDisponible: boolean;
-  gemelo: GemeloDigital;
-  bovedaSalud: BovedaSalud;
-  saludAnalisis: ResumenAnaliticaSalud | null;
-  agentes: FichaAgente[];
-  skills: SkillDeclarativa[];
-  artefactos: ArtefactoPizarra[];
-  acciones: AccionPendiente[];
-  correos: MensajeCorreo[];
-  calendario: EventoCalendario[];
-  misiones: MisionAutonoma[];
-  memoria: EntradaMemoriaUnificada[];
-  sesionesConsejo: SesionConsejo[];
-  historialTurnos: RespuestaTurnoCerebro[];
-  documentosIngeridos: ResultadoIngestaDocumento[];
-  archivosWorkspace: ArchivoWorkspaceInfo[];
-  simulacionLuz: SimulacionLuzEstado;
-  simulacionFiscal: SimulacionFiscalEstado;
+export interface ResultadoSolverHogarSMT {
+  ejercicio: number;
+  comunidad_autonoma: string;
+  modalidad_optima: "individual" | "conjunta";
+  cuota_liquida_base: string;
+  cuota_liquida_optima: string;
+  ahorro_fiscal_total: string;
+  interaccion_no_lineal_palancas: string;
+  tipo_marginal_combinado: string;
+  asignacion_optima: {
+    plan_pensiones_individual: string;
+    plan_pensiones_empleo: string;
+    amortizacion_hipoteca_pre2013: string;
+    donativo_ley49: string;
+    compensacion_perdidas_art49: string;
+  };
+  palancas: PalancaOptimaSMT[];
+  precipicios_fiscales: PrecipicioFiscal[];
+  certificado_optimalidad: CertificadoOptimalidadGlobal;
+  provenance: Record<string, ProvenanceNode>;
 }
 
+export interface BitemporalLegalNode {
+  node_id: string;
+  fragment_id: string;
+  boe_id: string;
+  title: string;
+  locator: string;
+  authority: string;
+  organo: string;
+  source_type: string;
+  binding: boolean;
+  hecho_desde: string;
+  hecho_hasta: string | null;
+  publicado_el: string;
+  anulado_desde: string | null;
+  ambito: string;
+  contextual_header: string;
+  snippet: string;
+  url?: string;
+}
+
+export interface ResultadoGrafoBitemporal {
+  fecha_hecho_imponible: string;
+  fecha_conocimiento: string;
+  nodos_vigentes: BitemporalLegalNode[];
+  nodos_historicos_descartados: Array<{
+    node_id: string;
+    title: string;
+    locator: string;
+    motivo_exclusion: string;
+  }>;
+  aristas_aplicadas: Array<{
+    edge_id: string;
+    origen_id: string;
+    destino_id: string;
+    relacion: string;
+    fecha_efecto: string;
+    resumen: string;
+  }>;
+  alertas_doctrinales: Array<{
+    nodo_criterio_id: string;
+    sentencia_id: string;
+    organo_emisor: string;
+    fecha_sentencia: string;
+    resumen: string;
+  }>;
+}
+
+export interface ResultadoIngestaZeroTrust {
+  tipo_documento: "factura_luz_cnmc_qr" | "nomina" | "certificado_retenciones_aeat" | "fein_hipotecaria";
+  cuadre_algebraico_exacto: boolean;
+  confianza_asignada: number;
+  invariantes: Array<{
+    id: string;
+    formula: string;
+    esperado: string;
+    observado: string;
+    descuadre_euros: string;
+    superado: boolean;
+  }>;
+  hechos_extraidos: Array<{
+    clave_hecho: string;
+    etiqueta: string;
+    valor: string | number | boolean;
+    confianza: number;
+    estado: "promocionado_gemelo" | "cuarentena_descuadre";
+    anclaje_pdf: AnclajeVisualPDF;
+  }>;
+  diagnostico_tarifario_o_contable: string[];
+}
+
+export interface DictamenAdversarialPortadorDePrueba {
+  dilema: string;
+  consenso_verificado: "unanime_verificado" | "mayoria_con_salvedad_inspector" | "rechazado_por_juez";
+  recomendacion_ejecutiva: string;
+  condicion_invalidez: string;
+  alegaciones_auditadas: Array<{
+    id: string;
+    rol: "proponente" | "inspector_hacienda" | "liquidez_prudencia";
+    titulo_postura: string;
+    argumento_original: string;
+    argumento_resuelto: string;
+    riesgo_fiscal_o_sancion: string;
+    estado_juez: "aceptada_con_prueba" | "podada_sin_soporte";
+    motivo_juez: string;
+    tokens_cifra_verificados: string[];
+    citas_bitemporales_verificadas: string[];
+  }>;
+  total_aceptadas: number;
+  total_podadas: number;
+  nodos_normativos: BitemporalLegalNode[];
+  provenance: Record<string, ProvenanceNode>;
+  sello_juez_simbolico: CryptographicSeal;
+}
+
+export interface PaqueteDryRunSoberano {
+  id_tramite: string;
+  modelo: "100" | "130" | "303" | "redsara";
+  ejercicio: number;
+  nif_titular: string;
+  resultado_borrador_aeat: string;
+  resultado_cerebro: string;
+  ahorro_neto_detectado: string;
+  diferencias_casillas: Array<{
+    casilla: string;
+    concepto: string;
+    borrador_aeat: string;
+    calculo_cerebro: string;
+    delta_euros: string;
+    impacto_para_contribuyente: "favorable" | "neutro" | "prudencia";
+    causa_detectada: string;
+    referencia_boe: string;
+  }>;
+  nombre_fichero_oficial: string;
+  contenido_fichero_boe: string;
+  sello_criptografico: CryptographicSeal;
+  firma_verificada: boolean;
+  estado_commit_gate: "pendiente_aprobacion_humana";
+}
+
+export interface InformeSuiteInspector320 {
+  ejecutado_utc: string;
+  duracion_ms: number;
+  total_casos: number;
+  casos_superados: number;
+  metricas_globales: {
+    exactitud_aritmetica_centimo_pct: number;
+    recall_at_5_bitemporal_pct: number;
+    tasa_alucinacion_citas_pct: number;
+    deteccion_trampas_fiscales_pct: number;
+  };
+  desglose_categorias: Array<{
+    categoria: string;
+    etiqueta: string;
+    casos: number;
+    exactos_centimo: number;
+    exactitud_pct: number;
+    recall_bitemporal_pct: number;
+    trampas_detectadas_pct: number;
+  }>;
+  muestra_casos_auditados: Array<{
+    id: string;
+    categoria: string;
+    etiqueta_categoria: string;
+    enunciado: string;
+    fecha_hecho_imponible: string;
+    cifra_esperada_eur: string;
+    cifra_calculada_motor_eur: string;
+    exacto_al_centimo: boolean;
+    precepto_clave: string;
+    boe_id_esperado: string;
+    recall_bitemporal_ok: boolean;
+    alucinacion_cita: boolean;
+    contiene_trampa_fiscal: boolean;
+    trampa_detectada: boolean;
+  }>;
+}
+
+export interface Obligation {
+  obligation_id: string;
+  title: string;
+  description: string;
+  risk_level: "low" | "medium" | "high";
+  confidence: number;
+  evidence_refs: Array<{ title: string; locator: string }>;
+  due_date: string | null;
+  due_date_note: string | null;
+}
+
+export interface PendingAction {
+  id: string;
+  case_id: string;
+  modulo: string;
+  herramienta: string;
+  argumentos: Record<string, unknown>;
+  resumen: string;
+  estado: "pendiente" | "confirmada" | "rechazada";
+  created_at: string;
+  dry_run_id?: string;
+  sello_criptografico?: CryptographicSeal;
+}
+
+export interface NotificationItem {
+  id: string;
+  case_id: string;
+  kind: string;
+  modulo: string;
+  title: string;
+  body: string;
+  severity: "urgente" | "aviso" | "info";
+  actions: string[];
+  sources: string[];
+  amount: string | null;
+  due_date: string | null;
+  created_at: string;
+  read_at: string | null;
+}
+
+export interface ModuloInfo {
+  clave: string;
+  nombre: string;
+  descripcion: string;
+  activo: boolean;
+  obligatorio: boolean;
+  elegido: boolean;
+  herramientas: Array<{ nombre: string; efecto: string; descripcion: string }>;
+  fuentes: Array<{ identificador: string; descripcion: string; url: string }>;
+}
+
+export interface ChatTurn {
+  id: string;
+  question: string;
+  answer: string;
+  streaming?: boolean;
+  statusText?: string;
+  error?: string;
+  mode?: string;
+  citations: Citation[];
+  claims: ClaimCheck[];
+  obligations: Obligation[];
+  provenance?: Record<string, ProvenanceNode>;
+  toolTrace?: Array<{ step: number; tool: string; summary: string }>;
+}
+
+export interface ConversationThread {
+  id: string;
+  title: string;
+  updatedAt: string;
+  turns: ChatTurn[];
+}
+
+export type ActiveDrawer =
+  | null
+  | "avisos"
+  | "modulos"
+  | "simulador"
+  | "autonomos"
+  | "optimizador"
+  | "planificar"
+  | "hipoteca"
+  | "consejo"
+  | "expediente"
+  | "privacidad"
+  | "auditoria_sota";
